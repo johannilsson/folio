@@ -76,7 +76,7 @@ enum Commands {
     /// Print what changed on the annotations since a time (new annotations, replies, resolutions), as JSON
     Changes {
         file: PathBuf,
-        /// A `cursor` from the last call, inclusive; omit for everything
+        /// A `cursor` from the last call or a UTC time (2026-01-01T10:00:00Z), inclusive; omit for everything
         #[arg(long)]
         since: Option<String>,
         /// Leave out annotations and replies written by this author

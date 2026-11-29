@@ -5,6 +5,7 @@ use std::path::Path;
 pub fn run(file: &Path, since: Option<&str>, exclude_author: Option<&str>) -> anyhow::Result<()> {
     let folio_path = crate::location::folio_path(file);
     let sidecar = if folio_path.exists() { Sidecar::load(&folio_path)? } else { Sidecar::empty() };
-    println!("{}", serde_json::to_string_pretty(&crate::changes::report(&sidecar, since, exclude_author))?);
+    let report = crate::changes::report(&sidecar, since, exclude_author).map_err(anyhow::Error::msg)?;
+    println!("{}", serde_json::to_string_pretty(&report)?);
     Ok(())
 }
