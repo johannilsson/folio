@@ -64,15 +64,20 @@ pub fn list(name: Option<&str>, files: bool, json: bool) -> anyhow::Result<()> {
         }
         None => {
             for name in set::list_names()? {
-                match set::load(&name) {
-                    Ok(s) if !s.folders.is_empty() => println!("{}  ({} files, {} folders)", name, s.files.len(), s.folders.len()),
-                    Ok(s) => println!("{}  ({} files)", name, s.files.len()),
-                    Err(_) => println!("{}  (0 files)", name),
-                }
+                println!("{}", summary(&name, set::load(&name)));
             }
         }
     }
     Ok(())
+}
+
+/// One line of `folio set list`. A set file that cannot be read says so instead of passing for an empty set.
+fn summary(name: &str, loaded: anyhow::Result<set::Set>) -> String {
+    match loaded {
+        Ok(s) if !s.folders.is_empty() => format!("{}  ({} files, {} folders)", name, s.files.len(), s.folders.len()),
+        Ok(s) => format!("{}  ({} files)", name, s.files.len()),
+        Err(e) => format!("{}  (unreadable: {})", name, e),
+    }
 }
 
 /// One entry per member and reference file of each folder: what `folio items --set` reads, and the reference files.
@@ -135,4 +140,21 @@ pub fn tags(name: &str, add: &[String], remove: &[String]) -> anyhow::Result<()>
         println!("#{}  {}  ({})", tag.name, tag.label, tag.color);
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_set_that_cannot_be_read_is_not_listed_as_empty() {
+        let line = summary("broken", Err(anyhow::anyhow!("invalid set file x.json: eof")));
+        assert_eq!(line, "broken  (unreadable: invalid set file x.json: eof)");
+    }
+
+    #[test]
+    fn a_readable_set_lists_its_files_and_folders() {
+        let empty: set::Set = serde_json::from_str(r#"{"version":2,"files":[],"folders":[]}"#).unwrap();
+        assert_eq!(summary("a", Ok(empty)), "a  (0 files)");
+    }
 }
