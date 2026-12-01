@@ -113,9 +113,39 @@ fn to_the_second(time: &str) -> &str {
     time.get(..19).unwrap_or(time)
 }
 
-/// `since` with the cursor to ask with next time: the time of this call.
-pub fn report(sidecar: &Sidecar, since_time: Option<&str>, exclude_author: Option<&str>) -> Changes {
-    Changes { cursor: now_iso8601(), changes: since(sidecar, since_time, exclude_author) }
+/// `since` with the cursor to ask with next time: the time of this call. A `since` that is not a
+/// UTC time is refused: the times are compared as text, so `10:00:00+02:00` would be read as
+/// `10:00:00Z` and `yesterday` would quietly give nothing.
+pub fn report(sidecar: &Sidecar, since_time: Option<&str>, exclude_author: Option<&str>) -> Result<Changes, String> {
+    if let Some(s) = since_time.filter(|s| !is_utc_time(s)) {
+        return Err(format!("since must be a UTC time like 2026-01-01T10:00:00Z (the `cursor` of the last call), not {s:?}"));
+    }
+    Ok(Changes { cursor: now_iso8601(), changes: since(sidecar, since_time, exclude_author) })
+}
+
+/// `YYYY-MM-DD`, or `YYYY-MM-DDTHH:MM:SS` with optional fractional seconds and a closing `Z`.
+fn is_utc_time(s: &str) -> bool {
+    let shape = |text: &str, pattern: &str| {
+        text.len() == pattern.len() && text.bytes().zip(pattern.bytes()).all(|(c, p)| if p == b'd' { c.is_ascii_digit() } else { c == p })
+    };
+    if !s.get(..10).is_some_and(|date| shape(date, "dddd-dd-dd")) {
+        return false;
+    }
+    let time = &s[10..];
+    if time.is_empty() {
+        return true;
+    }
+    if !time.get(..9).is_some_and(|clock| shape(clock, "Tdd:dd:dd")) {
+        return false;
+    }
+    let zone = match time[9..].strip_prefix('.') {
+        Some(fraction) => match fraction.trim_start_matches(|c: char| c.is_ascii_digit()) {
+            after if after.len() < fraction.len() => after,
+            _ => return false,
+        },
+        None => &time[9..],
+    };
+    zone == "Z"
 }
 
 #[cfg(test)]
@@ -213,8 +243,20 @@ mod tests {
 
     #[test]
     fn an_empty_sidecar_has_no_changes_and_still_a_cursor() {
-        let r = report(&Sidecar::empty(), Some("2026-01-01T00:00:00Z"), None);
+        let r = report(&Sidecar::empty(), Some("2026-01-01T00:00:00Z"), None).unwrap();
         assert!(r.changes.is_empty());
         assert!(r.cursor.ends_with('Z'));
+    }
+
+    #[test]
+    fn since_must_be_a_utc_time() {
+        for ok in ["2026-01-01", "2026-01-01T10:00:00Z", "2026-01-01T10:00:00.500Z"] {
+            assert!(report(&sidecar(), Some(ok), None).is_ok(), "{ok}");
+        }
+        for bad in ["yesterday", "2026-01-01T10:00:00+02:00", "2026-01-01T10:00:00", "2026-01-01 10:00:00Z", "2026-01-01T10:00:00.Z", "2026-1-1", "2026-01-01T10:00Z"] {
+            let err = report(&sidecar(), Some(bad), None).err().unwrap_or_else(|| panic!("{bad} was taken"));
+            assert!(err.contains(bad), "{err}");
+        }
+        assert!(report(&sidecar(), None, None).is_ok());
     }
 }

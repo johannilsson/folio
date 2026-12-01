@@ -505,7 +505,7 @@ fn annotations_since(args: &Value) -> Result<Value, String> {
     let file = file_arg(args)?;
     let folio = crate::location::folio_path(&file);
     let optional = |key: &str| args.get(key).and_then(Value::as_str).filter(|s| !s.is_empty());
-    let report = crate::changes::report(&load_sidecar(&folio)?, optional("since"), optional("exclude_author"));
+    let report = crate::changes::report(&load_sidecar(&folio)?, optional("since"), optional("exclude_author"))?;
     Ok(json!({ "sidecar": folio, "cursor": report.cursor, "changes": report.changes }))
 }
 
