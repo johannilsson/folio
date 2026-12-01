@@ -565,13 +565,9 @@ fn reply(args: &Value) -> Result<Value, String> {
     if !folio.exists() {
         return Err(format!("{} has no annotations yet", file.display()));
     }
-    let body = string_arg(args, "body")?;
-    if body.trim().is_empty() {
-        return Err("`body` is required (a reply with some text)".into());
-    }
     let edit = Edit::Reply {
         id: string_arg(args, "id")?.to_string(),
-        body: body.to_string(),
+        body: string_arg(args, "body")?.to_string(),
         author: author_arg(args),
         source: AnnotationSource::Agent,
     };
