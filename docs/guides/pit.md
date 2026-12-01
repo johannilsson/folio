@@ -23,13 +23,16 @@ on your Mac, while you read and accept in the app as usual.
 
 ## The image
 
-`contrib/pit/Dockerfile` adds the folio CLI (built for Linux) and the agent skill to a pit image.
-Build it from this repository's root, on top of the pit image of the platform you run:
+`contrib/pit/Dockerfile` adds the folio CLI (built for Linux) and the agent skill to pit's base image,
+`pit:latest`, which has the agents, git and the bridge client but no Node.js. Build it from this
+repository's root:
 
 ```bash
-docker build -f contrib/pit/Dockerfile -t pit-folio:node-22 .                                   # pit run node
-docker build -f contrib/pit/Dockerfile --build-arg PIT_IMAGE=pit:latest -t pit-folio:latest .   # pit run ios / android
+docker build -f contrib/pit/Dockerfile -t pit-folio:latest .
 ```
+
+For a session that also builds JavaScript, put it on pit's Node image instead:
+`--build-arg PIT_IMAGE=pit:node-22 -t pit-folio:node-22`.
 
 Rebuild it whenever you rebuild pit's images: it is a copy of the pit image underneath, and keeps the
 old one until then.
@@ -60,8 +63,12 @@ path = "wiki"
 ```
 
 ```bash
-pit run --config pit.toml --image pit-folio:node-22
+pit run --config pit.toml --image pit-folio:latest
 ```
+
+The platform is still `node`: it is pit's only platform without the host bridge, and pit has none
+without a toolchain yet. Its guidance tells the agent the Node toolchain is installed, which is not true
+in this image; an agent that tries `node` gets "not found".
 
 Then ask the agent to review or write a document and annotate it with Folio, and open the file in the
 app on your Mac.

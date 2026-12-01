@@ -2,12 +2,12 @@
 # session can annotate markdown in the repos it has mounted. The sidecars land in
 # the host's checkouts, where the Folio app reads them. See docs/guides/pit.md.
 #
-# Build from the repository root, on top of the pit image of the platform you run:
-#   docker build -f contrib/pit/Dockerfile -t pit-folio:node-22 .
-#   docker build -f contrib/pit/Dockerfile --build-arg PIT_IMAGE=pit:latest -t pit-folio:latest .
+# Build from the repository root, on top of pit's base image (no Node.js):
+#   docker build -f contrib/pit/Dockerfile -t pit-folio:latest .
+# PIT_IMAGE puts it on another pit image instead (pit:node-22 for a session that also builds JavaScript).
 # Rebuild whenever you rebuild pit's images, or the session keeps the old pit.
 
-ARG PIT_IMAGE=pit:node-22
+ARG PIT_IMAGE=pit:latest
 
 # Built on Debian bookworm (glibc 2.36), so it runs on pit's newer Ubuntu, as pit's own
 # bridge client does.
