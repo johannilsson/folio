@@ -92,6 +92,9 @@ pub fn apply(mut sidecar: Sidecar, edit: Edit) -> Result<Edited, String> {
             }
         }
         Edit::Reply { id, body, author, source } => {
+            if body.trim().is_empty() {
+                return Err("`body` is required (a reply with some text)".into());
+            }
             let ann = find(&mut sidecar, &id)?;
             let reply_id = fresh_id(|c| ann.replies.iter().any(|r| r.id == c), "reply_");
             ann.replies.push(ThreadReply { id: reply_id.clone(), author, source, body, created: now_iso8601() });
@@ -182,6 +185,14 @@ mod tests {
         assert!(reply_id.starts_with("reply_"));
         assert_eq!(added.sidecar.annotations[0].replies[0].body, "thanks");
         assert_eq!(added.sidecar.annotations[0].replies[0].id, reply_id);
+    }
+
+    #[test]
+    fn an_empty_or_blank_reply_is_refused() {
+        for body in ["", "  \\n"] {
+            let json = format!(r#"{{"op":"reply","id":"c1","body":"{body}","author":"me","source":"local"}}"#);
+            assert!(apply(sidecar(), edit(&json)).is_err());
+        }
     }
 
     #[test]

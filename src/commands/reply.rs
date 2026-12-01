@@ -48,6 +48,18 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_reply_fails_and_writes_nothing() {
+        let (file, id) = document("empty");
+        let folio = crate::location::folio_path(&file);
+        let before = std::fs::read_to_string(&folio).unwrap();
+        for body in ["", "   "] {
+            let err = run(&file, &id, body, "me", "local").unwrap_err();
+            assert!(err.to_string().contains("`body` is required"));
+        }
+        assert_eq!(std::fs::read_to_string(&folio).unwrap(), before);
+    }
+
+    #[test]
     fn an_unknown_source_is_refused() {
         let (file, id) = document("source");
         assert!(run(&file, &id, "x", "me", "bogus").is_err());
