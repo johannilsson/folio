@@ -4,6 +4,10 @@ use std::path::Path;
 
 pub fn run(file: &Path, id: &str, body: &str, author: &str, source: &str) -> anyhow::Result<()> {
     let source = super::annotate::parse_source(source)?;
+    // As the MCP `reply` tool: a blank body would add an empty reply to the thread.
+    if body.trim().is_empty() {
+        anyhow::bail!("--body is required (a reply with some text)");
+    }
     let folio_path = crate::location::folio_path(file);
     let sidecar = Sidecar::load(&folio_path)?;
     let edit = Edit::Reply { id: id.to_string(), body: body.to_string(), author: author.to_string(), source };
@@ -44,6 +48,16 @@ mod tests {
         let (file, _) = document("unknown");
         let err = run(&file, "nope", "x", "me", "local").unwrap_err();
         assert!(err.to_string().contains("no annotation with id nope"));
+        assert!(Sidecar::load(&crate::location::folio_path(&file)).unwrap().annotations[0].replies.is_empty());
+    }
+
+    #[test]
+    fn a_blank_body_is_refused_and_writes_nothing() {
+        let (file, id) = document("blank");
+        for body in ["", "  \n"] {
+            let err = run(&file, &id, body, "me", "local").unwrap_err();
+            assert!(err.to_string().contains("--body is required"));
+        }
         assert!(Sidecar::load(&crate::location::folio_path(&file)).unwrap().annotations[0].replies.is_empty());
     }
 
