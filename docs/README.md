@@ -10,6 +10,7 @@ still open. Start with the page for your question; each page links to the ones i
 - [Wiki mode](features/wiki-mode.md): a folder of notes in a set, links into Folio, open items.
 - [Inline comments](features/inline-comments.md): cards in the text, collapsing them.
 - [MCP](mcp.md): connecting Claude Desktop, Codex and other clients; the tools.
+- [Folio in a pit session](guides/pit.md): an agent in a container annotates; you review on the Mac.
 - [PlantUML](guides/plantuml.md): drawing `plantuml` blocks.
 
 ## Reference

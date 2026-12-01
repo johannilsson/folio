@@ -1,0 +1,6 @@
+# Only what contrib/pit/Dockerfile copies, so the build context stays small.
+*
+!Cargo.toml
+!Cargo.lock
+!src/
+!.claude/skills/folio/SKILL.md
