@@ -161,8 +161,8 @@ fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) 
     let has_entities =
         ctx_decoded != context_before || tgt_decoded.as_deref() != target;
 
-        let doc_lower = doc.to_lowercase();
-        let ctx = ctx_decoded.to_lowercase();
+        let doc_lower = fold_case(doc);
+        let ctx = fold_case(&ctx_decoded);
 
         // --- Passes 1 & 2: raw search ---
         // Skip when the annotation contained HTML entities: the decoded text may
@@ -171,7 +171,7 @@ fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) 
         if !has_entities {
             match &tgt_decoded {
                 Some(target) => {
-                    let tgt = target.to_lowercase();
+                    let tgt = fold_case(target);
                     let exact = format!("{}{}", ctx, tgt);
                     if let Some(pos) = doc_lower.find(&exact) {
                         let start = pos + ctx_decoded.len();
@@ -204,7 +204,7 @@ fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) 
         // otherwise), so raw_end_from gives the correct byte boundary even when a
         // decoded entity is the last char of the matched range.
         let (stripped, pos_map, raw_spans) = strip_markdown(doc);
-        let stripped_lower = stripped.to_lowercase();
+        let stripped_lower = fold_case(&stripped);
 
         // context_before/target may themselves contain markdown syntax (e.g. an
         // agent copied a raw table row, pipes and all, into context_before) that
@@ -212,7 +212,7 @@ fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) 
         // same way before searching, mirroring what anchor_chars (the browser's
         // rendered-text resolver) already does. Stripping plain text is a no-op,
         // so this only ever adds matches, never removes ones passes 1/2 found.
-        let ctx_stripped_lower = strip_markdown(&ctx_decoded).0.to_lowercase();
+        let ctx_stripped_lower = fold_case(&strip_markdown(&ctx_decoded).0);
         let ctx_chars = ctx_stripped_lower.chars().count();
 
         // Convert a byte offset in stripped_lower to a char index.
@@ -228,7 +228,7 @@ fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) 
 
         match &tgt_decoded {
             Some(target) => {
-                let tgt_stripped_lower = strip_markdown(target).0.to_lowercase();
+                let tgt_stripped_lower = fold_case(&strip_markdown(target).0);
                 let tgt_chars = tgt_stripped_lower.chars().count();
 
                 // Pass 3: exact search in stripped text
@@ -292,6 +292,21 @@ fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) 
             }
         }
     }
+
+/// Lowercases `s` for case-insensitive anchoring without moving any offset: a character
+/// whose lowercase is another length (`İ` is two characters, the Kelvin sign `K` is one byte
+/// as `k`) is left as it is, so byte and char positions in the result are those of `s`.
+fn fold_case(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            let mut lower = c.to_lowercase();
+            match (lower.next(), lower.next()) {
+                (Some(l), None) if l.len_utf8() == c.len_utf8() => l,
+                _ => c,
+            }
+        })
+        .collect()
+}
 
 /// Char-offset variant of `anchor_raw_bytes`, for the browser's CM6 raw-mode editor.
 /// Like `anchor_raw_bytes`, but converts the result to **char** indices (JS
@@ -930,18 +945,18 @@ fn anchor_chars_once(
     target: Option<&str>,
 ) -> Option<(usize, usize)> {
     let (ctx_stripped, _, _) = strip_markdown(context_before);
-    let ctx = ctx_stripped.to_lowercase();
+    let ctx = fold_case(&ctx_stripped);
     let ctx_chars = ctx.chars().count();
 
     let tgt_stripped = target.map(|t| strip_markdown(t).0);
 
-    let stripped_lower = stripped_doc.to_lowercase();
+    let stripped_lower = fold_case(stripped_doc);
 
     let byte_to_char = |b: usize| stripped_lower[..b].chars().count();
 
     match tgt_stripped.as_deref() {
         Some(tgt_str) => {
-            let tgt = tgt_str.to_lowercase();
+            let tgt = fold_case(tgt_str);
             let tgt_chars = tgt.chars().count();
 
             // Exact then spaced search in stripped text
@@ -1414,6 +1429,27 @@ mod tests {
         assert_eq!(to, from + "target".chars().count());
         let matched: String = doc.chars().skip(from).take(to - from).collect();
         assert_eq!(matched, "target");
+    }
+
+    #[test]
+    fn anchor_raw_chars_case_change_of_another_length_does_not_shift_the_target() {
+        // The Kelvin sign lowercases to a one-byte "k" and "İ" to two characters; neither may
+        // move the offsets of a target after it.
+        for doc in ["5\u{212A} then fix this word.", "\u{0130}stanbul then fix this word."] {
+            let (from, to) = anchor_raw_chars(doc, "then fix ", Some("this")).unwrap();
+            let matched: String = doc.chars().skip(from).take(to - from).collect();
+            assert_eq!(matched, "this", "in {doc:?}");
+        }
+    }
+
+    #[test]
+    fn anchor_chars_case_change_of_another_length_does_not_shift_the_target() {
+        for doc in ["**5\u{212A}** then fix this word.", "\u{0130}stanbul then fix this word."] {
+            let rendered = strip_markdown(doc).0;
+            let (from, to) = anchor_chars(doc, "then fix ", Some("this")).unwrap();
+            let matched: String = rendered.chars().skip(from).take(to - from).collect();
+            assert_eq!(matched, "this", "in {doc:?}");
+        }
     }
 
     #[test]
