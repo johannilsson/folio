@@ -835,11 +835,13 @@ pub fn connect_claude(exe: &Path, config: &Path) -> anyhow::Result<Connected> {
     if !dir.is_dir() {
         anyhow::bail!("Claude does not seem to be installed: {} does not exist", dir.display());
     }
-    let mut root: Value = match std::fs::read_to_string(config) {
-        Ok(text) if !text.trim().is_empty() => serde_json::from_str(&text).map_err(|e| {
+    let text = read_config(config)?;
+    let mut root: Value = if text.trim().is_empty() {
+        json!({})
+    } else {
+        serde_json::from_str(&text).map_err(|e| {
             anyhow::anyhow!("{} is not valid JSON ({e}). Fix or remove it, then try again.", config.display())
-        })?,
-        _ => json!({}),
+        })?
     };
     let servers = root
         .as_object_mut()
@@ -877,7 +879,7 @@ pub fn connect_codex(exe: &Path, config: &Path) -> anyhow::Result<Connected> {
     if !dir.is_dir() {
         anyhow::bail!("Codex does not seem to be installed: {} does not exist", dir.display());
     }
-    let text = std::fs::read_to_string(config).unwrap_or_default();
+    let text = read_config(config)?;
     let mut doc: DocumentMut = text.parse().map_err(|e| {
         anyhow::anyhow!("{} is not valid TOML ({e}). Fix or remove it, then try again.", config.display())
     })?;
@@ -914,6 +916,16 @@ pub fn connect_codex(exe: &Path, config: &Path) -> anyhow::Result<Connected> {
 
     replace_file(config, &doc.to_string())?;
     Ok(outcome)
+}
+
+/// The config's text: empty when there is none yet. One that is there but cannot be read (not UTF-8,
+/// no permission) is an error, so it is not written over as if it were empty.
+fn read_config(config: &Path) -> anyhow::Result<String> {
+    match std::fs::read_to_string(config) {
+        Ok(text) => Ok(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => anyhow::bail!("cannot read {} ({e}). Fix or remove it, then try again.", config.display()),
+    }
 }
 
 /// Writes `text` to `path` through a temporary file beside it, so a failed write leaves the old file.
@@ -1535,6 +1547,13 @@ mod tests {
         std::fs::write(&config, "[]").unwrap();
         assert!(connect_claude(exe, &config).unwrap_err().to_string().contains("JSON object"));
 
+        // A file that is not UTF-8 is not read as empty and written over.
+        let latin1 = b"{ \"theme\": \"caf\xe9\" }".to_vec();
+        std::fs::write(&config, &latin1).unwrap();
+        let message = connect_claude(exe, &config).unwrap_err().to_string();
+        assert!(message.contains("cannot read"), "{message}");
+        assert_eq!(std::fs::read(&config).unwrap(), latin1);
+
         // An empty file is as good as none; a missing Claude folder is reported.
         std::fs::write(&config, "").unwrap();
         assert_eq!(connect_claude(exe, &config).unwrap(), Connected::Added);
@@ -1585,6 +1604,13 @@ mod tests {
         let message = connect_codex(exe, &config).unwrap_err().to_string();
         assert!(message.contains("not valid TOML"), "{message}");
         assert_eq!(std::fs::read_to_string(&config).unwrap(), "[not toml");
+
+        // A file that is not UTF-8 is not read as empty and written over.
+        let latin1 = b"# caf\xe9\nmodel = \"o3\"\n".to_vec();
+        std::fs::write(&config, &latin1).unwrap();
+        let message = connect_codex(exe, &config).unwrap_err().to_string();
+        assert!(message.contains("cannot read"), "{message}");
+        assert_eq!(std::fs::read(&config).unwrap(), latin1);
 
         std::fs::write(&config, "mcp_servers = 1\n").unwrap();
         assert!(connect_codex(exe, &config).unwrap_err().to_string().contains("not a table"));
