@@ -172,6 +172,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    @MainActor private(set) lazy var settings = SettingsWindowController()
+
+    /// Folio ▸ Settings…: how PlantUML blocks are drawn.
+    @MainActor @objc func showSettings(_ sender: Any?) { settings.show() }
+
     /// Window ▸ Welcome to Folio, and what launching with nothing to open shows.
     @objc func showWelcome(_ sender: Any?) { welcome.show() }
 
@@ -371,6 +376,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
         _ = add("Folio") { m in
             m.addItem(withTitle: "About Folio", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+            m.addItem(.separator())
+            m.addItem(withTitle: "Settings…", action: #selector(showSettings(_:)), keyEquivalent: ",").target = self
             m.addItem(.separator())
             m.addItem(withTitle: "Allow MCP Clients", action: #selector(toggleMCP(_:)), keyEquivalent: "").target = self
             m.addItem(withTitle: "Connect to MCP Clients…", action: #selector(connectTools(_:)), keyEquivalent: "").target = self
