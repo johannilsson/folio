@@ -172,7 +172,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
-    private(set) lazy var settings = SettingsWindowController()
+    @MainActor private(set) lazy var settings = SettingsWindowController()
 
     /// Folio ▸ Settings…: how PlantUML blocks are drawn.
     @MainActor @objc func showSettings(_ sender: Any?) { settings.show() }
