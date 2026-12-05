@@ -86,10 +86,13 @@ enum Commands {
     /// Accept and apply annotations
     Accept {
         file: PathBuf,
+        /// One annotation, or `--all`
+        #[arg(required_unless_present = "all", conflicts_with = "all")]
         id: Option<String>,
         #[arg(long)]
         all: bool,
-        #[arg(long)]
+        /// Only with `--all`: only annotations from this source
+        #[arg(long, requires = "all", conflicts_with = "id")]
         source: Option<String>,
         #[arg(long)]
         dry_run: bool,
@@ -97,10 +100,13 @@ enum Commands {
     /// Reject annotations
     Reject {
         file: PathBuf,
+        /// One annotation, or `--all`
+        #[arg(required_unless_present = "all", conflicts_with = "all")]
         id: Option<String>,
         #[arg(long)]
         all: bool,
-        #[arg(long)]
+        /// Only with `--all`: only annotations from this source
+        #[arg(long, requires = "all", conflicts_with = "id")]
         source: Option<String>,
         #[arg(long)]
         dry_run: bool,
@@ -316,6 +322,20 @@ mod tests {
                 assert_eq!((comment.as_deref(), author.as_str()), (Some("y"), "me"));
             }
             _ => panic!("not annotate"),
+        }
+    }
+
+    /// `--source` filters `--all`; without it, or with an id too, it would be ignored and the
+    /// command would act on something other than what was asked.
+    #[test]
+    fn accept_and_reject_take_an_id_or_all() {
+        for verb in ["accept", "reject"] {
+            assert!(Cli::try_parse_from(["folio", verb, "a.md", "ann_1"]).is_ok());
+            assert!(Cli::try_parse_from(["folio", verb, "a.md", "--all", "--source", "agent"]).is_ok());
+            assert!(Cli::try_parse_from(["folio", verb, "a.md"]).is_err(), "{verb} with neither");
+            assert!(Cli::try_parse_from(["folio", verb, "a.md", "ann_1", "--all"]).is_err(), "{verb} with both");
+            assert!(Cli::try_parse_from(["folio", verb, "a.md", "--source", "agent"]).is_err(), "{verb} --source alone");
+            assert!(Cli::try_parse_from(["folio", verb, "a.md", "ann_1", "--source", "agent"]).is_err(), "{verb} id --source");
         }
     }
 }
