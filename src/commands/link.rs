@@ -72,6 +72,9 @@ pub fn build(file: &Path, id: Option<&str>, passage: Option<&str>, before: Optio
             (url(file, id), format!("{}: “{}”", annotation.author, label(about)))
         }
         (None, Some(passage)) => {
+            if passage.trim().is_empty() {
+                anyhow::bail!("the passage is empty: give the text to link to");
+            }
             let before = before.unwrap_or("");
             let doc = std::fs::read_to_string(file)
                 .map_err(|e| anyhow::anyhow!("cannot read {}: {}", file.display(), e))?;
@@ -162,6 +165,11 @@ mod tests {
         assert!(err.contains("appears 2 times") && err.contains("--before"), "{err}");
         assert!(run(&file, None, Some("rotate"), Some("We "), false).is_ok());
         assert!(run(&file, None, Some("there and there"), None, false).is_ok());
+        // An empty passage is in every text, but a link to it selects nothing.
+        for blank in ["", "  "] {
+            let err = run(&file, None, Some(blank), Some("We "), false).unwrap_err().to_string();
+            assert!(err.contains("passage is empty"), "{err}");
+        }
         std::fs::remove_dir_all(root).ok();
     }
 
