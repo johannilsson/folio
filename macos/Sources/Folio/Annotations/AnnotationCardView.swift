@@ -233,17 +233,65 @@ final class AnnotationCardView: NSView {
     var isInline = false {
         didSet {
             guard isInline != oldValue else { return }
-            layer?.masksToBounds = isInline
+            layer?.masksToBounds = isInline || drawnHeight != nil
             rebuild()
         }
     }
-    /// The height it is drawn at while it opens or folds; the content is laid out in full and cut off.
+    /// The height it is drawn at while it opens, folds, comes or goes; the content is laid out in full and cut off.
     var drawnHeight: CGFloat? {
         didSet {
             guard drawnHeight != oldValue else { return }
             if let drawnHeight { frame.size.height = drawnHeight }
+            layer?.masksToBounds = isInline || drawnHeight != nil
             needsDisplay = true
         }
+    }
+    /// How far it has faded in while it comes, or out while it goes (1: not moving).
+    var motionAlpha: CGFloat = 1 {
+        didSet { if motionAlpha != oldValue { applyAlpha() } }
+    }
+    /// The edge it is drawn with while it goes: green for an accepted suggestion.
+    var leavingTint: NSColor? {
+        didSet { needsDisplay = true }
+    }
+
+    private func applyAlpha() {
+        alphaValue = (isUnanchored ? 0.65 : 1) * motionAlpha
+    }
+
+    /// The entries from `index` on (0 is the annotation, then its replies) are new replies: they fade in.
+    func fadeInEntries(from index: Int) {
+        guard index < entries.count else { return }
+        for entry in entries[index...] {
+            var views: [NSView] = [entry.avatar, entry.name, entry.time]
+            views += entry.bodies.map { $0 as NSView }
+            for view in views {
+                view.alphaValue = 0
+                NSAnimationContext.runAnimationGroup { context in
+                    context.duration = CardMotion.duration * 2
+                    view.animator().alphaValue = 1
+                }
+            }
+        }
+    }
+
+    /// It lost its place in the text: a short shake and an orange edge that fades.
+    func flagLost() {
+        guard let layer else { return }
+        layer.cornerRadius = 12
+        layer.borderColor = NSColor.systemOrange.cgColor
+        let edge = CABasicAnimation(keyPath: "borderWidth")
+        edge.fromValue = 2.5
+        edge.toValue = 0
+        edge.duration = 1.6
+        edge.timingFunction = CAMediaTimingFunction(name: .easeIn)
+        layer.add(edge, forKey: "lost-edge")
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let shake = CAKeyframeAnimation(keyPath: "position.x")
+        shake.values = [0, -6, 6, -4, 4, -2, 0]
+        shake.isAdditive = true
+        shake.duration = 0.4
+        layer.add(shake, forKey: "lost-shake")
     }
     /// Folded to its header and one line (an inline card the reader collapsed): who wrote it, when, how
     /// many replies, and the first line of what it says. Clicking it focuses it, which opens it again.
@@ -421,7 +469,7 @@ final class AnnotationCardView: NSView {
         } else {
             badge = nil
         }
-        alphaValue = isUnanchored ? 0.65 : 1
+        applyAlpha()
 
         let primary: [NSAttributedString]
         if annotation.isComment {
@@ -834,7 +882,11 @@ final class AnnotationCardView: NSView {
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 12, yRadius: 12)
         (isFloating ? AnnotationStyle.floatFill : AnnotationStyle.cardFill).setFill()
         path.fill()
-        if isFocused {
+        if let leavingTint {
+            path.lineWidth = 1.5
+            leavingTint.setStroke()
+            path.stroke()
+        } else if isFocused {
             path.lineWidth = 1
             NSColor.controlAccentColor.setStroke()
             path.stroke()

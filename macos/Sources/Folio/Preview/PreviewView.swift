@@ -65,11 +65,14 @@ final class PreviewView: NSView, AnnotationSurface {
     private var highlightRequested: Set<String> = []
     /// Room after rows for the cards under them, when the cards are inline.
     private let room = InlineRoom()
+    /// New marks lighting up and gone ones fading out.
+    private let marks = MarkMotion()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         textView.delegate = self
         textView.layoutManager?.delegate = room
+        marks.redraw = { [weak self] in self?.applyMarks() }
         textView.onPointer = { [weak self] in self?.onPointer?() }
         textView.onClick = { [weak self] index in self?.clicked(at: index) }
         textView.onHover = { [weak self] index in self?.hovered(at: index) }
@@ -88,6 +91,7 @@ final class PreviewView: NSView, AnnotationSurface {
         markdown = ""
         pending = []
         pendingRange = nil
+        marks.reset()
         room.reset()
         setMarkdown((try? document.readFile()) ?? "")
         annotationsChanged([])
@@ -355,6 +359,12 @@ final class PreviewView: NSView, AnnotationSurface {
 
     // MARK: annotations on the text
 
+    func animateMarks(arriving: Set<String>, leaving: Set<String>) {
+        marks.begin(arriving: arriving, leaving: pending.filter { leaving.contains($0.id) }.compactMap { annotation in
+            ranges[annotation.id].map { (annotation, $0) }
+        })
+    }
+
     func annotationsChanged(_ pending: [Annotation]) {
         self.pending = pending
         rebuild()
@@ -461,7 +471,9 @@ final class PreviewView: NSView, AnnotationSurface {
     /// Draws each annotation over its text without touching the text.
     private func applyMarks() {
         let pendingText = pendingRange.flatMap { model.displayRange(forSource: NSRange(location: $0.from, length: $0.to - $0.from)) }
-        TextSurface.applyMarks(in: textView, pending: pending, ranges: ranges, pendingRange: pendingText, emphasized: emphasized)
+        let drawn = marks.marks(pending: pending, ranges: ranges)
+        TextSurface.applyMarks(in: textView, pending: drawn.pending, ranges: drawn.ranges, pendingRange: pendingText,
+                               emphasized: emphasized, strength: drawn.strength)
         // The green text a suggestion would put in is deeper for the annotation in focus or under the mouse.
         for id in emphasized {
             guard let ghost = ghostRanges[id], ghost.upperBound <= textView.textStorage?.length ?? 0 else { continue }

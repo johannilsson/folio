@@ -87,6 +87,11 @@ extension SelfTest {
             return handled && self.controller.currentStore.annotation(replaceID)?.resolvedAs == "rejected"
                 && self.pane.toastMessage == "Rejected replace" && self.pane.cards[replaceID] == nil
         }
+        await check("the rejected card fades out and closes up, then goes") {
+            let fading = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || self.pane.leavingCount == 1
+            let gone = await self.until { self.pane.leavingCount == 0 }
+            return fading && gone
+        }
         if let undo = button("toast-undo", in: controller.scrollHost) as? NSControl { undo.performClick(nil) }
         await check("the toast's Undo brings it back") {
             await self.until { self.controller.currentStore.annotation(replaceID)?.resolved == false && self.pane.cards[replaceID] != nil }
@@ -161,6 +166,17 @@ extension SelfTest {
             (box as? NSControl)?.performClick(nil)
             return await self.until { self.controller.currentStore.annotation("edit")?.comment == "Reworded comment" }
         }
+
+        // The words under an annotation edited away: its card is marked, and the toast says so.
+        let text = disk()
+        replaceFile(text.replacingOccurrences(of: "no additives", with: "nothing added"))
+        await check("an annotation whose words were edited away is marked, and the toast says so") {
+            await self.until(seconds: 8) {
+                self.pane.cards["edit"]?.isUnanchored == true && self.pane.toastMessage == CardMotion.lostMessage(1)
+            }
+        }
+        replaceFile(text)
+        _ = await until(seconds: 8) { self.pane.anchors["edit"] != nil }
 
         // A link in a card's text opens in the browser; the rest of the card still focuses it.
         var linked = commentJSON("links", before: "Natural wine is made with ", target: "no additives")

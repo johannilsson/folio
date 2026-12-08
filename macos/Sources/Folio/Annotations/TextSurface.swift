@@ -46,9 +46,10 @@ enum TextSurface {
     /// Draws each annotation over its text without touching the text: temporary attributes. `ranges` are
     /// where the annotations are in the text on screen, `pendingRange` the text being commented on.
     /// Returns where suggestions would insert text (zero-width annotations), which the source marks.
+    /// `strength` scales how strongly an annotation is drawn (1 when it has none): a new one lights up, one that went fades.
     @discardableResult
     static func applyMarks(in textView: NSTextView, pending: [Annotation], ranges: [String: NSRange], pendingRange: NSRange?,
-                           emphasized: Set<String> = []) -> [Int] {
+                           emphasized: Set<String> = [], strength: [String: CGFloat] = [:]) -> [Int] {
         guard let layoutManager = textView.layoutManager else { return [] }
         let whole = NSRange(location: 0, length: (textView.string as NSString).length)
         for key in [NSAttributedString.Key.backgroundColor, .strikethroughStyle, .strikethroughColor, .underlineStyle, .underlineColor] {
@@ -72,23 +73,25 @@ enum TextSurface {
             guard let range = ranges[annotation.id] else { continue }
             // The annotation in focus or under the mouse (its card or its text) is drawn stronger.
             let strong = emphasized.contains(annotation.id)
+            let scale = strength[annotation.id] ?? 1
+            func alpha(_ value: CGFloat) -> CGFloat { min(1, max(0, value * scale)) }
             switch annotation.kind {
             case .comment, .highlight:
-                var attributes: [NSAttributedString.Key: Any] = [.backgroundColor: purple.withAlphaComponent(strong ? 0.42 : 0.22)]
+                var attributes: [NSAttributedString.Key: Any] = [.backgroundColor: purple.withAlphaComponent(alpha(strong ? 0.42 : 0.22))]
                 if strong {
                     attributes[.underlineStyle] = NSUnderlineStyle.thick.rawValue
-                    attributes[.underlineColor] = purple
+                    attributes[.underlineColor] = purple.withAlphaComponent(alpha(1))
                 }
                 mark(attributes, range)
             case .replace, .delete:
                 var attributes: [NSAttributedString.Key: Any] = [
-                    .backgroundColor: red.withAlphaComponent(strong ? 0.28 : 0.12),
+                    .backgroundColor: red.withAlphaComponent(alpha(strong ? 0.28 : 0.12)),
                     .strikethroughStyle: NSUnderlineStyle.single.rawValue,
-                    .strikethroughColor: red,
+                    .strikethroughColor: red.withAlphaComponent(alpha(1)),
                 ]
                 if annotation.kind == .delete {
                     attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
-                    attributes[.underlineColor] = red
+                    attributes[.underlineColor] = red.withAlphaComponent(alpha(1))
                 }
                 mark(attributes, range)
             case .insert:
@@ -225,6 +228,67 @@ enum TextSurface {
         guard found.location != NSNotFound else { return }
         layoutManager.addTemporaryAttribute(.backgroundColor, value: NSColor.systemYellow.withAlphaComponent(0.5), forCharacterRange: found)
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { restore() }
+    }
+}
+
+/// The marks of annotations that just came or went, drawn moving for a moment: a new one lights up and
+/// settles (`CardMotion.arrival`), one rejected or dismissed fades out over the words it was on. Each
+/// surface has one; it says when to draw the marks again.
+@MainActor
+final class MarkMotion {
+    private var arriving: [String: Date] = [:]
+    private var leaving: [String: (annotation: Annotation, range: NSRange, start: Date)] = [:]
+    private var timer: Timer?
+    /// Draws the marks again: a frame of the motion.
+    var redraw: () -> Void = {}
+
+    /// Another file, or another text: nothing carries over.
+    func reset() {
+        arriving = [:]
+        leaving = [:]
+        timer?.invalidate()
+        timer = nil
+    }
+
+    /// `arriving` are new annotations; `leaving` went, each with the range it had in the text, which is still
+    /// the same text.
+    func begin(arriving ids: Set<String>, leaving gone: [(Annotation, NSRange)]) {
+        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let now = Date()
+        for id in ids { arriving[id] = now }
+        for (annotation, range) in gone where range.length > 0 { leaving[annotation.id] = (annotation, range, now) }
+        guard !(arriving.isEmpty && leaving.isEmpty), timer == nil else { return }
+        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
+            MainActor.assumeIsolated { self?.step() }
+        }
+    }
+
+    private func step() {
+        let now = Date()
+        arriving = arriving.filter { CardMotion.progress(since: $0.value, now: now, duration: CardMotion.arrivalDuration) < 1 }
+        leaving = leaving.filter { CardMotion.progress(since: $0.value.start, now: now) < 1 }
+        if arriving.isEmpty && leaving.isEmpty {
+            timer?.invalidate()
+            timer = nil
+        }
+        redraw()
+    }
+
+    /// What to draw: the pending annotations with those still fading out, their ranges, and how strong each is.
+    func marks(pending: [Annotation], ranges: [String: NSRange]) -> (pending: [Annotation], ranges: [String: NSRange], strength: [String: CGFloat]) {
+        let now = Date()
+        var strength: [String: CGFloat] = [:]
+        for (id, start) in arriving {
+            strength[id] = CGFloat(CardMotion.arrival(CardMotion.progress(since: start, now: now, duration: CardMotion.arrivalDuration)))
+        }
+        var drawn = pending, places = ranges
+        let shown = Set(pending.map(\.id))
+        for (id, gone) in leaving where !shown.contains(id) {
+            drawn.append(gone.annotation)
+            places[id] = gone.range
+            strength[id] = CGFloat(1 - CardMotion.eased(CardMotion.progress(since: gone.start, now: now)))
+        }
+        return (drawn, places, strength)
     }
 }
 

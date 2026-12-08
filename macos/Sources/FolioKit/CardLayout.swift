@@ -62,23 +62,27 @@ public enum CardLayout {
     }
 
     /// A card to put under its row (nil when it is not found in the document): its place in the
-    /// document and its measured height.
+    /// document, its measured height, and how much of the room around it is there (from 0 to 1 while
+    /// it comes in or goes, so the text opens and closes smoothly; 1 otherwise).
     public struct InlineCard: Equatable {
         public var row: Row?
         public var order: Int
         public var height: CGFloat
+        public var presence: CGFloat
 
-        public init(row: Row?, order: Int, height: CGFloat) {
+        public init(row: Row?, order: Int, height: CGFloat, presence: CGFloat = 1) {
             self.row = row
             self.order = order
             self.height = height
+            self.presence = presence
         }
     }
 
     /// Puts `cards` under their rows: 8 below the row's text, stacked 6 apart in document order, and
     /// the text after the row starts 14 below the last of them. One not found in the document is
-    /// parked after `end`. Returns each card's index in `cards` with its top, in document order, the
-    /// room to leave after each row (by `Row.end`), and how far down the cards reach.
+    /// parked after `end`. The room above a row's cards and below them is scaled by the most present of
+    /// them, and the gap after a card by its own presence. Returns each card's index in `cards` with its
+    /// top, in document order, the room to leave after each row (by `Row.end`), and how far down the cards reach.
     public static func inline(_ cards: [InlineCard], end: CGFloat)
         -> (placed: [(index: Int, top: CGFloat)], room: [Int: CGFloat], extent: CGFloat) {
         let gap: CGFloat = 6, above: CGFloat = 8, below: CGFloat = 14
@@ -87,25 +91,29 @@ public enum CardLayout {
             let (rowX, rowY) = (x.row?.end ?? Int.max, y.row?.end ?? Int.max)
             return rowX != rowY ? rowX < rowY : x.order < y.order
         }
+        var presence: [Int: CGFloat] = [:]
+        for card in cards { presence[card.row?.end ?? Int.max] = max(presence[card.row?.end ?? Int.max] ?? 0, card.presence) }
         var placed: [(index: Int, top: CGFloat)] = []
         var room: [Int: CGFloat] = [:]
         var extent: CGFloat = 0
         var row: Row?
         var top: CGFloat = 0
+        var lastGap: CGFloat = 0
         func close() {
             guard let row else { return }
-            room[row.end] = max(0, top - gap + below - row.next)
+            room[row.end] = max(0, top - lastGap + below * (presence[row.end] ?? 1) - row.next)
         }
         for index in ordered {
             let card = cards[index]
             if card.row?.end != row?.end || placed.isEmpty {
                 close()
                 row = card.row
-                top = (card.row?.bottom ?? end) + above
+                top = (card.row?.bottom ?? end) + above * (presence[card.row?.end ?? Int.max] ?? 1)
             }
             placed.append((index: index, top: top))
             extent = max(extent, top + card.height)
-            top += card.height + gap
+            lastGap = gap * card.presence
+            top += card.height + lastGap
         }
         close()
         return (placed, room, extent)
