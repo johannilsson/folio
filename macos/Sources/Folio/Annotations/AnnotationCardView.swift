@@ -385,7 +385,7 @@ final class AnnotationCardView: NSView {
             .font: AnnotationStyle.authorFont, .foregroundColor: NSColor.labelColor,
         ]))
         let timeLabel = label(NSAttributedString(string: AnnotationStyle.time(created), attributes: [
-            .font: AnnotationStyle.timeFont, .foregroundColor: NSColor.tertiaryLabelColor,
+            .font: AnnotationStyle.timeFont, .foregroundColor: AnnotationStyle.metaColor,
         ]))
         for l in [nameLabel, timeLabel] { l.maximumNumberOfLines = 1; l.lineBreakMode = .byTruncatingTail }
         return Entry(avatar: AvatarView(name: name), name: nameLabel, time: timeLabel,
@@ -415,7 +415,7 @@ final class AnnotationCardView: NSView {
 
         if isUnanchored {
             badge = label(NSAttributedString(string: "Not found in document", attributes: [
-                .font: NSFont.systemFont(ofSize: 10), .foregroundColor: NSColor.tertiaryLabelColor,
+                .font: NSFont.systemFont(ofSize: 10), .foregroundColor: AnnotationStyle.metaColor,
             ]))
             addSubview(badge!)
         } else {
@@ -425,11 +425,11 @@ final class AnnotationCardView: NSView {
 
         let primary: [NSAttributedString]
         if annotation.isComment {
-            primary = [AnnotationStyle.markdown(annotation.comment ?? "", font: AnnotationStyle.bodyFont, color: .secondaryLabelColor)]
+            primary = [AnnotationStyle.markdown(annotation.comment ?? "", font: AnnotationStyle.bodyFont, color: AnnotationStyle.bodyColor)]
         } else {
-            var texts = [NSAttributedString(string: annotation.summary, attributes: bodyAttributes(.secondaryLabelColor))]
+            var texts = [NSAttributedString(string: annotation.summary, attributes: bodyAttributes(AnnotationStyle.bodyColor))]
             if let comment = annotation.comment, !comment.isEmpty {
-                texts.append(AnnotationStyle.markdown(comment, font: AnnotationStyle.bodyFont, color: .tertiaryLabelColor, italic: true))
+                texts.append(AnnotationStyle.markdown(comment, font: AnnotationStyle.bodyFont, color: AnnotationStyle.noteColor, italic: true))
             }
             primary = texts
         }
@@ -437,7 +437,7 @@ final class AnnotationCardView: NSView {
                              ruled: !annotation.isComment && primary.count > 1, isComment: annotation.isComment))
         for reply in annotation.replies ?? [] {
             entries.append(entry(name: reply.author, created: reply.created,
-                                 bodies: [AnnotationStyle.markdown(reply.body, font: AnnotationStyle.bodyFont, color: .secondaryLabelColor)],
+                                 bodies: [AnnotationStyle.markdown(reply.body, font: AnnotationStyle.bodyFont, color: AnnotationStyle.bodyColor)],
                                  ruled: false))
         }
         if isCollapsed, let first = entries.first {
@@ -452,7 +452,7 @@ final class AnnotationCardView: NSView {
             // How many replies, and the references and open items an open card would list.
             if let counts = CardCounts.line(replies: annotation.replies?.count ?? 0, references: references.count, open: items.count) {
                 let count = label(NSAttributedString(string: "·  \(counts)", attributes: [
-                    .font: AnnotationStyle.timeFont, .foregroundColor: NSColor.tertiaryLabelColor,
+                    .font: AnnotationStyle.timeFont, .foregroundColor: AnnotationStyle.metaColor,
                 ]))
                 count.maximumNumberOfLines = 1
                 count.lineBreakMode = .byTruncatingTail
@@ -481,7 +481,7 @@ final class AnnotationCardView: NSView {
         guard !references.isEmpty || !items.isEmpty else { return }
         if !isFocused {
             let count = label(NSAttributedString(string: CardCounts.line(references: references.count, open: items.count) ?? "", attributes: [
-                .font: AnnotationStyle.timeFont, .foregroundColor: NSColor.tertiaryLabelColor,
+                .font: AnnotationStyle.timeFont, .foregroundColor: AnnotationStyle.metaColor,
             ]))
             count.maximumNumberOfLines = 1
             addSubview(count)
@@ -490,7 +490,7 @@ final class AnnotationCardView: NSView {
         }
         func heading(_ title: String) -> PassthroughLabel {
             let heading = label(NSAttributedString(string: title, attributes: [
-                .font: NSFont.systemFont(ofSize: 10, weight: .semibold), .foregroundColor: NSColor.tertiaryLabelColor, .kern: 0.4,
+                .font: NSFont.systemFont(ofSize: 10, weight: .semibold), .foregroundColor: AnnotationStyle.metaColor, .kern: 0.4,
             ]))
             heading.maximumNumberOfLines = 1
             addSubview(heading)
