@@ -410,6 +410,9 @@ extension SelfTest {
             let ann = store.annotation(target)
             return ann?.replies?.map(\.body) == ["A reply"] && ann?.replies?.first?.author == "me" && ann?.comment == "Edited"
         }
+        await check("a comment edited to nothing is refused and keeps its text") {
+            (try? store.editComment(target, to: "")) == nil && store.annotation(target)?.comment == "Edited"
+        }
         await check("undo steps back through the edit and the reply") {
             store.undo() && store.annotation(target)?.comment == "From the reader"
                 && store.undo() && store.annotation(target)?.replies?.isEmpty != false

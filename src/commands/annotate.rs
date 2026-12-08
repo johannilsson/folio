@@ -103,7 +103,8 @@ pub(crate) fn validate_fields(
             }
         }
         AnnotationKind::Comment => {
-            if !given(comment) {
+            // Spaces are no comment either (unlike a target or an insert, where they are text).
+            if !comment.is_some_and(|c| !c.trim().is_empty()) {
                 anyhow::bail!("--comment is required for kind 'comment'");
             }
         }
@@ -169,6 +170,7 @@ mod tests {
         assert!(validate_fields(&Replace, Some(""), Some("r"), None).is_err());
         assert!(validate_fields(&Insert, None, Some(""), None).is_err());
         assert!(validate_fields(&Comment, None, None, Some("")).is_err());
+        assert!(validate_fields(&Comment, None, None, Some("  \n")).is_err());
         // Replacing with nothing is a deletion, and stays allowed.
         assert!(validate_fields(&Replace, Some("t"), Some(""), None).is_ok());
     }
