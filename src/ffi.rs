@@ -187,6 +187,11 @@ fn references_json(doc: &str) -> Result<String, String> {
     Ok(json!({ "references": wiki::references(doc) }).to_string())
 }
 
+/// `{"link": <the link's target, repo, branch, path and file, as in a reference> | null}`.
+fn parse_link_json(url: &str) -> Result<String, String> {
+    Ok(json!({ "link": wiki::FolioLink::parse(url) }).to_string())
+}
+
 /// `{"doc": <markdown with the item on `line` ticked>}`.
 fn tick_item_json(doc: &str, line: usize) -> Result<String, String> {
     let ticked = wiki::tick(doc, line).ok_or_else(|| format!("line {line} is not an open task item"))?;
@@ -273,6 +278,16 @@ pub unsafe extern "C" fn folio_open_items(doc: *const c_char, tags_json: *const 
 #[no_mangle]
 pub unsafe extern "C" fn folio_references(doc: *const c_char) -> *mut c_char {
     finish((|| references_json(arg(doc)?))())
+}
+
+/// Returns `{"link": {...}}`, the `folio://` link `url` as the engine reads it, `{"link": null}` when it
+/// is not one, or `{"error": ...}`. Free with `folio_free`.
+///
+/// # Safety
+/// `url` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn folio_parse_link(url: *const c_char) -> *mut c_char {
+    finish((|| parse_link_json(arg(url)?))())
 }
 
 /// Returns `{"doc": <markdown>}` with the task item on `line` (1-based) ticked, or `{"error": ...}` when
@@ -459,6 +474,35 @@ pub unsafe extern "C" fn folio_mcp_snippets(exe: *const c_char) -> *mut c_char {
     })())
 }
 
+fn skill_json(places: &[crate::skill::Place]) -> String {
+    let list: Vec<_> = places
+        .iter()
+        .map(|p| json!({ "name": p.name, "file": p.file, "state": p.state.id() }))
+        .collect();
+    json!({ "state": crate::skill::overall(places).id(), "places": list }).to_string()
+}
+
+/// Whether the Folio agent skill is installed for the agents found: `{"state": "missing" | "outdated" |
+/// "current", "places": [{"name", "file", "state"}]}`. Free with `folio_free`.
+#[no_mangle]
+pub extern "C" fn folio_skill_status() -> *mut c_char {
+    finish((|| {
+        let home = crate::skill::home().map_err(|e| e.to_string())?;
+        Ok(skill_json(&crate::skill::places(&home)))
+    })())
+}
+
+/// Installs (or updates) the skill this build ships for the agents found; same result as
+/// `folio_skill_status`, after. Free with `folio_free`.
+#[no_mangle]
+pub extern "C" fn folio_skill_install() -> *mut c_char {
+    finish((|| {
+        let home = crate::skill::home().map_err(|e| e.to_string())?;
+        let places = crate::skill::install(&home).map_err(|e| e.to_string())?;
+        Ok(skill_json(&places))
+    })())
+}
+
 /// Frees a string returned by any `folio_*` function.
 ///
 /// # Safety
@@ -476,6 +520,14 @@ mod tests {
     use serde_json::Value;
 
     const DOC: &str = "# Title\n\nThe quick **brown** fox jumps.\n";
+
+    #[test]
+    fn parse_link_gives_the_fields_a_reference_carries() {
+        let out: Value = serde_json::from_str(&parse_link_json("folio://passage?repo=r&path=a.md&q=rotate%20it&before=We%20").unwrap()).unwrap();
+        assert_eq!(out["link"], serde_json::json!({"kind": "passage", "text": "rotate it", "before": "We ", "repo": "r", "path": "a.md"}));
+        let out: Value = serde_json::from_str(&parse_link_json("folio://set/x").unwrap()).unwrap();
+        assert!(out["link"].is_null());
+    }
 
     #[test]
     fn anchor_matches_direct_call_in_both_modes() {

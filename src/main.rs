@@ -69,11 +69,14 @@ enum Commands {
         source: Option<String>,
         #[arg(long)]
         json: bool,
+        /// With --json: add where each annotation anchors (`anchored`, and byte offsets `start` and `end`)
+        #[arg(long, requires = "json")]
+        positions: bool,
     },
     /// Print what changed on the annotations since a time (new annotations, replies, resolutions), as JSON
     Changes {
         file: PathBuf,
-        /// A `cursor` from the last call, inclusive; omit for everything
+        /// A `cursor` from the last call or a UTC time (2026-01-01T10:00:00Z), inclusive; omit for everything
         #[arg(long)]
         since: Option<String>,
         /// Leave out annotations and replies written by this author
@@ -83,10 +86,13 @@ enum Commands {
     /// Accept and apply annotations
     Accept {
         file: PathBuf,
+        /// One annotation, or `--all`
+        #[arg(required_unless_present = "all", conflicts_with = "all")]
         id: Option<String>,
         #[arg(long)]
         all: bool,
-        #[arg(long)]
+        /// Only with `--all`: only annotations from this source
+        #[arg(long, requires = "all", conflicts_with = "id")]
         source: Option<String>,
         #[arg(long)]
         dry_run: bool,
@@ -94,10 +100,13 @@ enum Commands {
     /// Reject annotations
     Reject {
         file: PathBuf,
+        /// One annotation, or `--all`
+        #[arg(required_unless_present = "all", conflicts_with = "all")]
         id: Option<String>,
         #[arg(long)]
         all: bool,
-        #[arg(long)]
+        /// Only with `--all`: only annotations from this source
+        #[arg(long, requires = "all", conflicts_with = "id")]
         source: Option<String>,
         #[arg(long)]
         dry_run: bool,
@@ -107,14 +116,25 @@ enum Commands {
         file: PathBuf,
         #[arg(long)]
         kind: String,
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         context_before: String,
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         target: Option<String>,
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         replacement: Option<String>,
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         comment: Option<String>,
+        #[arg(long, default_value = "cli")]
+        author: String,
+        #[arg(long, default_value = "local")]
+        source: String,
+    },
+    /// Reply on an annotation's thread
+    Reply {
+        file: PathBuf,
+        id: String,
+        #[arg(long, allow_hyphen_values = true)]
+        body: String,
         #[arg(long, default_value = "cli")]
         author: String,
         #[arg(long, default_value = "local")]
@@ -136,10 +156,10 @@ enum Commands {
         #[arg(conflicts_with = "passage")]
         id: Option<String>,
         /// Link to this passage (rendered text, as `folio render` shows it) instead of an annotation
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         passage: Option<String>,
         /// With --passage: the rendered words just before it, when it appears more than once
-        #[arg(long, requires = "passage")]
+        #[arg(long, requires = "passage", allow_hyphen_values = true)]
         before: Option<String>,
         /// Print a whole markdown link, its text saying what it points at
         #[arg(long)]
@@ -164,6 +184,9 @@ enum SetCommands {
         /// Directory that holds the `.folio/` sidecars (default: the file's git root)
         #[arg(long)]
         root: Option<PathBuf>,
+        /// With --folder: file extensions to list as reference files, e.g. pdf,png (never annotated)
+        #[arg(long, value_delimiter = ',', value_name = "EXT")]
+        references: Vec<String>,
     },
     /// Remove files or folders from a set, or delete the set when none are given
     Rm {
@@ -173,6 +196,21 @@ enum SetCommands {
     /// List sets, or the files in one set
     List {
         name: Option<String>,
+        /// List each folder's member and reference files
+        #[arg(long)]
+        files: bool,
+        /// With --files: JSON
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show, add (--add) or remove (--rm) the reference file extensions of a set folder
+    References {
+        name: String,
+        folder: PathBuf,
+        #[arg(long = "add", value_name = "EXT")]
+        add: Vec<String>,
+        #[arg(long = "rm", value_name = "EXT")]
+        remove: Vec<String>,
     },
     /// Show, add (--add) or remove (--rm) the tags that make a set's task items open ones, with their colours
     Tags {
@@ -191,16 +229,17 @@ fn main() {
     let result = match cli.command {
         Commands::Open { file, set } => commands::open::run(file.as_deref(), set.as_deref()),
         Commands::Set { command } => match command {
-            SetCommands::Add { name, files, folders, root } => commands::set::add(&name, &files, &folders, root.as_ref()),
+            SetCommands::Add { name, files, folders, root, references } => commands::set::add(&name, &files, &folders, root.as_ref(), &references),
             SetCommands::Rm { name, files } => commands::set::rm(&name, &files),
-            SetCommands::List { name } => commands::set::list(name.as_deref()),
+            SetCommands::List { name, files, json } => commands::set::list(name.as_deref(), files, json),
+            SetCommands::References { name, folder, add, remove } => commands::set::references(&name, &folder, &add, &remove),
             SetCommands::Tags { name, add, remove } => commands::set::tags(&name, &add, &remove),
         },
         Commands::Items { files, set, tag, json } => commands::items::run(&files, set.as_deref(), tag.as_deref(), json),
         Commands::Refs { file, set, dead, json } => commands::refs::run(file.as_deref(), &set, dead, json),
         Commands::Relink { set, dry_run } => commands::refs::relink(&set, dry_run),
-        Commands::Review { file, kind, source, json } => {
-            commands::review::run(&file, kind.as_deref(), source.as_deref(), json)
+        Commands::Review { file, kind, source, json, positions } => {
+            commands::review::run(&file, kind.as_deref(), source.as_deref(), json, positions)
         }
         Commands::Changes { file, since, exclude_author } => {
             commands::changes::run(&file, since.as_deref(), exclude_author.as_deref())
@@ -211,6 +250,7 @@ fn main() {
         Commands::Reject { file, id, all, source, dry_run } => {
             commands::reject::run(&file, id.as_deref(), all, source.as_deref(), dry_run)
         }
+        Commands::Reply { file, id, body, author, source } => commands::reply::run(&file, &id, &body, &author, &source),
         Commands::Annotate { file, kind, context_before, target, replacement, comment, author, source } => {
             commands::annotate::run(
                 &file,
@@ -234,5 +274,68 @@ fn main() {
     if let Err(e) = result {
         eprintln!("error: {}", e);
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Text copied from a document can start with `-` (a list item): it is a value, not a flag.
+    #[test]
+    fn text_arguments_may_start_with_a_hyphen() {
+        let annotate = Cli::try_parse_from([
+            "folio", "annotate", "a.md", "--kind", "replace",
+            "--context-before", "- one ", "--target", "- two", "--replacement", "- three", "--comment", "- four",
+        ])
+        .unwrap();
+        match annotate.command {
+            Commands::Annotate { context_before, target, replacement, comment, .. } => {
+                assert_eq!(
+                    (context_before.as_str(), target.as_deref(), replacement.as_deref(), comment.as_deref()),
+                    ("- one ", Some("- two"), Some("- three"), Some("- four"))
+                );
+            }
+            _ => panic!("not annotate"),
+        }
+
+        let link = Cli::try_parse_from(["folio", "link", "a.md", "--passage", "- two", "--before", "- one"]).unwrap();
+        match link.command {
+            Commands::Link { passage, before, .. } => {
+                assert_eq!((passage.as_deref(), before.as_deref()), (Some("- two"), Some("- one")));
+            }
+            _ => panic!("not link"),
+        }
+
+        let reply = Cli::try_parse_from(["folio", "reply", "a.md", "ann_1", "--body", "- agreed"]).unwrap();
+        match reply.command {
+            Commands::Reply { body, .. } => assert_eq!(body, "- agreed"),
+            _ => panic!("not reply"),
+        }
+    }
+
+    #[test]
+    fn a_flag_after_a_text_argument_is_still_a_flag() {
+        let cli = Cli::try_parse_from(["folio", "annotate", "a.md", "--kind", "comment", "--context-before", "x", "--comment", "y", "--author", "me"]).unwrap();
+        match cli.command {
+            Commands::Annotate { comment, author, .. } => {
+                assert_eq!((comment.as_deref(), author.as_str()), (Some("y"), "me"));
+            }
+            _ => panic!("not annotate"),
+        }
+    }
+
+    /// `--source` filters `--all`; without it, or with an id too, it would be ignored and the
+    /// command would act on something other than what was asked.
+    #[test]
+    fn accept_and_reject_take_an_id_or_all() {
+        for verb in ["accept", "reject"] {
+            assert!(Cli::try_parse_from(["folio", verb, "a.md", "ann_1"]).is_ok());
+            assert!(Cli::try_parse_from(["folio", verb, "a.md", "--all", "--source", "agent"]).is_ok());
+            assert!(Cli::try_parse_from(["folio", verb, "a.md"]).is_err(), "{verb} with neither");
+            assert!(Cli::try_parse_from(["folio", verb, "a.md", "ann_1", "--all"]).is_err(), "{verb} with both");
+            assert!(Cli::try_parse_from(["folio", verb, "a.md", "--source", "agent"]).is_err(), "{verb} --source alone");
+            assert!(Cli::try_parse_from(["folio", verb, "a.md", "ann_1", "--source", "agent"]).is_err(), "{verb} id --source");
+        }
     }
 }

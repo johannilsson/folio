@@ -15,9 +15,9 @@ Folio is a local markdown editor built for review. An agent reads a document and
 
 ## Ways to use it
 
-- **macOS app.** A native window for each document, or for a whole set of files with a sidebar. It opens in a rendered preview, with the markdown source one click away for editing. Mermaid blocks are drawn as diagrams, and PlantUML ones too [with a setting](docs/guides/plantuml.md). `folio open <file>` launches it from the terminal.
+- **macOS app.** A native window for each document, or for a whole set of files with a sidebar. It opens in a rendered preview, with the markdown source one click away for editing. Mermaid blocks are drawn as diagrams, and PlantUML ones too [once you choose how in Settings](docs/guides/plantuml.md). `folio open <file>` launches it from the terminal.
 - **MCP.** The app is also an MCP server for Claude Desktop, Codex, Claude Code, Cursor and other clients: **Folio ▸ Connect to MCP Clients…** sets them up. It can see which annotation you are on. See [MCP](docs/mcp.md).
-- **Command line.** `folio review`, `accept`, `reject`, `annotate` and more work on the same annotations from scripts, CI or an agent, on any platform. `folio --help` lists everything.
+- **Command line.** `folio review`, `accept`, `reject`, `annotate`, `reply` and more work on the same annotations from scripts, CI or an agent, on any platform. `folio --help` lists everything.
 - **Sets.** Group files from different folders or repositories under a name and review them together, with a pending count per file. See [sets](docs/guides/sets.md).
 - **Notes next to the review.** Add a folder of markdown to a set and it becomes a wiki beside the files under review:
   - links to annotations and passages;
@@ -33,7 +33,7 @@ Folio is a local markdown editor built for review. An agent reads a document and
 3. **Triage.** Accept or reject each suggestion, dismiss comments, and reply on any card.
 4. **Hand it back.** Your replies and decisions are in the same sidecar, so the agent can continue where you left off.
 
-This repository ships a Claude Code skill, [`.claude/skills/folio`](.claude/skills/folio/SKILL.md), that teaches an agent the whole workflow. Copy it into `~/.claude/skills/` to use it in any project. Any other agent can follow the [sidecar format](docs/reference/sidecar-format.md) directly, since it is plain JSON. More in [reviewing with an agent](docs/guides/agent-review.md).
+This repository ships a Claude Code skill, [`.claude/skills/folio`](.claude/skills/folio/SKILL.md), that teaches an agent the whole workflow. The app offers to install it (Claude Code, OpenCode, Codex): see the welcome window, or **Folio ▸ Install Agent Skill…**. Or copy it into `~/.claude/skills/` yourself. Any other agent can follow the [sidecar format](docs/reference/sidecar-format.md) directly, since it is plain JSON. More in [reviewing with an agent](docs/guides/agent-review.md).
 
 ## How it works
 

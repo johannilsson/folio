@@ -12,6 +12,8 @@ final class SelfTest {
     var dirs: [URL] = []
     /// The areas to run (`--only preview,wiki`); nil runs them all. See `Area`.
     let only: Set<Area>?
+    /// The user's View ▸ Comments Inline, put back when the checks are done.
+    private var userInline = false
 
     // Set once the first document is open.
     var controller: FolioWindowController!
@@ -57,8 +59,12 @@ final class SelfTest {
         // Typing, focus and the wheel only reach a window of the app in front. Another app taking the
         // focus while this runs makes those checks fail for that reason, not because of the app.
         NSApp.activate(ignoringOtherApps: true)
+        // The checks start from the app's defaults, as on a fresh machine, not from the user's choice.
+        userInline = AppConfig.commentsInline
+        AppConfig.commentsInline = false
         guard let copy = try? tempCopy(), let first = await app.openForSelfTest(copy) else {
             print("FAIL  open the document")
+            AppConfig.commentsInline = userInline
             return false
         }
         controller = first
@@ -197,6 +203,7 @@ final class SelfTest {
 
     func finish() -> Bool {
         for folder in dirs { try? FileManager.default.removeItem(at: folder) }
+        AppConfig.commentsInline = userInline
         print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) CHECK(S) FAILED")
         return failures == 0
     }

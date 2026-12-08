@@ -1,4 +1,5 @@
 import AppKit
+import FolioKit
 
 /// What the app was started with, shared by every window.
 enum AppConfig {
@@ -17,22 +18,28 @@ enum AppConfig {
     static var selfTest = false
     /// `--only <areas>` with `--self-test`: the comma-separated `SelfTest.Area` names to run. Nil runs all.
     static var selfTestOnly: String?
-    /// How PlantUML diagrams are drawn is the reader's choice; nothing is bundled. The `PlantUMLCommand`
-    /// default (`defaults write dev.folio.Folio PlantUMLCommand plantuml`, or `-PlantUMLCommand …`) is a
-    /// command that reads the diagram on stdin and writes a PNG, run as `<command> -pipe -tpng`; it wins
-    /// over `PlantUMLServer`, a server that is sent the diagram's text. Neither set, a `plantuml` block
-    /// shows as a fenced code block.
-    static var plantumlCommand: [String]? {
-        let words = UserDefaults.standard.string(forKey: "PlantUMLCommand")?
-            .split(whereSeparator: \.isWhitespace).map(String.init) ?? []
-        return words.isEmpty ? nil : words
+    /// How PlantUML diagrams are drawn (Folio ▸ Settings…), kept in the defaults: `PlantUML` (off, command
+    /// or server), `PlantUMLCommand` and `PlantUMLServer`. `-PlantUMLCommand …` on the command line works too.
+    static var plantuml: PlantUMLSettings {
+        get {
+            let defaults = UserDefaults.standard
+            return PlantUMLSettings(mode: defaults.string(forKey: "PlantUML"), command: defaults.string(forKey: "PlantUMLCommand"),
+                                    server: defaults.string(forKey: "PlantUMLServer"))
+        }
+        // Only what is needed is kept, so a mode the other two already imply is not, and `defaults write`
+        // of a command or server still works for a reader who never chose one here.
+        set {
+            let defaults = UserDefaults.standard
+            func keep(_ value: String?, _ key: String) {
+                if let value, !value.isEmpty { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+            }
+            let implied = PlantUMLSettings(mode: nil, command: newValue.command, server: newValue.server).mode
+            keep(newValue.mode == implied ? nil : newValue.mode.rawValue, "PlantUML")
+            keep(newValue.command, "PlantUMLCommand")
+            keep(newValue.server, "PlantUMLServer")
+        }
     }
-    static var plantumlURL: String? {
-        guard let url = UserDefaults.standard.string(forKey: "PlantUMLServer")?
-            .trimmingCharacters(in: .whitespacesAndNewlines), !url.isEmpty else { return nil }
-        return url.hasSuffix("/") ? String(url.dropLast()) : url
-    }
-    static var renderPlantUML: Bool { plantumlCommand != nil || plantumlURL != nil }
+    static var renderPlantUML: Bool { plantuml.renderer != nil }
     /// With the comments pane closed, every card sits in the text under its row (View ▸ Comments Inline)
     /// rather than only the focused one floating beside it. One choice for every window, kept across launches.
     static var commentsInline: Bool {

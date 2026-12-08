@@ -29,7 +29,7 @@ flowchart LR
   - the text column (`column`, 760 pt; paragraphs are indented by `side`, and only tables and `folioWide` pictures may be wider);
   - pictures and code colours.
 - `DiagramPage` is the hidden web view that draws mermaid and highlights code (the [frontend](overview.md#frontend-frontendsrc)). It sits in a transparent off-screen window that must never show.
-- PlantUML is drawn by a local command or a server, if one is set ([guide](../guides/plantuml.md)).
+- PlantUML is drawn by a local command or a server, if one is chosen in Folio ▸ Settings… ([guide](../guides/plantuml.md)). `PlantUMLSettings` (FolioKit) reads the choice and says what draws; `SettingsWindowController` keeps it in `AppConfig.plantuml` and has each open preview draw its blocks again (`PreviewView.plantUMLChanged`).
 
 ## Pitfalls
 

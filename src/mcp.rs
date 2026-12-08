@@ -10,7 +10,7 @@ use crate::commands::annotate::{parse_kind, validate_fields};
 use crate::edit::{self, Edit};
 use crate::live::{self, LiveError};
 use crate::set;
-use crate::sidecar::{fresh_id, render_plain_text, Annotation, AnnotationSource, Sidecar};
+use crate::sidecar::{anchor_raw_chars, fresh_id, render_plain_text, Annotation, AnnotationSource, Sidecar};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -359,6 +359,15 @@ fn tools() -> Value {
             &[],
         ),
         tool(
+            "current_selection",
+            "The text the person has selected in the front Folio window, as rendered text with the `context_before` \
+             that `annotate` takes (pass them as `target` and `context_before`), and whether it anchors. Use it for \
+             requests like \"this passage\" or \"comment on this\".",
+            true,
+            json!({}),
+            &[],
+        ),
+        tool(
             "reveal",
             "Bring a file into view in Folio, opening it if needed, and focus one of its annotations.",
             false,
@@ -386,6 +395,7 @@ fn call(name: &str, args: &Value, app: &dyn App) -> Result<String, String> {
         "open" => open(args),
         "current_document" => current_document(app),
         "focused_annotation" => focused_annotation(app),
+        "current_selection" => current_selection(app),
         "reveal" => reveal(args, app),
         _ => Err(format!("unknown tool: {name}")),
     }?;
@@ -495,7 +505,7 @@ fn annotations_since(args: &Value) -> Result<Value, String> {
     let file = file_arg(args)?;
     let folio = crate::location::folio_path(&file);
     let optional = |key: &str| args.get(key).and_then(Value::as_str).filter(|s| !s.is_empty());
-    let report = crate::changes::report(&load_sidecar(&folio)?, optional("since"), optional("exclude_author"));
+    let report = crate::changes::report(&load_sidecar(&folio)?, optional("since"), optional("exclude_author"))?;
     Ok(json!({ "sidecar": folio, "cursor": report.cursor, "changes": report.changes }))
 }
 
@@ -718,6 +728,23 @@ fn focused_annotation(app: &dyn App) -> Result<Value, String> {
     }
 }
 
+fn current_selection(app: &dyn App) -> Result<Value, String> {
+    let window = front_window(app)?;
+    let file = window["file"].as_str().unwrap_or_default();
+    let Some(selection) = window.get("selection").filter(|s| s.is_object()) else {
+        return Ok(Value::String(format!("No text is selected in {file}.")));
+    };
+    let mut selection = selection.clone();
+    let anchored = match (selection["text"].as_str(), selection["context_before"].as_str()) {
+        (Some(text), Some(before)) if selection["truncated"] != true => {
+            anchor_raw_chars(&read(Path::new(file))?, before, Some(text)).is_some()
+        }
+        _ => false,
+    };
+    selection["anchored"] = json!(anchored);
+    Ok(json!({ "file": file, "sidecar": window["sidecar"], "selection": selection }))
+}
+
 fn reveal(args: &Value, app: &dyn App) -> Result<Value, String> {
     let file = file_arg(args)?;
     let mut request = json!({ "file": file });
@@ -808,11 +835,13 @@ pub fn connect_claude(exe: &Path, config: &Path) -> anyhow::Result<Connected> {
     if !dir.is_dir() {
         anyhow::bail!("Claude does not seem to be installed: {} does not exist", dir.display());
     }
-    let mut root: Value = match std::fs::read_to_string(config) {
-        Ok(text) if !text.trim().is_empty() => serde_json::from_str(&text).map_err(|e| {
+    let text = read_config(config)?;
+    let mut root: Value = if text.trim().is_empty() {
+        json!({})
+    } else {
+        serde_json::from_str(&text).map_err(|e| {
             anyhow::anyhow!("{} is not valid JSON ({e}). Fix or remove it, then try again.", config.display())
-        })?,
-        _ => json!({}),
+        })?
     };
     let servers = root
         .as_object_mut()
@@ -850,7 +879,7 @@ pub fn connect_codex(exe: &Path, config: &Path) -> anyhow::Result<Connected> {
     if !dir.is_dir() {
         anyhow::bail!("Codex does not seem to be installed: {} does not exist", dir.display());
     }
-    let text = std::fs::read_to_string(config).unwrap_or_default();
+    let text = read_config(config)?;
     let mut doc: DocumentMut = text.parse().map_err(|e| {
         anyhow::anyhow!("{} is not valid TOML ({e}). Fix or remove it, then try again.", config.display())
     })?;
@@ -887,6 +916,16 @@ pub fn connect_codex(exe: &Path, config: &Path) -> anyhow::Result<Connected> {
 
     replace_file(config, &doc.to_string())?;
     Ok(outcome)
+}
+
+/// The config's text: empty when there is none yet. One that is there but cannot be read (not UTF-8,
+/// no permission) is an error, so it is not written over as if it were empty.
+fn read_config(config: &Path) -> anyhow::Result<String> {
+    match std::fs::read_to_string(config) {
+        Ok(text) => Ok(text),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
+        Err(e) => anyhow::bail!("cannot read {} ({e}). Fix or remove it, then try again.", config.display()),
+    }
 }
 
 /// Writes `text` to `path` through a temporary file beside it, so a failed write leaves the old file.
@@ -1065,7 +1104,7 @@ mod tests {
         assert_eq!(
             names,
             ["render", "list_annotations", "annotations_since", "annotate", "reply", "verify", "set_list", "set_add", "set_remove", "items", "refs", "relink", "link",
-             "open", "current_document", "focused_annotation", "reveal"]
+             "open", "current_document", "focused_annotation", "current_selection", "reveal"]
         );
         for tool in replies[2]["result"]["tools"].as_array().unwrap() {
             assert_eq!(tool["inputSchema"]["type"], "object");
@@ -1310,6 +1349,9 @@ mod tests {
         let thread = &sidecar.annotations[0].replies;
         assert_eq!((thread[0].body.as_str(), thread[0].author.as_str(), thread[0].source.clone()), ("Because.", "claude-2", AnnotationSource::Agent));
         assert!(err(&NoApp, "reply", json!({ "file": file, "id": "nope", "body": "x" })).contains("no annotation with id"));
+        // An empty reply is refused and leaves the thread alone.
+        assert!(err(&NoApp, "reply", json!({ "file": file, "id": id, "body": "  \n" })).contains("`body` is required"));
+        assert_eq!(Sidecar::load(&crate::location::folio_path(&file)).unwrap().annotations[0].replies.len(), 1);
     }
 
     #[test]
@@ -1381,8 +1423,39 @@ mod tests {
     }
 
     #[test]
+    fn current_selection_gives_what_annotate_takes_and_says_when_nothing_is_selected() {
+        let file = document("selection", DOC);
+        let mut with = window(&file, true, Value::Null);
+        with["selection"] = json!({ "text": "fox", "context_before": "The quick brown ", "length": 3, "truncated": false });
+        let app = FakeApp { windows: json!([with]), asked: Default::default() };
+        let got = ok(&app, "current_selection", json!({}));
+        assert_eq!(got["selection"]["text"], "fox");
+        assert_eq!(got["selection"]["anchored"], true);
+        // What it returns is what `annotate` takes.
+        let added = ok(&NoApp, "annotate", json!({ "file": file, "annotations": [{ "kind": "comment", "context_before": got["selection"]["context_before"], "target": got["selection"]["text"], "comment": "x" }] }));
+        assert_eq!(added["added"].as_array().unwrap().len(), 1);
+
+        // Across a block boundary the context is rendered text, with no separator between blocks.
+        let fenced = document("selection-fenced", "```\nAlice -> Bob\n```\n\nThe last paragraph.\n");
+        let rendered = render_plain_text(&read(&fenced).unwrap());
+        let at = rendered.find("The last paragraph.").unwrap();
+        let mut across = window(&fenced, true, Value::Null);
+        across["selection"] = json!({ "text": "The last paragraph.", "context_before": &rendered[..at], "length": 19, "truncated": false });
+        let app = FakeApp { windows: json!([across]), asked: Default::default() };
+        assert_eq!(ok(&app, "current_selection", json!({}))["selection"]["anchored"], true);
+
+        let mut lost = window(&file, true, Value::Null);
+        lost["selection"] = json!({ "text": "no such words", "context_before": "", "length": 13, "truncated": false });
+        let app = FakeApp { windows: json!([lost]), asked: Default::default() };
+        assert_eq!(ok(&app, "current_selection", json!({}))["selection"]["anchored"], false);
+
+        let idle = FakeApp { windows: json!([window(&file, true, Value::Null)]), asked: Default::default() };
+        assert!(ok(&idle, "current_selection", json!({})).as_str().unwrap().starts_with("No text is selected"));
+    }
+
+    #[test]
     fn the_app_tools_say_so_when_folio_is_not_running() {
-        for name in ["current_document", "focused_annotation"] {
+        for name in ["current_document", "focused_annotation", "current_selection"] {
             assert!(err(&NoApp, name, json!({})).contains("Folio is not running"), "{name}");
         }
         assert!(err(&NoApp, "reveal", json!({ "file": absolute("/a.md") })).contains("Folio is not running"));
@@ -1474,6 +1547,13 @@ mod tests {
         std::fs::write(&config, "[]").unwrap();
         assert!(connect_claude(exe, &config).unwrap_err().to_string().contains("JSON object"));
 
+        // A file that is not UTF-8 is not read as empty and written over.
+        let latin1 = b"{ \"theme\": \"caf\xe9\" }".to_vec();
+        std::fs::write(&config, &latin1).unwrap();
+        let message = connect_claude(exe, &config).unwrap_err().to_string();
+        assert!(message.contains("cannot read"), "{message}");
+        assert_eq!(std::fs::read(&config).unwrap(), latin1);
+
         // An empty file is as good as none; a missing Claude folder is reported.
         std::fs::write(&config, "").unwrap();
         assert_eq!(connect_claude(exe, &config).unwrap(), Connected::Added);
@@ -1524,6 +1604,13 @@ mod tests {
         let message = connect_codex(exe, &config).unwrap_err().to_string();
         assert!(message.contains("not valid TOML"), "{message}");
         assert_eq!(std::fs::read_to_string(&config).unwrap(), "[not toml");
+
+        // A file that is not UTF-8 is not read as empty and written over.
+        let latin1 = b"# caf\xe9\nmodel = \"o3\"\n".to_vec();
+        std::fs::write(&config, &latin1).unwrap();
+        let message = connect_codex(exe, &config).unwrap_err().to_string();
+        assert!(message.contains("cannot read"), "{message}");
+        assert_eq!(std::fs::read(&config).unwrap(), latin1);
 
         std::fs::write(&config, "mcp_servers = 1\n").unwrap();
         assert!(connect_codex(exe, &config).unwrap_err().to_string().contains("not a table"));

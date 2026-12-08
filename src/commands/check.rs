@@ -28,30 +28,31 @@ fn unanchorable(s: &Sidecar, content: &str) -> Vec<(String, String)> {
         .collect()
 }
 
+/// The markdown the annotations anchor in. One that cannot be read (gone, or not UTF-8) is an
+/// error, not a document with nothing to check: none of its annotations can anchor.
+fn document(file: &Path) -> anyhow::Result<String> {
+    std::fs::read_to_string(file).map_err(|e| anyhow::anyhow!("cannot read {}: {}", file.display(), e))
+}
+
 pub fn run(file: &Path, json: bool) -> anyhow::Result<()> {
     let folio_path = crate::location::folio_path(file);
     warn_adjacent_sidecar(file, &folio_path);
-    let s = match Sidecar::load(&folio_path) {
-        Ok(s) => s,
-        Err(e) => {
-            if json {
-                println!("{}", json!({ "valid": false, "error": e.to_string() }));
-            } else {
-                eprintln!("error: {}", e);
-            }
-            process::exit(3);
+    let fail = |e: anyhow::Error| -> ! {
+        if json {
+            println!("{}", json!({ "valid": false, "sidecar": folio_path, "error": e.to_string() }));
+        } else {
+            eprintln!("error: {}", e);
         }
+        process::exit(3);
     };
+    let s = Sidecar::load(&folio_path).unwrap_or_else(|e| fail(e));
 
     // Check that every unresolved annotation can anchor in the source document.
-    let unanchorable = match std::fs::read_to_string(file) {
-        Ok(content) => unanchorable(&s, &content),
-        Err(_) => vec![],
-    };
+    let unanchorable = unanchorable(&s, &document(file).unwrap_or_else(|e| fail(e)));
 
     if unanchorable.is_empty() {
         if json {
-            println!("{}", json!({ "valid": true, "annotations": s.annotations.len() }));
+            println!("{}", json!({ "valid": true, "sidecar": folio_path, "annotations": s.annotations.len() }));
         } else {
             println!(
                 "{}  valid  ({} annotations)",
@@ -65,7 +66,7 @@ pub fn run(file: &Path, json: bool) -> anyhow::Result<()> {
             let ids: Vec<&str> = unanchorable.iter().map(|(id, _)| id.as_str()).collect();
             println!(
                 "{}",
-                json!({ "valid": false, "annotations": s.annotations.len(), "unanchorable": ids })
+                json!({ "valid": false, "sidecar": folio_path, "annotations": s.annotations.len(), "unanchorable": ids })
             );
         } else {
             for (id, kind) in &unanchorable {
@@ -101,6 +102,18 @@ mod tests {
         let s = sidecar("missing");
         let found = unanchorable(&s, "Something else entirely.\n");
         assert_eq!(found, vec![(s.annotations[0].id.clone(), "delete".to_string())]);
+    }
+
+    #[test]
+    fn a_document_that_cannot_be_read_is_an_error_naming_it() {
+        let dir = std::env::temp_dir().join(format!("folio-check-unreadable-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let gone = dir.join("gone.md");
+        let _ = std::fs::remove_file(&gone);
+        assert!(document(&gone).unwrap_err().to_string().contains("gone.md"));
+        let binary = dir.join("binary.md");
+        std::fs::write(&binary, b"Hello \xff world.\n").unwrap();
+        assert!(document(&binary).is_err());
     }
 
     #[test]

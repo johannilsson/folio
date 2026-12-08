@@ -60,6 +60,8 @@ Add a test for new behaviour instead of writing a throwaway script.
 
 `FOLIO_CLI` points it at a different `folio` binary. It exits 0 when every check passes.
 
+The self-test runs as the real app, so it reads the same user defaults as your copy of Folio. A choice you made in the app, such as View ▸ Comments Inline, changes what the checks see. The self-test turns Comments Inline off at the start, as on a fresh machine, and puts your choice back at the end. A new setting that changes what the checks see needs the same treatment in `SelfTest.run()`.
+
 ## Look at the result
 
 Passing tests have not been enough here:

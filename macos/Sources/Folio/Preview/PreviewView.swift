@@ -103,6 +103,17 @@ final class PreviewView: NSView, AnnotationSurface {
         return true
     }
 
+    /// How PlantUML is drawn changed (Folio ▸ Settings…): a block may now be a diagram or code, and one
+    /// drawn before is drawn again the new way.
+    func plantUMLChanged() {
+        guard document != nil else { return }
+        requested = requested.filter { !$0.hasPrefix("plantuml:") }
+        pictures = pictures.filter { !$0.key.hasPrefix("plantuml:") }
+        stand = stand.filter { !$0.key.hasPrefix("plantuml:") }
+        setMarkdown(markdown)
+        rebuild()
+    }
+
     private func setMarkdown(_ text: String) {
         markdown = text
         base = PreviewBuilder.build(text, base: document?.file.deletingLastPathComponent(), plantUML: AppConfig.renderPlantUML,

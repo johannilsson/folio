@@ -45,10 +45,14 @@ public enum Rust {
         let out = try object(folio_references(doc))
         return (out["references"] as? [[String: Any]] ?? []).compactMap { item in
             guard let line = (item["line"] as? NSNumber)?.intValue, let context = item["context"] as? String,
-                  let label = item["label"] as? String, let text = item["url"] as? String,
-                  let url = URL(string: text), let link = FolioLink(url) else { return nil }
+                  let label = item["label"] as? String, let link = FolioLink(fields: item) else { return nil }
             return WikiReferences.Reference(link: link, line: line, context: context, label: label)
         }
+    }
+
+    /// The fields of the `folio://` link `url` as the engine reads it (src/wiki.rs), nil when it is not one.
+    static func parseLink(_ url: String) throws -> [String: Any]? {
+        try object(folio_parse_link(url))["link"] as? [String: Any]
     }
 
     /// The markdown with the task item on `line` (1-based) ticked. Throws when that line is not an open item.
@@ -135,6 +139,31 @@ public enum Rust {
             throw RustError(description: "unexpected result from libfolio")
         }
         return (config, change)
+    }
+
+    // MARK: agent skill
+
+    /// Whether the skill is installed for the agents found.
+    public static func skillStatus() throws -> SkillStatus {
+        try skill(folio_skill_status())
+    }
+
+    /// Installs or updates the skill this build ships, for the agents found.
+    public static func installSkill() throws -> SkillStatus {
+        try skill(folio_skill_install())
+    }
+
+    private static func skill(_ ptr: UnsafeMutablePointer<CChar>?) throws -> SkillStatus {
+        let out = try object(ptr)
+        guard let state = (out["state"] as? String).flatMap(SkillStatus.State.init(rawValue:)),
+              let list = out["places"] as? [[String: Any]] else {
+            throw RustError(description: "unexpected result from libfolio")
+        }
+        let places = list.compactMap { item -> SkillStatus.Place? in
+            guard let name = item["name"] as? String, let file = item["file"] as? String else { return nil }
+            return SkillStatus.Place(name: name, file: file)
+        }
+        return SkillStatus(state: state, places: places)
     }
 
     // MARK: sets

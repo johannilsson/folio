@@ -31,6 +31,10 @@ char *folio_open_items(const char *doc, const char *tags_json);
    fenced block of code (src/wiki.rs, as `folio refs` finds them). */
 char *folio_references(const char *doc);
 
+/* {"link": {"kind", "id"?, "text"?, "before"?, "repo"?, "branch"?, "path"?, "file"?}} for a folio:// link
+   (the fields a reference carries), or {"link": null} when url is not one (src/wiki.rs, FolioLink::parse). */
+char *folio_parse_link(const char *url);
+
 /* {"doc": <the markdown with the task item on line (1-based) ticked>}, or an error when that line is not one. */
 char *folio_tick_item(const char *doc, size_t line);
 
@@ -89,6 +93,13 @@ char *folio_mcp_snippets(const char *exe);
 /* Registers `<exe> --mcp` as the "folio" server in a tool's config; `client` is "claude" (Claude desktop)
    or "codex". {"config": <path>, "change": "added" | "updated" | "unchanged"} */
 char *folio_mcp_connect(const char *client, const char *exe);
+
+/* Whether the Folio agent skill is installed for the agents found: {"state": "missing" | "outdated" |
+   "current", "places": [{"name", "file", "state"}]} */
+char *folio_skill_status(void);
+
+/* Installs or updates the skill this build ships; same result as folio_skill_status, after. */
+char *folio_skill_install(void);
 
 void folio_free(char *ptr);
 
