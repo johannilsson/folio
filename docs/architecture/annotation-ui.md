@@ -89,3 +89,21 @@ The preview and the source anchor with `Rust.anchor(raw: true)` against the mark
   - It is the same card view as in the pane, so a half-typed reply survives.
 - **Inline cards.** With the pane closed, View ▸ Comments Inline puts every card in the text, under the row its annotation ends on. See [inline comments](../features/inline-comments.md).
 - **The Comment button** does not take the keyboard, so the selection in the text view stays selected.
+
+## Coming and going
+
+What changed is worked out each time the store changes (an action here, an undo, an agent's write), from the annotations as they were last seen (`CardMotion.changes` in FolioKit: added, removed with how they left, replied). A new file or a mode switch is not a change: nothing moves on load.
+
+- **A new annotation** (a comment of yours, an agent's, one brought back by Undo): its card opens from nothing and fades in over 0.25 s, in the pane and inline; the cards below, or the text below its row, move down with it. Its mark in the text lights up to nearly twice its strength and settles (0.8 s, `CardMotion.arrival`). A comment posted from the form takes the form's place instead: it starts at the form's height, so nothing jumps.
+- **A reply** (yours or an agent's): the card grows to its new height, and the new reply fades in.
+- **A rejected suggestion or dismissed comment**: the card fades out and closes up beside where its text was, and the cards or text below close the gap. Its mark fades out over the same words.
+- **An accepted suggestion**: the card fades out with a green edge. Its mark does not fade (the words change); the text flashes what it put in, as before. An inline card fades where it is, without closing its row, as the text under it changes anyway.
+- **An annotation that lost its place** (its words edited or accepted away, by you or an agent): the card is parked after the text, dimmed, "Not found in document", as before, and now shakes once with an orange edge that fades; the toast says "An annotation is no longer found in the document", as the parked card may be out of sight (or not shown at all with the pane closed). Only an annotation that was placed before counts: one that is not found from the start is only parked.
+- With Reduce Motion, cards and marks change at once; the toast still shows.
+
+How it is built:
+
+- `AnnotationController.begin` runs before the surface hears of the change, while the cards that went still have their anchors: it takes them out of `cards` into `leaving`, where they get no handlers and no accessibility, and keeps them until they have faded. New and replied cards go into `grows` (the height they are drawn at, from nothing or from their old height). A 60 fps timer (`motionStep`) lays out again each frame; `drawnHeight` cuts a card off as it does while folding.
+- Inline, `CardLayout.InlineCard.presence` scales the room around a card coming or going, so the text opens and closes without a jump at either end.
+- In the text, `MarkMotion` (`TextSurface.swift`, one per surface) draws the marks with a strength each (`TextSurface.applyMarks(strength:)`), and keeps drawing a mark that went over the range it had until it has faded (`AnnotationSurface.animateMarks`).
+- A lost anchor is found in `anchorsChanged` (`CardMotion.lostAnchors`); the card's shake and edge are layer animations (`AnnotationCardView.flagLost`).

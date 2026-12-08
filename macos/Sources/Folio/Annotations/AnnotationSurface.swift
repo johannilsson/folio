@@ -59,6 +59,9 @@ protocol AnnotationSurface: AnyObject {
     /// Turns the selection into a caret after it, as after commenting on it: the Comment button goes.
     func collapseSelection()
 
+    /// Annotations are about to come (`arriving`) or go (`leaving`, rejected or dismissed, so their words stay):
+    /// their marks light up or fade out. Called before `annotationsChanged`, while the leaving ones are still placed.
+    func animateMarks(arriving: Set<String>, leaving: Set<String>)
     /// The pending annotations changed. The preview reads the sidecar itself; the source anchors them here.
     func annotationsChanged(_ pending: [Annotation])
     /// Keeps the text being commented on highlighted while the form is open.

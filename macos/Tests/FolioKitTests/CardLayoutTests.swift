@@ -87,6 +87,26 @@ import Testing
         #expect(laid.extent == (508 + 30 + 6 + 40 as CGFloat))
     }
 
+    @Test func aCardComingInOpensItsRoomWithIt() {
+        // Not there yet: no room at all, so the text does not jump when it starts to come in.
+        let none = CardLayout.InlineCard(row: CardLayout.Row(end: 40, bottom: 100, next: 110), order: 0, height: 0, presence: 0)
+        #expect(CardLayout.inline([none], end: 1000).room == [40: 0])
+        // Half there: half the room above and below it, and its height so far.
+        let half = CardLayout.InlineCard(row: CardLayout.Row(end: 40, bottom: 100, next: 110), order: 0, height: 25, presence: 0.5)
+        let laid = CardLayout.inline([half], end: 1000)
+        #expect(laid.placed.map { $0.top } == [104])
+        #expect(laid.room == [40: 104 + 25 + 7 - 110 as CGFloat])
+    }
+
+    @Test func aRowKeepsItsFullRoomWhileOneOfItsCardsIsThere() {
+        let row = CardLayout.Row(end: 40, bottom: 100, next: 110)
+        let going = CardLayout.InlineCard(row: row, order: 1, height: 0, presence: 0)
+        let staying = CardLayout.InlineCard(row: row, order: 2, height: 50, presence: 1)
+        let laid = CardLayout.inline([going, staying], end: 1000)
+        #expect(laid.placed.map { $0.top } == [108, 108] as [CGFloat])
+        #expect(laid.room == [40: 62])
+    }
+
     @Test func noInlineCardsLeaveNoRoom() {
         let laid = CardLayout.inline([], end: 500)
         #expect(laid.placed.isEmpty)

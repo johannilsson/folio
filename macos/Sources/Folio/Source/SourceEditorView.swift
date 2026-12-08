@@ -42,6 +42,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     private var lastLayoutWidth: CGFloat = 0
     /// Room after lines for the cards under them, when the cards are inline.
     private let room = InlineRoom()
+    /// New marks lighting up and gone ones fading out.
+    private let marks = MarkMotion()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -49,6 +51,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         textView.textStorage?.delegate = self
         textView.textContainerInset = Self.insets
         textView.layoutManager?.delegate = room
+        marks.redraw = { [weak self] in self?.applyMarks() }
         lineNumbers.textView = textView
         textView.onPointer = { [weak self] in self?.onPointer?() }
         textView.onClick = { [weak self] index in self?.clicked(at: index) }
@@ -70,6 +73,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         ranges = [:]
         pending = []
         pendingRange = nil
+        marks.reset()
         replace(with: (try? document.readFile()) ?? "", keepingSelection: false)
         // Undo never reaches into the previous file.
         textView.history.removeAllActions()
@@ -245,6 +249,12 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
 
     // MARK: annotations on the text
 
+    func animateMarks(arriving: Set<String>, leaving: Set<String>) {
+        marks.begin(arriving: arriving, leaving: pending.filter { leaving.contains($0.id) }.compactMap { annotation in
+            ranges[annotation.id].map { (annotation, $0) }
+        })
+    }
+
     func annotationsChanged(_ pending: [Annotation]) {
         self.pending = pending
         reanchor()
@@ -260,7 +270,9 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     /// Draws each annotation over its text without touching the text.
     private func applyMarks() {
         let pendingText = pendingRange.map { NSRange(location: $0.from, length: $0.to - $0.from) }
-        textView.insertPoints = TextSurface.applyMarks(in: textView, pending: pending, ranges: ranges, pendingRange: pendingText, emphasized: emphasized)
+        let drawn = marks.marks(pending: pending, ranges: ranges)
+        textView.insertPoints = TextSurface.applyMarks(in: textView, pending: drawn.pending, ranges: drawn.ranges, pendingRange: pendingText,
+                                                       emphasized: emphasized, strength: drawn.strength)
         // The text a replace or insert would put in, shown after the struck text / at the marker.
         textView.suggestions = pending.compactMap { annotation in
             guard let range = ranges[annotation.id], let text = annotation.replacement, !text.isEmpty else { return nil }
