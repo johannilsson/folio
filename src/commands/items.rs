@@ -13,7 +13,7 @@ pub struct Found {
 
 /// The files to read: those named, and every markdown file of the set (its folders as they are on disk),
 /// each once: a file of the set can also be in one of its folders, and folders can nest.
-fn files(files: &[PathBuf], set_name: Option<&str>) -> anyhow::Result<Vec<PathBuf>> {
+pub(crate) fn files(files: &[PathBuf], set_name: Option<&str>) -> anyhow::Result<Vec<PathBuf>> {
     let mut all: Vec<PathBuf> = files.to_vec();
     if let Some(name) = set_name {
         let loaded = set::load(name)?;

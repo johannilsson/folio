@@ -37,6 +37,21 @@ enum Commands {
         #[arg(long)]
         json: bool,
     },
+    /// Report the review state of files, or of a set, to the terminal (Program Status Protocol, OSC 7501)
+    /// until stopped: annotations waiting on you, or new since you last resolved one
+    Status {
+        #[arg(required_unless_present = "set")]
+        files: Vec<PathBuf>,
+        /// Watch every file of a named set (see `folio set`)
+        #[arg(long)]
+        set: Option<String>,
+        /// Report once and exit
+        #[arg(long)]
+        once: bool,
+        /// Seconds between looks at the sidecars
+        #[arg(long, default_value_t = 1)]
+        interval: u64,
+    },
     /// Print the wiki pages of a set that link to a file: to the file, its passages or its annotations
     Refs {
         #[arg(required_unless_present = "dead")]
@@ -236,6 +251,7 @@ fn main() {
             SetCommands::Tags { name, add, remove } => commands::set::tags(&name, &add, &remove),
         },
         Commands::Items { files, set, tag, json } => commands::items::run(&files, set.as_deref(), tag.as_deref(), json),
+        Commands::Status { files, set, once, interval } => commands::status::run(&files, set.as_deref(), once, interval),
         Commands::Refs { file, set, dead, json } => commands::refs::run(file.as_deref(), &set, dead, json),
         Commands::Relink { set, dry_run } => commands::refs::relink(&set, dry_run),
         Commands::Review { file, kind, source, json, positions } => {
