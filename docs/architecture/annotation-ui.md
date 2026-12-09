@@ -107,3 +107,4 @@ How it is built:
 - Inline, `CardLayout.InlineCard.presence` scales the room around a card coming or going, so the text opens and closes without a jump at either end.
 - In the text, `MarkMotion` (`TextSurface.swift`, one per surface) draws the marks with a strength each (`TextSurface.applyMarks(strength:)`), and keeps drawing a mark that went over the range it had until it has faded (`AnnotationSurface.animateMarks`).
 - A lost anchor is found in `anchorsChanged` (`CardMotion.lostAnchors`); the card's shake and edge are layer animations (`AnnotationCardView.flagLost`).
+- One being accepted here is left out (`AnnotationController.accepting`): the document writes the text, and the surface can anchor it, before the sidecar that says it is resolved, which would otherwise call it lost and replace the "Accepted" toast.

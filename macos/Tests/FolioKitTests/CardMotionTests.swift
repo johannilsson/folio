@@ -48,7 +48,13 @@ import Testing
     }
 
     @Test func anAnnotationLosesItsPlaceOnlyWhileItIsPending() {
-        let lost = CardMotion.lostAnchors(before: ["a", "b", "c"], after: ["a"], pending: ["a", "b"])
+        let lost = CardMotion.lostAnchors(before: ["a", "b", "c"], after: ["a"], pending: ["a", "b"], accepting: [])
+        #expect(lost == ["b"])
+    }
+
+    @Test func anAnnotationBeingAcceptedDoesNotLoseItsPlace() {
+        // The accepted text has arrived, the sidecar saying it is resolved not yet.
+        let lost = CardMotion.lostAnchors(before: ["a", "b"], after: [], pending: ["a", "b"], accepting: ["a"])
         #expect(lost == ["b"])
     }
 

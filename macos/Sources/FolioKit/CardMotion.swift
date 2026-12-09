@@ -60,9 +60,10 @@ public enum CardMotion {
         return changes
     }
 
-    /// The annotations that lost their place in the text: placed before, not now, and still pending.
-    public static func lostAnchors(before: Set<String>, after: Set<String>, pending: Set<String>) -> Set<String> {
-        before.subtracting(after).intersection(pending)
+    /// The annotations that lost their place in the text: placed before, not now, and still pending. One
+    /// being accepted is not lost: the text it changed can arrive before the sidecar that says it is resolved.
+    public static func lostAnchors(before: Set<String>, after: Set<String>, pending: Set<String>, accepting: Set<String>) -> Set<String> {
+        before.subtracting(after).intersection(pending).subtracting(accepting)
     }
 
     /// What the toast says when annotations lost their place in the text.
