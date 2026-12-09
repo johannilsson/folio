@@ -2,6 +2,10 @@ use clap::{Parser, Subcommand};
 use folio::commands;
 use std::path::PathBuf;
 
+/// The sources an annotation can have, for the `--source` filters: a misspelt one would match
+/// nothing and look like there is nothing pending.
+const SOURCES: [&str; 4] = ["local", "agent", "github", "gitlab"];
+
 #[derive(Parser)]
 #[command(name = "folio", about = "Local markdown editor with annotation sidecar")]
 struct Cli {
@@ -65,7 +69,7 @@ enum Commands {
         file: PathBuf,
         #[arg(long)]
         kind: Option<String>,
-        #[arg(long)]
+        #[arg(long, value_parser = SOURCES)]
         source: Option<String>,
         #[arg(long)]
         json: bool,
@@ -92,7 +96,7 @@ enum Commands {
         #[arg(long)]
         all: bool,
         /// Only with `--all`: only annotations from this source
-        #[arg(long, requires = "all", conflicts_with = "id")]
+        #[arg(long, requires = "all", conflicts_with = "id", value_parser = SOURCES)]
         source: Option<String>,
         #[arg(long)]
         dry_run: bool,
@@ -106,7 +110,7 @@ enum Commands {
         #[arg(long)]
         all: bool,
         /// Only with `--all`: only annotations from this source
-        #[arg(long, requires = "all", conflicts_with = "id")]
+        #[arg(long, requires = "all", conflicts_with = "id", value_parser = SOURCES)]
         source: Option<String>,
         #[arg(long)]
         dry_run: bool,
@@ -336,6 +340,16 @@ mod tests {
             assert!(Cli::try_parse_from(["folio", verb, "a.md", "ann_1", "--all"]).is_err(), "{verb} with both");
             assert!(Cli::try_parse_from(["folio", verb, "a.md", "--source", "agent"]).is_err(), "{verb} --source alone");
             assert!(Cli::try_parse_from(["folio", verb, "a.md", "ann_1", "--source", "agent"]).is_err(), "{verb} id --source");
+        }
+    }
+
+    #[test]
+    fn an_unknown_source_filter_is_refused() {
+        for args in [&["folio", "accept", "a.md", "--all", "--source"][..], &["folio", "reject", "a.md", "--all", "--source"], &["folio", "review", "a.md", "--source"]] {
+            for source in ["local", "agent", "github", "gitlab"] {
+                assert!(Cli::try_parse_from(args.iter().copied().chain([source])).is_ok(), "{args:?} {source}");
+            }
+            assert!(Cli::try_parse_from(args.iter().copied().chain(["agnet"])).is_err(), "{args:?} agnet");
         }
     }
 }
