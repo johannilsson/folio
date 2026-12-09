@@ -16,6 +16,8 @@ enum AppConfig {
             .appendingPathComponent("frontend/dist")
     }()
     static var selfTest = false
+    /// `--only <areas>` with `--self-test`: the comma-separated `SelfTest.Area` names to run. Nil runs all.
+    static var selfTestOnly: String?
     /// How PlantUML diagrams are drawn (Folio ▸ Settings…), kept in the defaults: `PlantUML` (off, command
     /// or server), `PlantUMLCommand` and `PlantUMLServer`. `-PlantUMLCommand …` on the command line works too.
     static var plantuml: PlantUMLSettings {
