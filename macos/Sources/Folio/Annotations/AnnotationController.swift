@@ -43,6 +43,8 @@ final class AnnotationController {
     private static let foldDuration: TimeInterval = 0.2
     /// The file's annotations as they were last seen, to tell what an action or an agent changed (`CardMotion.changes`).
     private var seen: [Annotation] = []
+    /// Annotations being accepted here: their words go from the text before the store hears they are resolved.
+    private var accepting: Set<String> = []
     /// Cards coming in (from nothing, fading in) or growing (a reply arrived): the height they are drawn at
     /// moves from `from` to their full one over `CardMotion.duration`, and the cards and text after them with it.
     private var grows: [String: (from: CGFloat, start: Date, fades: Bool)] = [:]
@@ -182,7 +184,7 @@ final class AnnotationController {
         let latest = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         guard latest != anchors || !anchorsKnown else { return }
         let lost = anchorsKnown
-            ? CardMotion.lostAnchors(before: Set(anchors.keys), after: Set(latest.keys), pending: Set(store.pending.map(\.id)))
+            ? CardMotion.lostAnchors(before: Set(anchors.keys), after: Set(latest.keys), pending: Set(store.pending.map(\.id)), accepting: accepting)
             : []
         anchors = latest
         anchorsKnown = true
@@ -663,6 +665,8 @@ final class AnnotationController {
         Task { @MainActor in
             // Pending edits are saved first, so accepting patches the text as it is on screen.
             await surface.flush()
+            accepting.insert(id)
+            defer { accepting.remove(id) }
             do { try store.accept(id) } catch { fail(error) }
         }
     }
