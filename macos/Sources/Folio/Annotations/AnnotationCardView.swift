@@ -250,48 +250,53 @@ final class AnnotationCardView: NSView {
     var motionAlpha: CGFloat = 1 {
         didSet { if motionAlpha != oldValue { applyAlpha() } }
     }
-    /// The edge it is drawn with while it goes: green for an accepted suggestion.
-    var leavingTint: NSColor? {
-        didSet { needsDisplay = true }
+    /// An accepted suggestion, on its way out: how far its check is drawn, 0 to 1 (nil: not accepted). The
+    /// card's edge turns green and the check takes the place of its buttons.
+    var acceptance: CGFloat? {
+        didSet {
+            guard acceptance != oldValue else { return }
+            for button in [accept, more, collapseButton] { button?.isHidden = acceptance != nil }
+            needsDisplay = true
+        }
+    }
+    /// The dot beside the time of a card with something new from an agent, 0 (none) to 1.
+    var dotLevel: CGFloat = 0 {
+        didSet { if dotLevel != oldValue { needsDisplay = true } }
     }
 
     private func applyAlpha() {
         alphaValue = (isUnanchored ? 0.65 : 1) * motionAlpha
     }
 
-    /// The entries from `index` on (0 is the annotation, then its replies) are new replies: they fade in.
-    func fadeInEntries(from index: Int) {
+    /// The entries from `index` on (0 is the annotation, then its replies) are new replies, `alpha` faded in
+    /// and drawn `rise` points below their place. Called after `layoutContent`, which puts them in place.
+    func moveEntries(from index: Int, alpha: CGFloat, rise: CGFloat) {
         guard index < entries.count else { return }
         for entry in entries[index...] {
-            var views: [NSView] = [entry.avatar, entry.name, entry.time]
-            views += entry.bodies.map { $0 as NSView }
-            for view in views {
-                view.alphaValue = 0
-                NSAnimationContext.runAnimationGroup { context in
-                    context.duration = CardMotion.duration * 2
-                    view.animator().alphaValue = 1
-                }
+            for view in [entry.avatar, entry.name, entry.time] + entry.bodies {
+                view.alphaValue = alpha
+                view.frame.origin.y += rise
             }
         }
     }
 
-    /// It lost its place in the text: a short shake and an orange edge that fades.
+    /// It lost its place in the text: it dims and says so, gently; where it goes is the pane's to show.
     func flagLost() {
-        guard let layer else { return }
-        layer.cornerRadius = 12
-        layer.borderColor = NSColor.systemOrange.cgColor
-        let edge = CABasicAnimation(keyPath: "borderWidth")
-        edge.fromValue = 2.5
-        edge.toValue = 0
-        edge.duration = 1.6
-        edge.timingFunction = CAMediaTimingFunction(name: .easeIn)
-        layer.add(edge, forKey: "lost-edge")
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        let shake = CAKeyframeAnimation(keyPath: "position.x")
-        shake.values = [0, -6, 6, -4, 4, -2, 0]
-        shake.isAdditive = true
-        shake.duration = 0.4
-        layer.add(shake, forKey: "lost-shake")
+        guard let layer, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let dim = CABasicAnimation(keyPath: "opacity")
+        dim.fromValue = 1
+        dim.toValue = alphaValue
+        dim.duration = CardMotion.glide
+        dim.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        layer.add(dim, forKey: "lost-dim")
+        if let badge {
+            badge.alphaValue = 0
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = CardMotion.glide
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                badge.animator().alphaValue = 1
+            }
+        }
     }
     /// Folded to its header and one line (an inline card the reader collapsed): who wrote it, when, how
     /// many replies, and the first line of what it says. Clicking it focuses it, which opens it again.
@@ -882,10 +887,11 @@ final class AnnotationCardView: NSView {
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 12, yRadius: 12)
         (isFloating ? AnnotationStyle.floatFill : AnnotationStyle.cardFill).setFill()
         path.fill()
-        if let leavingTint {
+        if let acceptance {
             path.lineWidth = 1.5
-            leavingTint.setStroke()
+            NSColor.systemGreen.withAlphaComponent(min(1, 2 * acceptance)).setStroke()
             path.stroke()
+            drawCheck(acceptance)
         } else if isFocused {
             path.lineWidth = 1
             NSColor.controlAccentColor.setStroke()
@@ -895,12 +901,50 @@ final class AnnotationCardView: NSView {
             NSColor.controlAccentColor.withAlphaComponent(0.4).setStroke()
             path.stroke()
         }
+        // After the time, or after a collapsed card's counts beside it.
+        if dotLevel > 0, let after = replyCount ?? entries.first?.time {
+            NSColor.controlAccentColor.withAlphaComponent(dotLevel).setFill()
+            let size: CGFloat = 6 * (0.6 + 0.4 * dotLevel)
+            NSBezierPath(ovalIn: NSRect(x: after.frame.maxX + 6 + (6 - size) / 2, y: after.frame.midY - size / 2, width: size, height: size)).fill()
+        }
         NSColor.separatorColor.setFill()
-        // Opening or folding, the card is its header and text sliding: the thread line and the rules
-        // under them would be cut off at the moving edge.
-        guard drawnHeight == nil else { return }
+        // Opening or folding in the text, the card is its header and text sliding: the thread line and the
+        // rules under them would be cut off at the moving edge. In the pane a card only grows (a reply, its
+        // reply field), and its thread stays.
+        guard drawnHeight == nil || !isInline else { return }
         for (x, from, to) in lines where to > from { NSRect(x: x, y: from, width: 1, height: to - from).fill() }
         for rule in rules { rule.fill() }
+    }
+
+    /// The check of an accepted suggestion where its buttons were: a green disc, and the tick drawn
+    /// across it as `progress` goes from 0 to 1.
+    private func drawCheck(_ progress: CGFloat) {
+        let pad = AnnotationStyle.cardPadding
+        let size: CGFloat = 20
+        let disc = NSRect(x: bounds.width - pad - size, y: pad, width: size, height: size)
+        let grown = min(1, progress * 2)
+        NSColor.systemGreen.setFill()
+        NSBezierPath(ovalIn: disc.insetBy(dx: size / 2 * (1 - grown), dy: size / 2 * (1 - grown))).fill()
+        // The tick, in two strokes: down to the corner, then up; drawn as far as `progress` has got.
+        let points = [NSPoint(x: disc.minX + 5.5, y: disc.midY + 0.5), NSPoint(x: disc.minX + 8.5, y: disc.midY + 3.5),
+                      NSPoint(x: disc.maxX - 5, y: disc.midY - 3.5)]
+        let lengths = [hypot(points[1].x - points[0].x, points[1].y - points[0].y), hypot(points[2].x - points[1].x, points[2].y - points[1].y)]
+        var left = (lengths[0] + lengths[1]) * max(0, progress * 1.4 - 0.4)
+        guard left > 0 else { return }
+        let tick = NSBezierPath()
+        tick.move(to: points[0])
+        for (index, length) in lengths.enumerated() {
+            let part = min(1, left / length)
+            tick.line(to: NSPoint(x: points[index].x + (points[index + 1].x - points[index].x) * part,
+                                  y: points[index].y + (points[index + 1].y - points[index].y) * part))
+            left -= length
+            if left <= 0 { break }
+        }
+        tick.lineWidth = 2
+        tick.lineCapStyle = .round
+        tick.lineJoinStyle = .round
+        NSColor.white.setStroke()
+        tick.stroke()
     }
 
     /// What opens a link clicked in a card; the self-test swaps it.

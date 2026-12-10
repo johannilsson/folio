@@ -27,9 +27,12 @@ extension SelfTest {
             let texts: [String?] = byPosition.map { $0.annotation.comment ?? $0.annotation.replacement }
             return separate && texts == ["Is this sourced?", "orchard", "Far down"]
         }
+        // Once it has settled into place: an agent's new card comes in from a few points above.
         await check("a card sits beside its text") {
-            guard let first = byPosition.first, let anchor = self.pane.anchors[first.annotation.id] else { return false }
-            return abs(first.frame.minY - (CGFloat(anchor.top) - 4)) < 1
+            await self.until {
+                guard let first = byPosition.first, let anchor = self.pane.anchors[first.annotation.id] else { return false }
+                return abs(first.frame.minY - (CGFloat(anchor.top) - 4)) < 1
+            }
         }
 
         // Clicking a card focuses it, which opens its reply field.
@@ -38,6 +41,9 @@ extension SelfTest {
         await check("clicking a card focuses it and shows its reply field") {
             let focused = self.pane.focusedID == commentID && byPosition[0].isFocused
             return focused && byPosition[0].replyBox.superview != nil && byPosition[1].replyBox.superview == nil
+        }
+        await check("an agent's new cards have a dot, which goes once the card is focused") {
+            await self.until { byPosition[0].dotLevel == 0 && byPosition[1].dotLevel == 1 && byPosition[2].dotLevel == 1 }
         }
         byPosition[0].replyBox.textView.string = "It is, in the notes"
         byPosition[0].replyBox.textView.didChangeText()

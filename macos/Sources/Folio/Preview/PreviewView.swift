@@ -31,7 +31,15 @@ final class PreviewView: NSView, AnnotationSurface {
     private var linkSignature: [String] = []
     var onHover: ((String?) -> Void)?
     var emphasized: Set<String> = [] {
-        didSet { if emphasized != oldValue { applyMarks() } }
+        didSet {
+            guard emphasized != oldValue else { return }
+            marks.emphasize(emphasized)
+            applyMarks()
+        }
+    }
+    var motionClock: FrameClock? {
+        get { marks.clock }
+        set { marks.clock = newValue }
     }
     var onPointer: (() -> Void)?
 
@@ -473,11 +481,12 @@ final class PreviewView: NSView, AnnotationSurface {
         let pendingText = pendingRange.flatMap { model.displayRange(forSource: NSRange(location: $0.from, length: $0.to - $0.from)) }
         let drawn = marks.marks(pending: pending, ranges: ranges)
         TextSurface.applyMarks(in: textView, pending: drawn.pending, ranges: drawn.ranges, pendingRange: pendingText,
-                               emphasized: emphasized, strength: drawn.strength)
+                               emphasis: drawn.emphasis, strength: drawn.strength)
         // The green text a suggestion would put in is deeper for the annotation in focus or under the mouse.
-        for id in emphasized {
+        for (id, level) in drawn.emphasis where level > 0.01 {
             guard let ghost = ghostRanges[id], ghost.upperBound <= textView.textStorage?.length ?? 0 else { continue }
-            textView.layoutManager?.addTemporaryAttribute(.backgroundColor, value: NSColor.systemGreen.withAlphaComponent(0.3), forCharacterRange: ghost)
+            textView.layoutManager?.addTemporaryAttribute(.backgroundColor, value: NSColor.systemGreen.withAlphaComponent(0.3 * level),
+                                                          forCharacterRange: ghost)
         }
     }
 
@@ -598,6 +607,10 @@ final class PreviewView: NSView, AnnotationSurface {
 
     func row(at index: Int) -> CardLayout.Row? {
         model.displayLocation(forSource: index, end: false).flatMap { row(display: $0) }
+    }
+
+    func row(again row: CardLayout.Row) -> CardLayout.Row? {
+        self.row(display: row.end)
     }
 
     /// The row of the character at `index` on screen (`PreviewText.row`). Below a painted block, the

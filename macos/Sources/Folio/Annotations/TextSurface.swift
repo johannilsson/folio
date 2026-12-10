@@ -46,10 +46,11 @@ enum TextSurface {
     /// Draws each annotation over its text without touching the text: temporary attributes. `ranges` are
     /// where the annotations are in the text on screen, `pendingRange` the text being commented on.
     /// Returns where suggestions would insert text (zero-width annotations), which the source marks.
-    /// `strength` scales how strongly an annotation is drawn (1 when it has none): a new one lights up, one that went fades.
+    /// `emphasis` is how strongly each annotation in focus or under the mouse stands out, 0 to 1 (absent: 0);
+    /// `strength` scales how strongly one is drawn (absent: 1): a new one glows, one that went fades.
     @discardableResult
     static func applyMarks(in textView: NSTextView, pending: [Annotation], ranges: [String: NSRange], pendingRange: NSRange?,
-                           emphasized: Set<String> = [], strength: [String: CGFloat] = [:]) -> [Int] {
+                           emphasis: [String: CGFloat] = [:], strength: [String: CGFloat] = [:]) -> [Int] {
         guard let layoutManager = textView.layoutManager else { return [] }
         let whole = NSRange(location: 0, length: (textView.string as NSString).length)
         for key in [NSAttributedString.Key.backgroundColor, .strikethroughStyle, .strikethroughColor, .underlineStyle, .underlineColor] {
@@ -72,20 +73,21 @@ enum TextSurface {
         for annotation in pending {
             guard let range = ranges[annotation.id] else { continue }
             // The annotation in focus or under the mouse (its card or its text) is drawn stronger.
-            let strong = emphasized.contains(annotation.id)
+            let strong = emphasis[annotation.id] ?? 0
             let scale = strength[annotation.id] ?? 1
             func alpha(_ value: CGFloat) -> CGFloat { min(1, max(0, value * scale)) }
+            func between(_ plain: CGFloat, _ stronger: CGFloat) -> CGFloat { plain + (stronger - plain) * strong }
             switch annotation.kind {
             case .comment, .highlight:
-                var attributes: [NSAttributedString.Key: Any] = [.backgroundColor: purple.withAlphaComponent(alpha(strong ? 0.42 : 0.22))]
-                if strong {
+                var attributes: [NSAttributedString.Key: Any] = [.backgroundColor: purple.withAlphaComponent(alpha(between(0.22, 0.42)))]
+                if strong > 0.01 {
                     attributes[.underlineStyle] = NSUnderlineStyle.thick.rawValue
-                    attributes[.underlineColor] = purple.withAlphaComponent(alpha(1))
+                    attributes[.underlineColor] = purple.withAlphaComponent(alpha(strong))
                 }
                 mark(attributes, range)
             case .replace, .delete:
                 var attributes: [NSAttributedString.Key: Any] = [
-                    .backgroundColor: red.withAlphaComponent(alpha(strong ? 0.28 : 0.12)),
+                    .backgroundColor: red.withAlphaComponent(alpha(between(0.12, 0.28))),
                     .strikethroughStyle: NSUnderlineStyle.single.rawValue,
                     .strikethroughColor: red.withAlphaComponent(alpha(1)),
                 ]
@@ -231,64 +233,102 @@ enum TextSurface {
     }
 }
 
-/// The marks of annotations that just came or went, drawn moving for a moment: a new one lights up and
-/// settles (`CardMotion.arrival`), one rejected or dismissed fades out over the words it was on. Each
-/// surface has one; it says when to draw the marks again.
+/// The marks in the text, moving for a moment: a new one paints across its words, glows and settles; one
+/// rejected or dismissed fades out over the words it was on; one coming into focus or under the mouse
+/// strengthens, and weakens again after. Each surface has one, on the window's clock; it says when to draw
+/// the marks again.
 @MainActor
 final class MarkMotion {
-    private var arriving: [String: Date] = [:]
-    private var leaving: [String: (annotation: Annotation, range: NSRange, start: Date)] = [:]
-    private var timer: Timer?
+    /// The window's clock (set by the annotation UI); without one nothing moves.
+    var clock: FrameClock?
+    private var arriving: [String: TimeInterval] = [:]
+    private var leaving: [String: (annotation: Annotation, range: NSRange, start: TimeInterval)] = [:]
+    /// How strongly each annotation stands out, moving from `from` to `to`.
+    private var emphasis: [String: (from: CGFloat, to: CGFloat, start: TimeInterval)] = [:]
     /// Draws the marks again: a frame of the motion.
     var redraw: () -> Void = {}
+
+    private var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 
     /// Another file, or another text: nothing carries over.
     func reset() {
         arriving = [:]
         leaving = [:]
-        timer?.invalidate()
-        timer = nil
+        emphasis = [:]
+        clock?.stop(self)
     }
 
     /// `arriving` are new annotations; `leaving` went, each with the range it had in the text, which is still
     /// the same text.
     func begin(arriving ids: Set<String>, leaving gone: [(Annotation, NSRange)]) {
-        guard !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
-        let now = Date()
+        guard let clock, !(ids.isEmpty && gone.isEmpty) else { return }
+        let now = run(clock)
         for id in ids { arriving[id] = now }
         for (annotation, range) in gone where range.length > 0 { leaving[annotation.id] = (annotation, range, now) }
-        guard !(arriving.isEmpty && leaving.isEmpty), timer == nil else { return }
-        timer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] _ in
-            MainActor.assumeIsolated { self?.step() }
+    }
+
+    /// The annotations in focus or under the mouse are now `ids`: those that came in strengthen, those that
+    /// left weaken, from wherever they were.
+    func emphasize(_ ids: Set<String>) {
+        guard let clock else {
+            emphasis = Dictionary(uniqueKeysWithValues: ids.map { ($0, (1, 1, 0)) })
+            return
+        }
+        let targets = Dictionary(uniqueKeysWithValues: Set(emphasis.keys).union(ids).map { ($0, CGFloat(ids.contains($0) ? 1 : 0)) })
+        guard targets.contains(where: { emphasis[$0.key]?.to != $0.value }) else { return }
+        let now = run(clock)
+        for (id, target) in targets where emphasis[id]?.to != target {
+            emphasis[id] = (level(id, at: now), target, now)
         }
     }
 
-    private func step() {
-        let now = Date()
-        arriving = arriving.filter { CardMotion.progress(since: $0.value, now: now, duration: CardMotion.arrivalDuration) < 1 }
-        leaving = leaving.filter { CardMotion.progress(since: $0.value.start, now: now) < 1 }
-        if arriving.isEmpty && leaving.isEmpty {
-            timer?.invalidate()
-            timer = nil
-        }
+    /// How strongly `id` stands out at `now`, 0 to 1.
+    private func level(_ id: String, at now: TimeInterval) -> CGFloat {
+        guard let move = emphasis[id] else { return 0 }
+        let p = CardMotion.easeOut(CardMotion.progress(now - move.start, duration: reduced ? 0 : CardMotion.emphasis))
+        return move.from + (move.to - move.from) * CGFloat(p)
+    }
+
+    @discardableResult
+    private func run(_ clock: FrameClock) -> TimeInterval {
+        clock.run(self) { [weak self] in self?.step() ?? false }
+    }
+
+    /// A frame: what has finished moving is let go. Returns whether anything still moves.
+    private func step() -> Bool {
+        guard let now = clock?.now else { return false }
+        arriving = arriving.filter { now - $0.value < CardMotion.inkLength(reduced: reduced) }
+        leaving = leaving.filter { now - $0.value.start < CardMotion.departureLength(accepted: false, reduced: reduced) }
+        emphasis = emphasis.filter { $0.value.to > 0 || now - $0.value.start < CardMotion.emphasis }
+        let moving = !arriving.isEmpty || !leaving.isEmpty
+            || emphasis.values.contains { now - $0.start < CardMotion.emphasis }
         redraw()
+        return moving
     }
 
-    /// What to draw: the pending annotations with those still fading out, their ranges, and how strong each is.
-    func marks(pending: [Annotation], ranges: [String: NSRange]) -> (pending: [Annotation], ranges: [String: NSRange], strength: [String: CGFloat]) {
-        let now = Date()
+    /// What to draw now: the pending annotations with those still fading out, their ranges (a new one's
+    /// cut to as far as it has painted), how strongly each stands out, and how strong each is.
+    func marks(pending: [Annotation], ranges: [String: NSRange])
+        -> (pending: [Annotation], ranges: [String: NSRange], emphasis: [String: CGFloat], strength: [String: CGFloat]) {
+        let now = clock?.now ?? 0
         var strength: [String: CGFloat] = [:]
-        for (id, start) in arriving {
-            strength[id] = CGFloat(CardMotion.arrival(CardMotion.progress(since: start, now: now, duration: CardMotion.arrivalDuration)))
-        }
         var drawn = pending, places = ranges
+        for (id, start) in arriving {
+            let inked = CardMotion.inked(now - start, reduced: reduced)
+            strength[id] = CGFloat(inked.strength)
+            if let range = places[id] {
+                places[id] = NSRange(location: range.location, length: Int((Double(range.length) * inked.covered).rounded(.up)))
+            }
+        }
         let shown = Set(pending.map(\.id))
         for (id, gone) in leaving where !shown.contains(id) {
             drawn.append(gone.annotation)
             places[id] = gone.range
-            strength[id] = CGFloat(1 - CardMotion.eased(CardMotion.progress(since: gone.start, now: now)))
+            strength[id] = CGFloat(CardMotion.departure(now - gone.start, accepted: false, reduced: reduced).alpha)
         }
-        return (drawn, places, strength)
+        var levels: [String: CGFloat] = [:]
+        for id in emphasis.keys { levels[id] = level(id, at: now) }
+        return (drawn, places, levels, strength)
     }
 }
 
@@ -305,11 +345,18 @@ final class InlineRoom: NSObject, NSLayoutManagerDelegate {
     }
 
     /// Leaves `new` instead, and lays out again the rows that changed. Returns whether anything did.
+    /// A room that moved by less than a hundredth of a point has not: while a card opens or folds the rooms
+    /// are fractional, and the room under a row below one of them, worked out again from where the text
+    /// went, can differ in its last digits each time, which would lay the text out again for ever.
     @MainActor
     func set(_ new: [Int: CGFloat], in textView: NSTextView) -> Bool {
         let new = new.filter { $0.value > 0 }
-        guard new != room else { return false }
-        let changed = Set(room.keys).union(new.keys).filter { room[$0] != new[$0] }
+        func same(_ a: CGFloat?, _ b: CGFloat?) -> Bool {
+            guard let a, let b else { return a == nil && b == nil }
+            return abs(a - b) < 0.01
+        }
+        let changed = Set(room.keys).union(new.keys).filter { !same(room[$0], new[$0]) }
+        guard !changed.isEmpty else { return false }
         room = new
         let text = textView.string as NSString
         for end in changed where end < text.length {

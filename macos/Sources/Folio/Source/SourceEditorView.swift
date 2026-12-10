@@ -22,7 +22,15 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     var onFocus: ((String?) -> Void)?
     var onHover: ((String?) -> Void)?
     var emphasized: Set<String> = [] {
-        didSet { if emphasized != oldValue { applyMarks() } }
+        didSet {
+            guard emphasized != oldValue else { return }
+            marks.emphasize(emphasized)
+            applyMarks()
+        }
+    }
+    var motionClock: FrameClock? {
+        get { marks.clock }
+        set { marks.clock = newValue }
     }
     var onPointer: (() -> Void)?
 
@@ -272,7 +280,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         let pendingText = pendingRange.map { NSRange(location: $0.from, length: $0.to - $0.from) }
         let drawn = marks.marks(pending: pending, ranges: ranges)
         textView.insertPoints = TextSurface.applyMarks(in: textView, pending: drawn.pending, ranges: drawn.ranges, pendingRange: pendingText,
-                                                       emphasized: emphasized, strength: drawn.strength)
+                                                       emphasis: drawn.emphasis, strength: drawn.strength)
         // The text a replace or insert would put in, shown after the struck text / at the marker.
         textView.suggestions = pending.compactMap { annotation in
             guard let range = ranges[annotation.id], let text = annotation.replacement, !text.isEmpty else { return nil }
@@ -373,6 +381,11 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         guard text.length > 0 else { return nil }
         let line = text.paragraphRange(for: NSRange(location: min(max(0, index), text.length - 1), length: 0))
         return TextSurface.row(ending: line.upperBound - 1, in: textView, room: room)
+    }
+
+    /// The source shows the file itself: a character on screen is the file's.
+    func row(again row: CardLayout.Row) -> CardLayout.Row? {
+        self.row(at: row.end)
     }
 
     func setInlineRoom(_ new: [Int: CGFloat]) -> Bool {
