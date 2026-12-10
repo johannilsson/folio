@@ -18,7 +18,7 @@ enum AppConfig {
     static var selfTest = false
     /// `--only <areas>` with `--self-test`: the comma-separated `SelfTest.Area` names to run. Nil runs all.
     static var selfTestOnly: String?
-    /// How PlantUML diagrams are drawn (Folio ▸ Settings…), kept in the defaults: `PlantUML` (off, command
+    /// How PlantUML diagrams are drawn (Settings ▸ Diagrams), kept in the defaults: `PlantUML` (off, command
     /// or server), `PlantUMLCommand` and `PlantUMLServer`. `-PlantUMLCommand …` on the command line works too.
     static var plantuml: PlantUMLSettings {
         get {
@@ -40,7 +40,7 @@ enum AppConfig {
         }
     }
     static var renderPlantUML: Bool { plantuml.renderer != nil }
-    /// With the comments pane closed, every card sits in the text under its row (View ▸ Comments Inline)
+    /// With the comments pane closed, every card sits in the text under its row (View ▸ Comments Inline, or Settings ▸ General)
     /// rather than only the focused one floating beside it. One choice for every window, kept across launches.
     static var commentsInline: Bool {
         get { UserDefaults.standard.bool(forKey: "CommentsInline") }

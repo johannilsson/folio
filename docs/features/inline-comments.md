@@ -21,14 +21,16 @@ Mockups (option A was chosen): https://claude.ai/artifact/VgWe6RKLH4vdDF1xzrgtLu
 
 ### Switching
 
-- View ▸ **Comments Inline** (⌥⌘I), a checkmark item below Toggle Comments.
+- View ▸ **Comments Inline** (⌥⌘I), a checkmark item below Show/Hide Comments, and the same choice
+  as the *Show comments inline* box in Settings ▸ General.
 - It is dimmed while the pane is open. Its checkmark still shows the setting.
 - It is one app-wide preference (`UserDefaults`, key `CommentsInline`), kept across launches,
   and off by default. Changing it updates every open window.
 - The toolbar does not change: its comments button still opens and closes the pane.
 - View ▸ **Collapse Comment** (⌥⌘←) / **Expand Comment** (⌥⌘→) fold the card in focus, or keep it
   open for good; **Collapse All Comments** (⌥⇧⌘←) / **Expand All Comments** (⌥⇧⌘→) fold or open
-  every inline card of the window (folding drops the focus). Xcode's keys for folding code; ⌃←/⌃→
+  every inline card of the window (folding drops the focus). The All items are alternates: the menu
+  shows them in place of the others while ⇧ is held. Xcode's keys for folding code; ⌃←/⌃→
   are left to macOS, which switches desktops with them. Collapse/Expand Comment are dimmed with no
   card in focus, all four unless the cards are inline.
 
@@ -108,7 +110,8 @@ Follows [where Swift code goes](../architecture/app-layers.md). No Rust or sidec
 - The preference is `AppConfig.commentsInline` (`UserDefaults`, `CommentsInline`), read by
   `EditorWindowController.commentsInline` beside `commentsOn`. The menu action
   (`toggleCommentsInline`) is the window controller's, reached through the responder chain; it
-  writes the preference and calls `annotations.refreshMode()` on every editor window. The window
+  and Settings ▸ General call `EditorWindowController.setCommentsInline`, which writes the
+  preference and calls `annotations.refreshMode()` on every editor window. The window
   controller validates the item (`NSMenuItemValidation`): dimmed while its pane is open, ticked
   from the preference.
 - `AnnotationController.collapsed: Set<String>`, the window's collapsed annotations. Not cleared

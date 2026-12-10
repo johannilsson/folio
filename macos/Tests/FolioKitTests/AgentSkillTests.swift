@@ -25,10 +25,10 @@ import Testing
         #expect(current.badge == nil)
     }
 
-    @Test func theMenuAlwaysOffersAWayToInstall() {
-        #expect(status(.missing, []).menuTitle == "Install Agent Skill…")
-        #expect(status(.outdated, []).menuTitle == "Update Agent Skill…")
-        #expect(status(.current, []).menuTitle == "Reinstall Agent Skill…")
+    @Test func settingsAlwaysOfferAWayToInstall() {
+        #expect(status(.missing, []).actionTitle == "Install")
+        #expect(status(.outdated, []).actionTitle == "Update")
+        #expect(status(.current, []).actionTitle == "Reinstall")
     }
 
     @Test func agentsReadAsASentence() {

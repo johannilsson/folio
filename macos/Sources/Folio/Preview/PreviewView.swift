@@ -115,7 +115,7 @@ final class PreviewView: NSView, AnnotationSurface {
         return true
     }
 
-    /// How PlantUML is drawn changed (Folio ▸ Settings…): a block may now be a diagram or code, and one
+    /// How PlantUML is drawn changed (Settings ▸ Diagrams): a block may now be a diagram or code, and one
     /// drawn before is drawn again the new way.
     func plantUMLChanged() {
         guard document != nil else { return }
