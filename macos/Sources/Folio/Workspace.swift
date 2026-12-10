@@ -3,7 +3,7 @@ import Foundation
 
 /// The files one window works on: a single document, or the files of a set. It resolves
 /// file ids and relays each file's change events; for a set it
-/// also reads the set again twice a second, so `folio set add` in a terminal, files added, renamed
+/// also reads the set again twice a second (off the main thread), so `folio set add` in a terminal, files added, renamed
 /// or removed under a folder, and a `git checkout` in a worktree all show up in the window.
 final class Workspace {
     struct Entry {
@@ -40,6 +40,10 @@ final class Workspace {
 
     private var manifest: URL?
     private var timer: Timer?
+    /// A reading of the set is under way (`pollManifest`), and how many times it was read since start
+    /// (`reload`), so a reading that took a while is not applied over a newer one.
+    private var polling = false
+    private var readings = 0
 
     init(single document: Document) {
         setName = nil
@@ -80,6 +84,12 @@ final class Workspace {
     /// their watchers and the window's state carry on.
     func reload() {
         guard let setName, let info = try? Rust.setLoad(setName) else { return }
+        readings += 1
+        apply(info)
+    }
+
+    /// The set as it was just read.
+    private func apply(_ info: Rust.SetInfo) {
         let inFolder = Set(info.folders.flatMap { $0.files.map(\.id) })
         // The window needs a file to show: when the last one goes (its folder emptied), the list
         // stays as it was until there is a file again.
@@ -111,10 +121,23 @@ final class Workspace {
     // MARK: private
 
     private func pollManifest() {
-        guard manifest != nil else { return }
+        guard manifest != nil, let setName, !polling else { return }
         // The set is read again each time: a file can come or go anywhere below a folder, and a
-        // `git checkout` changes the branch a group is headed with. `reload` says when it changed.
-        reload()
+        // `git checkout` changes the branch a group is headed with. `apply` says when it changed.
+        // Reading it walks the set's folders, which can take a while: not on the main thread, and
+        // not again before the last reading is in.
+        polling = true
+        let reading = readings
+        DispatchQueue.global(qos: .utility).async { [weak self] in
+            let info = try? Rust.setLoad(setName)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.polling = false
+                // A window that stopped watching (it closed) takes no more readings, and one read again
+                // meanwhile (`reload`, after an action here) is newer than this.
+                if let info, self.timer != nil, self.readings == reading { self.apply(info) }
+            }
+        }
     }
 
     private func wire(_ entry: Entry) {

@@ -231,7 +231,10 @@ pub fn describe(entry: &SetFile) -> Described {
 
 /// The markdown files in a set's folder, in the order the sidebar lists them: in each folder its
 /// files by name, then its subfolders by name. Hidden files and folders (`.git`, `.obsidian`,
-/// `.folio`) and `node_modules` are skipped, and links to folders are not followed.
+/// `.folio`) and `node_modules` are skipped, and links to folders are not followed. So is a build's
+/// output (`BUILD_OUTPUT`) that git ignores: in a checkout it can be tens of thousands of folders, and
+/// the app scans the set's folders twice a second. Other folders git ignores are kept: they can hold
+/// notes kept out of the repo on purpose.
 pub fn scan_folder(folder: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
     scan_into(folder, &is_markdown, &mut found);
@@ -254,8 +257,16 @@ pub fn reference_files(folder: &SetFolder) -> Vec<PathBuf> {
     found
 }
 
+/// The names of the folders builds write their output to. One is skipped when git ignores it.
+const BUILD_OUTPUT: &[&str] = &["build", "target", "dist", "out", "bin", "obj", "coverage", "DerivedData", "Pods"];
+
 fn scan_into(dir: &Path, wanted: &dyn Fn(&Path) -> bool, found: &mut Vec<PathBuf>) {
+    scan_dir(dir, wanted, GitRules::above(dir).as_ref(), found);
+}
+
+fn scan_dir(dir: &Path, wanted: &dyn Fn(&Path) -> bool, rules: Option<&GitRules>, found: &mut Vec<PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let rules = rules.map(|rules| rules.within(dir));
     let mut files = Vec::new();
     let mut dirs = Vec::new();
     for entry in entries.filter_map(|e| e.ok()) {
@@ -266,6 +277,9 @@ fn scan_into(dir: &Path, wanted: &dyn Fn(&Path) -> bool, found: &mut Vec<PathBuf
         let Ok(kind) = entry.file_type() else { continue };
         let path = entry.path();
         if kind.is_dir() {
+            if BUILD_OUTPUT.contains(&name.as_str()) && rules.as_ref().is_some_and(|rules| rules.ignore(&path)) {
+                continue;
+            }
             dirs.push((name.to_lowercase(), path));
         } else if (kind.is_file() || (kind.is_symlink() && path.is_file())) && wanted(&path) {
             files.push((name.to_lowercase(), path));
@@ -275,7 +289,59 @@ fn scan_into(dir: &Path, wanted: &dyn Fn(&Path) -> bool, found: &mut Vec<PathBuf
     dirs.sort();
     found.extend(files.into_iter().map(|(_, p)| p));
     for (_, sub) in dirs {
-        scan_into(&sub, wanted, found);
+        scan_dir(&sub, wanted, rules.as_ref(), found);
+    }
+}
+
+/// What git ignores in a repo, for a folder in it: the rules of `.git/info/exclude`, then of each
+/// `.gitignore` from the repo's root down, the deepest last (it decides first, as in git).
+#[derive(Clone)]
+struct GitRules {
+    matchers: Vec<ignore::gitignore::Gitignore>,
+}
+
+impl GitRules {
+    /// The rules for the folders in `dir` from those above it, up to the repo's root; None outside a repo.
+    fn above(dir: &Path) -> Option<GitRules> {
+        let root = dir.ancestors().find(|folder| folder.join(".git").exists())?;
+        let mut rules = GitRules { matchers: Vec::new() };
+        rules.add(root, &root.join(".git/info/exclude"));
+        let between: Vec<&Path> = dir.ancestors().skip(1).take_while(|folder| folder.starts_with(root)).collect();
+        for folder in between.into_iter().rev() {
+            rules.add(folder, &folder.join(".gitignore"));
+        }
+        Some(rules)
+    }
+
+    /// The rules for the folders in `dir`: these, and its own `.gitignore`.
+    fn within(&self, dir: &Path) -> GitRules {
+        let mut rules = self.clone();
+        rules.add(dir, &dir.join(".gitignore"));
+        rules
+    }
+
+    fn add(&mut self, folder: &Path, file: &Path) {
+        if !file.is_file() {
+            return;
+        }
+        let mut builder = ignore::gitignore::GitignoreBuilder::new(folder);
+        if builder.add(file).is_none() {
+            if let Ok(matcher) = builder.build() {
+                self.matchers.push(matcher);
+            }
+        }
+    }
+
+    /// Whether git ignores the folder `path`.
+    fn ignore(&self, path: &Path) -> bool {
+        for matcher in self.matchers.iter().rev() {
+            match matcher.matched(path, true) {
+                ignore::Match::Ignore(_) => return true,
+                ignore::Match::Whitelist(_) => return false,
+                ignore::Match::None => {}
+            }
+        }
+        false
     }
 }
 
@@ -712,6 +778,40 @@ mod tests {
             .map(|p| p.strip_prefix(&tmp).unwrap().to_string_lossy().replace('\\', "/"))
             .collect();
         assert_eq!(names, ["A.md", "b.md", "c.markdown", "archive/x.md", "research/z.md", "research/deep/y.md"]);
+    }
+
+    #[test]
+    fn in_a_repo_a_folder_skips_the_build_output_git_ignores() {
+        let tmp = temp_dir("scanignored");
+        std::fs::create_dir_all(tmp.join("repo/.git/info")).unwrap();
+        for (path, body) in [
+            // The rules above the folder count too, as in git, and the deepest decides.
+            ("repo/.gitignore", "build/\n/docs/notes/\n"),
+            ("repo/.git/info/exclude", "target/\n"),
+            ("repo/docs/.gitignore", "dist/\n!app/build/\n"),
+            ("repo/docs/a.md", ""),
+            ("repo/docs/build/out.md", ""), ("repo/docs/target/t.md", ""), ("repo/docs/dist/d.md", ""),
+            // Not ignored after all: kept.
+            ("repo/docs/app/build/b.md", ""),
+            // Ignored, but not build output: notes kept out of the repo on purpose.
+            ("repo/docs/notes/n.md", ""),
+            // Named like build output, but git keeps it: kept.
+            ("repo/docs/out/o.md", ""),
+            // Not a repo: a `.gitignore` there means nothing.
+            ("plain/.gitignore", "build/\n"), ("plain/build/kept.md", ""),
+        ] {
+            let file = tmp.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, body).unwrap();
+        }
+        let names = |folder: &Path| -> Vec<String> {
+            scan_folder(folder)
+                .iter()
+                .map(|p| p.strip_prefix(folder).unwrap().to_string_lossy().replace('\\', "/"))
+                .collect()
+        };
+        assert_eq!(names(&tmp.join("repo/docs")), ["a.md", "app/build/b.md", "notes/n.md", "out/o.md"]);
+        assert_eq!(names(&tmp.join("plain")), ["build/kept.md"]);
     }
 
     #[test]
