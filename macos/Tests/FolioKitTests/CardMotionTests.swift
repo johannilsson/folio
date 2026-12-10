@@ -3,12 +3,17 @@ import FolioKit
 import Testing
 
 @Suite struct CardMotionTests {
-    /// An annotation as the sidecar has it: `resolvedAs` nil while it is pending, and `replies` replies.
-    func annotation(_ id: String, resolvedAs: String? = nil, replies: Int = 0) throws -> Annotation {
-        let thread = (0..<replies).map { #"{"id": "r\#($0)", "author": "me", "source": "local", "body": "ok", "created": "2026-12-01T08:00:00Z"}"# }
+    /// An annotation as the sidecar has it: `resolvedAs` nil while it is pending, `replies` replies (the
+    /// last of them from `lastReply`), written by `source`.
+    func annotation(_ id: String, resolvedAs: String? = nil, replies: Int = 0, source: String = "agent",
+                    lastReply: String = "local") throws -> Annotation {
+        let thread = (0..<replies).map { index in
+            let from = index == replies - 1 ? lastReply : "local"
+            return #"{"id": "r\#(index)", "author": "me", "source": "\#(from)", "body": "ok", "created": "2026-12-01T08:00:00Z"}"#
+        }
         let resolved = resolvedAs.map { #""resolved": true, "resolved_as": "\#($0)""# } ?? #""resolved": false"#
         let json = """
-        {"version": 1, "annotations": [{"id": "\(id)", "kind": "comment", "source": "agent", "author": "claude",
+        {"version": 1, "annotations": [{"id": "\(id)", "kind": "comment", "source": "\(source)", "author": "claude",
           "context_before": "", "target": "word", "comment": "note", "created": "2026-12-01T08:00:00Z",
           \(resolved), "replies": [\(thread.joined(separator: ","))]}]}
         """
@@ -63,23 +68,80 @@ import Testing
         #expect(CardMotion.lostMessage(3) == "3 annotations are no longer found in the document")
     }
 
-    @Test func progressRunsFromZeroToOne() {
-        let start = Date(timeIntervalSinceReferenceDate: 100)
-        #expect(CardMotion.progress(since: start, now: start.addingTimeInterval(-1), duration: 0.5) == 0)
-        #expect(CardMotion.progress(since: start, now: start.addingTimeInterval(0.25), duration: 0.5) == 0.5)
-        #expect(CardMotion.progress(since: start, now: start.addingTimeInterval(2), duration: 0.5) == 1)
+    @Test func whatAnAgentWroteIsUnseen() throws {
+        let old = [try annotation("a", replies: 1), try annotation("b", replies: 1)]
+        let new = [try annotation("a", replies: 2, lastReply: "agent"), try annotation("b", replies: 2),
+                   try annotation("c"), try annotation("d", source: "local")]
+        // c is an agent's new annotation, a has an agent's reply; b's reply and d were written here.
+        #expect(CardMotion.unseen(CardMotion.changes(from: old, to: new), in: new) == ["a", "c"])
     }
 
-    @Test func easingStartsAndEndsInPlace() {
-        #expect(CardMotion.eased(0) == 0)
-        #expect(CardMotion.eased(0.5) == 0.5)
-        #expect(CardMotion.eased(1) == 1)
+    @Test func curvesStartAndEndInPlace() {
+        for curve in [CardMotion.easeOut, CardMotion.easeIn, CardMotion.easeInOut, CardMotion.spring] {
+            #expect(abs(curve(0)) < 0.0001)
+            #expect(abs(curve(1) - 1) < 0.0001)
+            #expect(curve(0.5) > 0 && curve(0.5) < 1)
+        }
+        // What moves goes off quickly and does not overshoot.
+        #expect(CardMotion.spring(0.25) > 0.5)
+        #expect(stride(from: 0.0, through: 1, by: 0.01).allSatisfy { CardMotion.spring($0) <= 1.0001 })
     }
 
-    @Test func aNewHighlightLightsUpThenSettles() {
-        #expect(CardMotion.arrival(0) == 0)
-        #expect(abs(CardMotion.arrival(0.25) - 1.8) < 0.0001)
-        #expect(CardMotion.arrival(0.6) > 1 && CardMotion.arrival(0.6) < 1.8)
-        #expect(abs(CardMotion.arrival(1) - 1) < 0.0001)
+    @Test func progressWaitsForItsDelay() {
+        #expect(CardMotion.progress(0.05, delay: 0.1, duration: 0.2) == 0)
+        #expect(CardMotion.progress(0.2, delay: 0.1, duration: 0.2) == 0.5)
+        #expect(CardMotion.progress(5, delay: 0.1, duration: 0.2) == 1)
+    }
+
+    @Test func aNewCardsRoomOpensBeforeItFadesIn() {
+        let start = CardMotion.arrival(0)
+        #expect(start.room == 0 && start.alpha == 0 && start.offset == -CardMotion.settle)
+        // Its room is already opening while the card is still clear.
+        let early = CardMotion.arrival(CardMotion.fadeInDelay)
+        #expect(early.room > 0.2 && early.alpha == 0)
+        let end = CardMotion.arrival(CardMotion.arrivalLength())
+        #expect(end == CardMotion.Arrival(room: 1, alpha: 1, offset: 0))
+    }
+
+    @Test func aCardThatGoesFadesBeforeItsRoomCloses() {
+        let fading = CardMotion.departure(CardMotion.fadeOut / 2, accepted: false)
+        #expect(fading.alpha < 1 && fading.room == 1 && fading.check == 0)
+        let end = CardMotion.departure(CardMotion.departureLength(accepted: false), accepted: false)
+        #expect(end.alpha == 0 && end.room == 0 && end.drift == CardMotion.drift)
+    }
+
+    @Test func anAcceptedCardShowsItsCheckBeforeItGoes() {
+        let holding = CardMotion.departure(CardMotion.check, accepted: true)
+        #expect(holding.check == 1 && holding.alpha == 1 && holding.room == 1)
+        let end = CardMotion.departure(CardMotion.departureLength(accepted: true), accepted: true)
+        #expect(end.alpha == 0 && end.room == 0)
+    }
+
+    @Test func aNewReplyRisesIntoPlace() {
+        #expect(CardMotion.reply(0) == (0, CardMotion.replyRise))
+        #expect(CardMotion.reply(CardMotion.replyLength()) == (1, 0))
+    }
+
+    @Test func aNewHighlightPaintsAcrossThenSettles() {
+        #expect(CardMotion.inked(0) == (0, 1.6))
+        let painted = CardMotion.inked(CardMotion.ink)
+        #expect(painted.covered == 1 && abs(painted.strength - 1.6) < 0.0001)
+        #expect(CardMotion.inked(CardMotion.inkLength()) == (1, 1))
+    }
+
+    @Test func withReduceMotionNothingMovesItOnlyFades() {
+        let arriving = CardMotion.arrival(CardMotion.reducedFade / 2, reduced: true)
+        #expect(arriving.room == 1 && arriving.offset == 0 && arriving.alpha > 0 && arriving.alpha < 1)
+        let leaving = CardMotion.departure(CardMotion.reducedFade / 2, accepted: false, reduced: true)
+        #expect(leaving.room == 1 && leaving.drift == 0 && leaving.alpha > 0 && leaving.alpha < 1)
+        #expect(CardMotion.departure(CardMotion.reducedFade, accepted: false, reduced: true).room == 0)
+        #expect(CardMotion.growth(0, reduced: true) == 1)
+        #expect(CardMotion.gliding(0, reduced: true) == 0)
+        #expect(CardMotion.inked(0, reduced: true).covered == 1)
+    }
+
+    @Test func aCardGlidesToItsNewPlace() {
+        #expect(CardMotion.gliding(0) == 1)
+        #expect(CardMotion.gliding(CardMotion.glide) == 0)
     }
 }
