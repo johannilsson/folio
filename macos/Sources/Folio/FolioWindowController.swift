@@ -74,7 +74,7 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         findWidth.isActive = true
 
         // The text's own background, so resizing never flashes white.
-        let background = Tokens.background
+        let background = AppConfig.color(\.background)
 
         let window = NSWindow(
             contentRect: NSRect(x: 0, y: 0, width: 1100, height: 800),

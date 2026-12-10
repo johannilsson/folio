@@ -174,7 +174,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @MainActor private(set) lazy var settings = SettingsWindowController()
 
-    /// Folio ▸ Settings…: how PlantUML blocks are drawn.
+    /// Folio ▸ Settings…: the theme, and how PlantUML blocks are drawn.
     @MainActor @objc func showSettings(_ sender: Any?) { settings.show() }
 
     /// Window ▸ Welcome to Folio, and what launching with nothing to open shows.

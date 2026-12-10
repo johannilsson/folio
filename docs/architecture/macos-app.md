@@ -131,7 +131,7 @@ The app offers to install the Folio skill for the agents on the Mac, and to upda
 
 ## Chrome
 
-Chrome follows the system: the accent colour, system toolbar items, Finder-style sidebar selection. Folio's own purple is for content: annotations, selection, avatars.
+Chrome follows the system: the accent colour, system toolbar items, Finder-style sidebar selection. Folio's own purple is for content: annotations, selection, avatars. The theme (Folio ▸ Settings…) colours only the content: the paper behind the text, cards, diagrams and code ([preview](preview.md)).
 
 ## Pitfalls
 

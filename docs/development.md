@@ -81,7 +81,7 @@ For UI changes, assert what is visible, and look at a picture of the result. The
 
 - `scripts/readme-screenshot.sh` retakes the light one from a clean copy of the set.
 - `scripts/readme-screenshot.sh --dark docs/images/screenshot-dark.png` retakes the dark one.
-- The app photographs itself: `Folio --set <name> --screenshot <png> [--appearance light|dark]`.
+- The app photographs itself: `Folio --set <name> --screenshot <png> [--appearance light|dark]`. `-Theme sepia` (any id under `theme` in `design/tokens.json`) photographs it in another theme.
 
 ## Design tokens
 

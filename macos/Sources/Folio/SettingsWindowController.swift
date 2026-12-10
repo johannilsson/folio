@@ -1,7 +1,8 @@
 import AppKit
 import FolioKit
 
-/// Folio ▸ Settings… (⌘,): how PlantUML blocks are drawn. A pop-up picks off, a command on this Mac or a
+/// Folio ▸ Settings… (⌘,): the theme, and how PlantUML blocks are drawn. Choosing a theme keeps it
+/// and draws every open window again in it (`apply(theme:)`). For PlantUML, a pop-up picks off, a command on this Mac or a
 /// server; the field for that choice says which, and the line under them says what it does or what is
 /// missing (`PlantUMLSettings.hint`). A change is kept and every open preview draws its blocks again when
 /// the pop-up changes, Return is pressed in a field, a field is left or the window is closed.
@@ -10,13 +11,14 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
     private static let modes: [(PlantUMLSettings.Mode, String)] = [
         (.off, "Off"), (.command, "A command on this Mac"), (.server, "A PlantUML server"),
     ]
+    private let themePopup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let popup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let commandField = NSTextField(string: "")
     private let serverField = NSTextField(string: "")
     private let hint = NSTextField(wrappingLabelWithString: "")
 
     init() {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 200),
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 240),
                               styleMask: [.titled, .closable], backing: .buffered, defer: false)
         window.title = "Settings"
         window.isReleasedWhenClosed = false
@@ -29,6 +31,9 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
     required init?(coder: NSCoder) { fatalError("not used") }
 
     private func build() {
+        themePopup.addItems(withTitles: Tokens.themes.map(\.name))
+        themePopup.target = self
+        themePopup.action = #selector(chooseTheme(_:))
         popup.addItems(withTitles: Self.modes.map(\.1))
         popup.target = self
         popup.action = #selector(apply(_:))
@@ -49,6 +54,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
             return label
         }
         let grid = NSGridView(views: [
+            [label("Theme:"), themePopup],
             [label("Draw PlantUML with:"), popup],
             [label("Command:"), commandField],
             [label("Server:"), serverField],
@@ -74,6 +80,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
 
     /// Brings the window forward with the settings as they are kept.
     func show() {
+        themePopup.selectItem(at: Tokens.themes.firstIndex(of: AppConfig.theme) ?? 0)
         fill(AppConfig.plantuml)
         refresh()
         if window?.isVisible != true { window?.center() }
@@ -122,6 +129,36 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
     func windowWillClose(_ notification: Notification) {
         window?.makeFirstResponder(nil)
         apply(nil)
+    }
+
+    /// The theme the pop-up shows.
+    var shownTheme: Theme { Tokens.themes[max(0, themePopup.indexOfSelectedItem)] }
+
+    /// Picks a theme, as the reader does, and keeps it.
+    func choose(theme: Theme) {
+        themePopup.selectItem(at: Tokens.themes.firstIndex(of: theme) ?? 0)
+        chooseTheme(nil)
+    }
+
+    @objc private func chooseTheme(_ sender: Any?) { Self.apply(theme: shownTheme) }
+
+    /// Keeps `theme` and draws every window again in it: its colours are taken when a view is drawn,
+    /// and each preview draws its diagrams again.
+    static func apply(theme: Theme) {
+        guard theme != AppConfig.theme else { return }
+        AppConfig.theme = theme
+        func redraw(_ view: NSView) {
+            view.needsDisplay = true
+            view.subviews.forEach(redraw)
+        }
+        for window in NSApp.windows {
+            // From the frame view, so the window's own background (behind the text) is drawn again too.
+            if let frame = window.contentView?.superview ?? window.contentView { redraw(frame) }
+            guard let editor = window.windowController as? EditorWindowController else { continue }
+            // A new colour, so the window does not keep the one it resolved before.
+            window.backgroundColor = AppConfig.color(\.background)
+            editor.scrollHost.preview.themeChanged()
+        }
     }
 
     /// Keeps `settings` and, when they change how diagrams are drawn, draws the blocks of every open

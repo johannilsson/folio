@@ -15,12 +15,12 @@ final class DiagramPage: NSObject, WKNavigationDelegate {
     private var loaded = false
     private var last: Task<Void, Never>?
 
-    /// The diagram as a picture, in a light or dark look, or nil when it does not draw.
-    func render(_ code: String, dark: Bool) async -> NSImage? {
+    /// The diagram as a picture, in a theme (`Theme.id`) and a light or dark look, or nil when it does not draw.
+    func render(_ code: String, dark: Bool, theme: String) async -> NSImage? {
         let before = last
         let job = Task { @MainActor [self] () -> NSImage? in
             await before?.value
-            return await draw(code, dark: dark)
+            return await draw(code, dark: dark, theme: theme)
         }
         last = Task { _ = await job.value }
         return await job.value
@@ -49,15 +49,15 @@ final class DiagramPage: NSObject, WKNavigationDelegate {
         }
     }
 
-    private func draw(_ code: String, dark: Bool) async -> NSImage? {
+    private func draw(_ code: String, dark: Bool, theme: String) async -> NSImage? {
         guard await load(), let webView, let window else { return nil }
         let answer: Any?
         do {
             answer = try await webView.callAsyncJavaScript(
                 """
                 for (let i = 0; i < 100 && !window.__folioMermaid; i++) await new Promise(resolve => setTimeout(resolve, 100))
-                return await window.__folioMermaid(code, dark)
-                """, arguments: ["code": code, "dark": dark], in: nil, contentWorld: .page
+                return await window.__folioMermaid(code, dark, theme)
+                """, arguments: ["code": code, "dark": dark, "theme": theme], in: nil, contentWorld: .page
             )
         } catch {
             fputs("mermaid: \(error)\n", stderr)

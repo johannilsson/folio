@@ -103,11 +103,15 @@ flowchart TB
 Only the page a hidden web view loads (`diagram.html`). There is no editor in it.
 
 - `diagram.ts`: `window.__folioMermaid` draws a diagram (the app photographs it), and `window.__folioHighlight` gives the highlight.js scopes of a block of code.
-- `mermaid-config.ts`: how mermaid is drawn, in Folio's colours (`tokens.ts`, generated).
+- `mermaid-config.ts`: how mermaid is drawn, in the theme's colours (`tokens.ts`, generated). The app passes the theme's id; one the page does not know is drawn as Folio's.
 
 ## Design tokens (`design/tokens.json`)
 
-Folio's own colours (the text background, cards, avatars, diagrams) in the W3C design tokens format, which Figma and Claude Design can import. `node scripts/tokens.mjs` generates `macos/Sources/FolioKit/Tokens.swift` and `frontend/src/tokens.ts` from it.
+Folio's own colours in the W3C design tokens format, which Figma and Claude Design can import. `node scripts/tokens.mjs` generates `macos/Sources/FolioKit/Tokens.swift` and `frontend/src/tokens.ts` from it.
 
+- `color` holds what is the same in every theme (the avatars).
+- `theme` holds the themes the reader picks from in Folio ▸ Settings… (Folio, Sepia, Solarized, Nord): the text background, cards, floating pieces, diagrams and code, each for light and dark. The first is the default.
+  - Every theme has the tokens of the first, in its order: they are the fields of `Theme` (`FolioKit/Theme.swift`, hand-written), and the script refuses a theme that differs. A new token is a new field there too.
+  - Chrome and the text itself follow the system in every theme.
 - Edit the JSON, never the generated files. `verify.sh` fails when they are out of date.
 - System colours are listed under `system` as samples for design tools only: the app uses them by name.
