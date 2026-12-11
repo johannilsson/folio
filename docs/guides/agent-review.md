@@ -25,3 +25,15 @@ Any other agent can follow the [sidecar format](../reference/sidecar-format.md) 
 ## The command line
 
 `folio review`, `accept`, `reject`, `annotate`, `reply`, `changes`, `check`, `link`, `items` and `refs` work on the same annotations from scripts, CI or an agent, on any platform. `folio --help` lists everything.
+
+### Review state on the terminal tab
+
+`folio status <file>… | --set <name>` stays running in a terminal next to the agent and reports what is waiting on you, with the [Program Status Protocol](https://www.superlogical.com/rex/docs/build/program-status) (`OSC 7501`). A terminal that supports it, such as Rex, shows it on the tab; other terminals ignore it. It writes one record per file that has annotations:
+
+| The sidecar | Report |
+|---|---|
+| Pending annotations you have seen | `blocked` (`kind=question`), with the share resolved as `progress` and "2 of 5 waiting on you" |
+| Annotations added since you last resolved one | `done`: "1 new annotation to review". It stays after `folio status` stops. |
+| Nothing pending | `clear`: the record goes |
+
+What is pending when it starts counts as seen. It looks at the sidecars every second (`--interval`); `--once` reports once and exits. In a pipe it prints one plain line per change instead of the escape sequence.
