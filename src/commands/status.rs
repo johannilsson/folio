@@ -82,13 +82,24 @@ fn message(report: &Report) -> String {
     }
 }
 
-/// A record id from a name: the characters the protocol allows in a value, at most 64 bytes.
-fn id_part(name: &str) -> String {
-    let id: String = name
+/// One segment of a record id from a name and a suffix that keeps it distinct: the characters the
+/// protocol allows in a segment, at most 32 bytes, the suffix always kept whole.
+fn id_part(name: &str, suffix: &str) -> String {
+    let name: String = name
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || "_.,+=-".contains(c) { c } else { '-' })
+        .map(|c| if c.is_ascii_alphanumeric() || "_.+-".contains(c) { c } else { '-' })
+        .take(32 - suffix.len())
         .collect();
-    id.chars().take(64).collect()
+    format!("{name}{suffix}")
+}
+
+/// `text` cut to at most `max` bytes, on a character boundary.
+fn clip(text: &str, max: usize) -> &str {
+    let mut end = text.len().min(max);
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
 }
 
 /// Standard base64 with padding, as the protocol wants for `msg` and `title`.
@@ -123,7 +134,7 @@ pub fn osc(id: &str, title: &str, report: &Report) -> String {
     pairs.push(format!("id={id}"));
     if *report != Report::Clear {
         pairs.push("app=folio".to_string());
-        pairs.push(format!("title={}", base64(title.as_bytes())));
+        pairs.push(format!("title={}", base64(clip(title, 192).as_bytes())));
         pairs.push(format!("msg={}", base64(message(report).as_bytes())));
     }
     format!("\x1b]7501;{}\x1b\\", pairs.join(":"))
@@ -143,7 +154,7 @@ fn line(title: &str, report: &Report) -> String {
 pub fn run(named: &[PathBuf], set_name: Option<&str>, once: bool, interval: u64) -> anyhow::Result<()> {
     let files = super::items::files(named, set_name)?;
     let terminal = std::io::stdout().is_terminal();
-    let prefix = set_name.map(|s| format!("{}/", id_part(s))).unwrap_or_default();
+    let prefix = set_name.map(|s| format!("{}/", id_part(s, ""))).unwrap_or_default();
     let mut watched: Vec<(PathBuf, String, Watch, Option<Report>)> = Vec::new();
     for file in files {
         let title = file.file_name().unwrap_or(file.as_os_str()).to_string_lossy().into_owned();
@@ -158,7 +169,7 @@ pub fn run(named: &[PathBuf], set_name: Option<&str>, once: bool, interval: u64)
             let first_clear = last.is_none() && report == Report::Clear;
             if last.as_ref() != Some(&report) && !first_clear {
                 if terminal {
-                    let id = format!("{prefix}{}-{i}", id_part(title));
+                    let id = format!("{prefix}{}", id_part(title, &format!("-{i}")));
                     write!(out, "{}", osc(&id, title, &report))?;
                 } else {
                     writeln!(out, "{}", line(title, &report))?;
@@ -222,6 +233,22 @@ mod tests {
 
     #[test]
     fn an_id_keeps_only_the_characters_the_protocol_allows() {
-        assert_eq!(id_part("my plan (v2).md"), "my-plan--v2-.md");
+        assert_eq!(id_part("my plan (v2),x=y.md", "-0"), "my-plan--v2--x-y.md-0");
+    }
+
+    #[test]
+    fn an_id_segment_is_at_most_32_bytes_and_keeps_its_suffix() {
+        let part = id_part("example-very-long-document-filename.md", "-12");
+        assert_eq!(part, "example-very-long-document-fi-12");
+        assert_eq!(part.len(), 32);
+        assert_eq!(id_part("a-set-name-that-is-longer-than-32-bytes", "").len(), 32);
+    }
+
+    #[test]
+    fn a_long_title_is_cut_to_192_bytes_on_a_character_boundary() {
+        let title = "å".repeat(100);
+        assert_eq!(clip(&title, 192).len(), 192);
+        assert_eq!(clip(&"å".repeat(100), 191).len(), 190);
+        assert_eq!(clip("plan.md", 192), "plan.md");
     }
 }
