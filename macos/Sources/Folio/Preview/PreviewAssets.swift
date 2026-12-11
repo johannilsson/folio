@@ -2,23 +2,14 @@ import AppKit
 import Compression
 import FolioKit
 
-/// The colours of the parts of code, for the light and the dark look.
+/// The colours of the parts of code, in the theme (design/tokens.json), for the light and the dark look.
 enum SyntaxColors {
-    private static func pair(_ light: UInt32, _ dark: UInt32) -> NSColor {
-        func color(_ hex: UInt32) -> NSColor {
-            NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
-        }
-        return NSColor(name: nil) { appearance in
-            appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? color(dark) : color(light)
-        }
-    }
-
-    private static let keyword = pair(0xCF222E, 0xFF7B72)
-    private static let string = pair(0x0A3069, 0xA5D6FF)
-    private static let number = pair(0x0550AE, 0x79C0FF)
-    private static let comment = pair(0x6E7781, 0x8B949E)
-    private static let title = pair(0x8250DF, 0xD2A8FF)
-    private static let name = pair(0x116329, 0x7EE787)
+    private static let keyword = AppConfig.color(\.syntaxKeyword)
+    private static let string = AppConfig.color(\.syntaxString)
+    private static let number = AppConfig.color(\.syntaxNumber)
+    private static let comment = AppConfig.color(\.syntaxComment)
+    private static let title = AppConfig.color(\.syntaxTitle)
+    private static let name = AppConfig.color(\.syntaxName)
 
     /// The colour of a highlight.js scope, or nil for one that keeps the text colour.
     static func color(for scope: String) -> NSColor? {
@@ -52,7 +43,7 @@ extension PreviewAsset {
             case nil: return nil
             }
         case .mermaid(let code):
-            return await DiagramPage.shared.render(code, dark: dark)
+            return await DiagramPage.shared.render(code, dark: dark, theme: AppConfig.theme.id)
         }
     }
 

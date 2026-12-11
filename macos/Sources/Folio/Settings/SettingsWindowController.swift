@@ -2,7 +2,7 @@ import AppKit
 import FolioKit
 
 /// Folio ▸ Settings… (⌘,): every setting of the app in one window, one tab per topic, picked in its toolbar.
-/// - General: whether comments sit in the text when the comments pane is closed (`GeneralSettingsPane`).
+/// - General: the theme, and whether comments sit in the text when the comments pane is closed (`GeneralSettingsPane`).
 /// - Diagrams: how PlantUML blocks are drawn (`DiagramSettingsPane`).
 /// - Agents: letting MCP clients in, connecting them, and the agent skill (`AgentSettingsPane`).
 ///
@@ -93,6 +93,25 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTo
     func windowWillClose(_ notification: Notification) {
         // Leaving a field keeps what was typed in it (the Diagrams tab's command and server).
         window?.makeFirstResponder(nil)
+    }
+
+    /// Keeps `theme` and draws every window again in it: its colours are taken when a view is drawn,
+    /// and each preview draws its diagrams again.
+    static func apply(theme: Theme) {
+        guard theme != AppConfig.theme else { return }
+        AppConfig.theme = theme
+        func redraw(_ view: NSView) {
+            view.needsDisplay = true
+            view.subviews.forEach(redraw)
+        }
+        for window in NSApp.windows {
+            // From the frame view, so the window's own background (behind the text) is drawn again too.
+            if let frame = window.contentView?.superview ?? window.contentView { redraw(frame) }
+            guard let editor = window.windowController as? EditorWindowController else { continue }
+            // A new colour, so the window does not keep the one it resolved before.
+            window.backgroundColor = AppConfig.color(\.background)
+            editor.scrollHost.preview.themeChanged()
+        }
     }
 
     // MARK: NSToolbarDelegate

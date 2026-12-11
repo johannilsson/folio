@@ -30,6 +30,7 @@ flowchart LR
   - pictures and code colours.
 - `DiagramPage` is the hidden web view that draws mermaid and highlights code (the [frontend](overview.md#frontend-frontendsrc)). It sits in a transparent off-screen window that must never show.
 - PlantUML is drawn by a local command or a server, if one is chosen in Folio ▸ Settings… ([guide](../guides/plantuml.md)). `PlantUMLSettings` (FolioKit) reads the choice and says what draws; `SettingsWindowController` keeps it in `AppConfig.plantuml` and has each open preview draw its blocks again (`PreviewView.plantUMLChanged`).
+- The theme (Folio ▸ Settings…, [tokens](overview.md#design-tokens-designtokensjson)) is kept in `AppConfig.theme`. Its colours are `NSColor`s that read the theme each time they are drawn (`AppConfig.color(\.card)`), so choosing one only has to draw every window again (`SettingsWindowController.apply(theme:)`). Diagrams are pictures, drawn by the page in the theme, so each preview draws them again (`PreviewView.themeChanged`), as it does when the appearance changes.
 
 ## Pitfalls
 

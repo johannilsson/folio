@@ -12,6 +12,7 @@ extension SelfTest {
         _ = await until { self.previewText.contains("The last paragraph.") && self.controller.currentStore.pending.isEmpty }
 
         await darkDiagramChecks()
+        await themeChecks()
 
         // Find: the Edit menu focuses the toolbar's search field, Return selects the next match.
         let find = NSApp.mainMenu?.items.compactMap(\.submenu).first { $0.title == "Edit" }?.item(withTitle: "Find…")
@@ -126,6 +127,43 @@ extension SelfTest {
             controller.scrollHost.reflectScrolledClipView(controller.scrollHost.contentView)
             await snapshot("\(base)-dark.png")
         }
+        controller.window?.appearance = nil
+    }
+
+    /// Choosing a theme in Settings draws the open window again in it: the paper behind the text, and
+    /// the diagrams on it.
+    private func themeChecks() async {
+        func corner(_ image: NSImage?) -> NSColor? {
+            guard let tiff = image?.tiffRepresentation, let rep = NSBitmapImageRep(data: tiff) else { return nil }
+            return rep.colorAt(x: 1, y: 1)?.usingColorSpace(.sRGB)
+        }
+        // Solarized's light paper, #fdf6e3: warm, where Folio's is white.
+        func solarized(_ color: NSColor?) -> Bool {
+            guard let color else { return false }
+            return color.redComponent > 0.97 && color.blueComponent > 0.85 && color.blueComponent < 0.93
+        }
+        let kept = AppConfig.theme
+        controller.window?.appearance = NSAppearance(named: .aqua)
+        _ = await until(seconds: 20) { (corner(self.previewView.picture("mermaid:"))?.blueComponent ?? 0) > 0.97 }
+        let settings = app.settings
+        settings.show(.general)
+        settings.general.choose(theme: Theme.named("solarized"))
+        report("the settings show the theme chosen", settings.general.shownTheme.id == "solarized" && AppConfig.theme.id == "solarized")
+        var paper: NSColor?
+        controller.window?.effectiveAppearance.performAsCurrentDrawingAppearance {
+            paper = controller.window?.backgroundColor.usingColorSpace(.sRGB)
+        }
+        report("the window's paper takes the theme", solarized(paper))
+        await check("and the diagram is drawn again on it") {
+            await self.until(seconds: 20) { solarized(corner(self.previewView.picture("mermaid:"))) }
+        }
+        if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] {
+            controller.scrollHost.contentView.scroll(to: .zero)
+            controller.scrollHost.reflectScrolledClipView(controller.scrollHost.contentView)
+            await snapshot("\(base)-solarized.png")
+        }
+        settings.close()
+        SettingsWindowController.apply(theme: kept)
         controller.window?.appearance = nil
     }
 

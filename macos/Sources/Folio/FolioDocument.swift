@@ -46,6 +46,14 @@ enum AppConfig {
         get { UserDefaults.standard.bool(forKey: "CommentsInline") }
         set { UserDefaults.standard.set(newValue, forKey: "CommentsInline") }
     }
+    /// The colours of the text, cards, diagrams and code (Folio ▸ Settings…), kept in the defaults as `Theme`:
+    /// one for every window, kept across launches. `-Theme sepia` on the command line works too.
+    static var theme: Theme {
+        get { Theme.named(UserDefaults.standard.string(forKey: "Theme")) }
+        set { UserDefaults.standard.set(newValue.id, forKey: "Theme") }
+    }
+    /// `shade` of the theme, for the look it is drawn in, and of the new theme when drawn again after it changes.
+    static func color(_ shade: KeyPath<Theme, Theme.Shade>) -> NSColor { Theme.color(shade) { AppConfig.theme } }
     /// `--set <name>`, `--screenshot <png>` and `--appearance light|dark`: see Screenshot.swift.
     static var openSet: String?
     static var screenshot: String?

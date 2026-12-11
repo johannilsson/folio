@@ -12,10 +12,10 @@ enum AnnotationStyle {
     static let cardPadding: CGFloat = 12
     static let avatarSize: CGFloat = 28
 
-    static let cardFill = Tokens.card
+    static let cardFill = AppConfig.color(\.card)
 
     /// Floating pieces over the text (the open card, the comment button, the toast).
-    static let floatFill = Tokens.float
+    static let floatFill = AppConfig.color(\.float)
 
     /// The look of the small things that float over the text, the Comment button and the toast: a
     /// capsule with a hairline edge, lifted off the page by a soft shadow.

@@ -322,6 +322,17 @@ final class PreviewView: NSView, AnnotationSurface {
     /// Diagrams are drawn in a look, so a change of appearance draws them again.
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        drawDiagramsAgain()
+    }
+
+    /// The theme changed (Folio ▸ Settings…): diagrams are drawn in it again; the text and code take
+    /// its colours when they are drawn again.
+    func themeChanged() {
+        textView.needsDisplay = true
+        drawDiagramsAgain()
+    }
+
+    private func drawDiagramsAgain() {
         let drawn = requested.filter { $0.hasPrefix("mermaid:") }
         guard !drawn.isEmpty else { return }
         requested.subtract(drawn)

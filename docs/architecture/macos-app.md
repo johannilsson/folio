@@ -122,7 +122,7 @@ Recent files are kept in `<config>/recents.json`, beside the sets (`RecentFiles`
 - **File** groups what opens (Open…, Open Recent), the sets (New Set…, Open Set), what changes the set in front (Add Files to Set…, Remove from Set, Delete Set…), and Close.
 - **View** items for a pane or mode say what choosing them does: Show Comments or Hide Comments, Show Markdown Source or Show Preview (`MenuTitles`, set in the window controllers' `validateMenuItem`). The split view names Show/Hide Sidebar itself. The All forms of Collapse and Expand Comment are alternates, shown while ⇧ is held.
 - **Settings** (`SettingsWindowController`, `macos/Sources/Folio/Settings/`) is one window with a tab per topic, picked in its toolbar. Each tab is a view controller that reads what is kept when it is shown (`refresh()`) and keeps a change as it is made, with no Apply:
-  - General (`GeneralSettingsPane`): Show comments inline, the same choice as View ▸ Comments Inline (`EditorWindowController.setCommentsInline`).
+  - General (`GeneralSettingsPane`): the theme ([preview](preview.md)), and Show comments inline, the same choice as View ▸ Comments Inline (`EditorWindowController.setCommentsInline`).
   - Diagrams (`DiagramSettingsPane`): how PlantUML is drawn. See [PlantUML](../guides/plantuml.md).
   - Agents (`AgentSettingsPane`): Allow MCP Clients, connecting a client, and the agent skill. See [MCP](../mcp.md) and the agent skill below.
 - A new setting goes on the tab of its topic, or on a new tab (a case of `SettingsWindowController.Tab`); its rule, if it has one, goes in FolioKit.
@@ -143,7 +143,7 @@ The app offers to install the Folio skill for the agents on the Mac, and to upda
 
 ## Chrome
 
-Chrome follows the system: the accent colour, system toolbar items, Finder-style sidebar selection. Folio's own purple is for content: annotations, selection, avatars.
+Chrome follows the system: the accent colour, system toolbar items, Finder-style sidebar selection. Folio's own purple is for content: annotations, selection, avatars. The theme (Folio ▸ Settings…) colours only the content: the paper behind the text, cards, diagrams and code ([preview](preview.md)).
 
 ## Pitfalls
 
