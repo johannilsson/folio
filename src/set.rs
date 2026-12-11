@@ -295,9 +295,37 @@ pub struct FolderFile {
     pub described: Described,
 }
 
+/// The markdown files of `folder` among `paths` (those the app knows are there, from watching the folder), in
+/// the order `scan_folder` lists them, so the folder is not walked again. Only paths in the folder count, by the
+/// scan's rules (markdown, nothing under a hidden folder or `node_modules`), each once.
+pub fn known_files(folder: &Path, paths: &[PathBuf]) -> Vec<PathBuf> {
+    // In each folder its files before its subfolders, each by name: a file's place is the names of the folders
+    // down to it, then its own, a file before any folder at the same level.
+    let mut known: Vec<(Vec<(bool, String)>, PathBuf)> = paths
+        .iter()
+        .filter_map(|path| {
+            let names: Vec<String> = path.strip_prefix(folder).ok()?.iter().map(|n| n.to_string_lossy().to_string()).collect();
+            if names.is_empty() || names.iter().any(|n| n.starts_with('.') || n == "node_modules") || !is_markdown(path) {
+                return None;
+            }
+            let place = names.iter().enumerate().map(|(i, name)| (i + 1 < names.len(), name.to_lowercase())).collect();
+            Some((place, path.clone()))
+        })
+        .collect();
+    known.sort();
+    known.dedup_by(|a, b| a.1 == b.1);
+    known.into_iter().map(|(_, path)| path).collect()
+}
+
+/// The markdown files of `folder` as they are on disk now.
 pub fn folder_files(folder: &SetFolder) -> Vec<FolderFile> {
+    described_folder_files(folder, scan_folder(&folder.path))
+}
+
+/// `paths`, files in `folder`, as the set lists them.
+pub fn described_folder_files(folder: &SetFolder, paths: Vec<PathBuf>) -> Vec<FolderFile> {
     let group = folder_name(&folder.path);
-    scan_folder(&folder.path)
+    paths
         .into_iter()
         .map(|path| {
             let root = detect_root(&path);
@@ -712,6 +740,27 @@ mod tests {
             .map(|p| p.strip_prefix(&tmp).unwrap().to_string_lossy().replace('\\', "/"))
             .collect();
         assert_eq!(names, ["A.md", "b.md", "c.markdown", "archive/x.md", "research/z.md", "research/deep/y.md"]);
+    }
+
+    #[test]
+    fn known_files_are_put_in_the_order_a_scan_finds_them() {
+        let tmp = temp_dir("known");
+        for path in ["b.md", "A.md", "c.markdown", "research/z.md", "research/deep/y.md", "archive/x.md"] {
+            let file = tmp.join(path);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "").unwrap();
+        }
+        let scanned = scan_folder(&tmp);
+        let mut shuffled = scanned.clone();
+        shuffled.reverse();
+        // The same file twice, and what a scan would not list: in a hidden folder or `node_modules`, not
+        // markdown, outside the folder.
+        shuffled.push(tmp.join("b.md"));
+        for skipped in [".obsidian/w.md", "node_modules/pkg/readme.md", "notes.txt"] {
+            shuffled.push(tmp.join(skipped));
+        }
+        shuffled.push(PathBuf::from("/elsewhere/a.md"));
+        assert_eq!(known_files(&tmp, &shuffled), scanned);
     }
 
     #[test]

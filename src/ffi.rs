@@ -9,6 +9,7 @@ use crate::wiki;
 use crate::sidecar::{anchor_raw_utf16, anchor_text, rendered_selection, Sidecar};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::collections::HashMap;
 use std::ffi::{c_char, CStr, CString};
 use std::path::{Path, PathBuf};
 
@@ -104,6 +105,12 @@ fn set_names_json() -> Result<String, String> {
 
 /// The set's files as the app shows them, plus where its manifest lives (to watch it).
 fn set_load_json(name: &str) -> Result<String, String> {
+    set_load_known_json(name, None)
+}
+
+/// The set, its folders' files walked on disk or, for a folder in `known` (the app watches it and knows what
+/// it holds), the files given there.
+fn set_load_known_json(name: &str, known: Option<&HashMap<PathBuf, Vec<PathBuf>>>) -> Result<String, String> {
     let manifest = set::set_path(name).map_err(|e| e.to_string())?;
     let loaded = set::load(name).map_err(|e| e.to_string())?;
     let files: Vec<_> = loaded
@@ -129,7 +136,11 @@ fn set_load_json(name: &str) -> Result<String, String> {
         .folders
         .iter()
         .map(|folder| {
-            let files: Vec<_> = set::folder_files(folder)
+            let files = match known.and_then(|known| known.get(&folder.path)) {
+                Some(paths) => set::described_folder_files(folder, set::known_files(&folder.path, paths)),
+                None => set::folder_files(folder),
+            };
+            let files: Vec<_> = files
                 .into_iter()
                 .map(|file| {
                     json!({
@@ -326,6 +337,30 @@ pub unsafe extern "C" fn folio_set_names() -> *mut c_char {
 #[no_mangle]
 pub unsafe extern "C" fn folio_set_load(name: *const c_char) -> *mut c_char {
     finish((|| set_load_json(arg(name)?))())
+}
+
+/// The set as `folio_set_load` gives it, without walking the folders the app watches: `known_json` maps a
+/// folder's path to the markdown files known to be in it (`{"<folder>": ["<file>", …]}`). A folder not in it
+/// (one just added to the set) is walked. Free with `folio_free`.
+///
+/// # Safety
+/// `name` and `known_json` must be valid NUL-terminated UTF-8 strings.
+#[no_mangle]
+pub unsafe extern "C" fn folio_set_load_known(name: *const c_char, known_json: *const c_char) -> *mut c_char {
+    finish((|| {
+        let known: HashMap<PathBuf, Vec<PathBuf>> = serde_json::from_str(arg(known_json)?).map_err(|e| e.to_string())?;
+        set_load_known_json(arg(name)?, Some(&known))
+    })())
+}
+
+/// The markdown files under `path`, found as a set folder's are (`set::scan_folder`), in its order:
+/// `{"files": [...]}`. Free with `folio_free`.
+///
+/// # Safety
+/// `path` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn folio_scan_folder(path: *const c_char) -> *mut c_char {
+    finish((|| Ok(json!({ "files": set::scan_folder(Path::new(arg(path)?)) }).to_string()))())
 }
 
 /// Adds the files in `files_json` (an array of paths) to the set, creating it if needed.
@@ -717,6 +752,14 @@ mod tests {
         assert_eq!(file["group"], "wiki");
         // Inside repo b, so its sidecar is under b/.folio, as `folio annotate` would write it.
         assert!(std::path::Path::new(file["folio_path"].as_str().unwrap()).ends_with("b/.folio/wiki/two.md.folio"));
+        // A folder the app watches is not walked: its files are the ones it knows of. One it does not, is.
+        std::fs::write(wiki.join("three.md"), "").unwrap();
+        let known_names = |known: HashMap<PathBuf, Vec<PathBuf>>| -> Vec<Value> {
+            let loaded: Value = serde_json::from_str(&set_load_known_json("demo", Some(&known)).unwrap()).unwrap();
+            loaded["folders"][0]["files"].as_array().unwrap().iter().map(|f| f["name"].clone()).collect()
+        };
+        assert_eq!(known_names(HashMap::from([(wiki.clone(), vec![wiki.join("two.md")])])), vec![json!("two.md")]);
+        assert_eq!(known_names(HashMap::new()), vec![json!("three.md"), json!("two.md")]);
         crate::set::remove_files("demo", &[wiki]).unwrap();
 
         let removed: Value = serde_json::from_str(&set_remove_json("demo", &a_json).unwrap()).unwrap();
