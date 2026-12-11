@@ -503,6 +503,10 @@ fn list_annotations(args: &Value) -> Result<Value, String> {
 
 fn annotations_since(args: &Value) -> Result<Value, String> {
     let file = file_arg(args)?;
+    // A mistyped path would otherwise report no changes, every time it is polled.
+    if !file.is_file() {
+        return Err(format!("cannot read {}", file.display()));
+    }
     let folio = crate::location::folio_path(&file);
     let optional = |key: &str| args.get(key).and_then(Value::as_str).filter(|s| !s.is_empty());
     let report = crate::changes::report(&load_sidecar(&folio)?, optional("since"), optional("exclude_author"))?;
@@ -1249,6 +1253,12 @@ mod tests {
         assert_eq!(ok(&NoApp, "annotations_since", json!({ "file": file, "exclude_author": "" }))["changes"].as_array().unwrap().len(), 2);
         let later = ok(&NoApp, "annotations_since", json!({ "file": file, "since": "2999-01-01T00:00:00Z" }));
         assert!(later["changes"].as_array().unwrap().is_empty());
+    }
+
+    #[test]
+    fn annotations_since_refuses_a_file_that_is_not_there() {
+        let missing = document("since-missing", DOC).with_file_name("typo.md");
+        assert!(err(&NoApp, "annotations_since", json!({ "file": missing })).contains("cannot read"));
     }
 
     #[test]

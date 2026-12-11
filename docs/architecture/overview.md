@@ -71,7 +71,7 @@ flowchart TB
 - `sidecar.rs`: the Annotation and Sidecar types and the [anchoring](../reference/sidecar-format.md#anchoring) algorithm.
 - `edit.rs`: the editor's actions on a sidecar (resolve, add comment, reply, edit comment, restore for undo). They are applied to what is on disk so an agent's concurrent writes survive. The app's `AnnotationStore` calls it through `folio_edit`.
 - `accept.rs`: accepting: anchoring, reverse-order patch application, marking resolved (`folio accept` and `folio_accept`).
-- `changes.rs`: what changed since a time (new annotations, replies, resolutions; optional `exclude_author`), from the timestamps the sidecar holds (`folio changes` and the MCP tool `annotations_since`). The times are compared as text, so a `since` that is not a UTC time (`2026-01-01T10:00:00Z`, or a bare date) is refused rather than misread.
+- `changes.rs`: what changed since a time (new annotations, replies, resolutions; optional `exclude_author`), from the timestamps the sidecar holds (`folio changes` and the MCP tool `annotations_since`). The times are compared as text, so a `since` that is not a UTC time (`2026-01-01T10:00:00Z`, or a bare date) is refused rather than misread. So is a file that is not there: a mistyped path would otherwise report no changes on every poll.
 - `location.rs`:
   - `folio_path`: the sidecar is `<git root, else the file's folder>/.folio/<path relative to root>.folio`, wherever the command runs (`detect_root`, `folio_path_in`). The CLI, sets, MCP and the app use the same rule.
   - `repo_identity`: the repo (origin's last path segment, else the main checkout's folder) and branch of a root, read from `.git` without running `git`. It names a worktree by its repo and branch, never by its folder.
