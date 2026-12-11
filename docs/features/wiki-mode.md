@@ -34,10 +34,7 @@ backlinks on a card, 3: the Open list, since moved to the pane).
   notice at the bottom of the sidebar says what changed ("rotation-options.md added,
   requirements.md changed · just now"). The open file reloads as it does today.
 - Only `.md` files are shown. Folders starting with a dot (`.git`, `.obsidian`, `.folio`) and
-  `node_modules` are skipped, and so is a build's output that git ignores (`build`, `target`,
-  `dist`, `out`, `bin`, `obj`, `coverage`, `DerivedData`, `Pods`). Other folders git ignores are
-  shown: they can hold notes kept out of the repo on purpose
-  ([decisions](../decisions.md#skip-only-the-build-output-git-ignores)).
+  `node_modules` are skipped.
 - Wiki files are documents like any other: preview, source, annotations.
 
 ### Files under review, by repo and branch
@@ -233,7 +230,7 @@ Follows [where Swift code goes](../architecture/app-layers.md). The engine (`sid
   [rule 3](../architecture/app-layers.md)). It is rescanned on a timer (polling, like `Document`; a folder of a few hundred
   files is cheap to list), off the main thread and never two scans at once, and the sidebar redraws from it.
   A folder that is a whole checkout is not cheap: its build output can be tens of thousands of folders,
-  and scanning them twice a second keeps the app busy. Hence the skipped build output. Changed and new files are worked out by
+  and while a scan takes longer than the timer the scans run back to back. Changed and new files are worked out by
   comparing scans (a function in FolioKit with unit tests); "changed since the reader looked" by
   modification times against when the file was last shown.
 - **Links and backlinks** come from parsing every wiki file of the set again when it changes;

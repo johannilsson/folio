@@ -42,14 +42,6 @@ and colours code; the preview and the source editor are `NSTextView`s.
 Those follow an inode, and atomic saves (an editor, an agent, `git`) swap the inode, so a watcher
 loses the file.
 
-## Skip only the build output git ignores
-
-A set's folders are scanned twice a second. In a checkout most folders can be build output
-(`build/`, `target/`, `DerivedData/`), so a folder named like build output that git ignores is
-skipped (`set::BUILD_OUTPUT`). Not everything git ignores: repos ignore folders of local notes too,
-which are what a reader puts in a set. A build folder git keeps is scanned, and
-outside a repo nothing is skipped beyond dot-folders and `node_modules`.
-
 ## The document has no undo manager
 
 Undo belongs to the editors: the source's text view and the annotation actions. With a document
