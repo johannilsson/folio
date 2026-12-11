@@ -177,7 +177,7 @@ every wiki page about it, and from a wiki page to the document, without an annot
 - **The Open pane** (mockup board 5) lists the items in the window's inspector, at the right beside the
   editor and its comments pane, so both can be open at once. As in Xcode, the toolbar is divided over it:
   its button, with the set's count, is at the trailing edge, and the editor's buttons stay over the editor.
-  View ▸ Toggle Open Items (⇧⌘O) opens it too. It is 272 points wide and can be dragged shut. It lists the whole set by tag
+  View ▸ Show Open Items (⇧⌘O) opens it too. It is 272 points wide and can be dragged shut. It lists the whole set by tag
   until the reader turns on the "This file" filter, a toggle in a bar along the pane's bottom edge as in
   Xcode's navigators, with the count beside it ("1 of 4"): the items whose Folio link points at the file
   on screen. The bar is the Open tab's; References has no filter. A purple

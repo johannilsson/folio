@@ -30,7 +30,7 @@ enum AppServer {
         Rust.appStop()
     }
 
-    /// Folio ▸ Allow MCP Clients: lets MCP clients in, or shuts them out again. The choice is kept in the config
+    /// Allow MCP Clients in Settings ▸ Agents: lets MCP clients in, or shuts them out again. The choice is kept in the config
     /// folder, where the server reads it at every tool call; the app answers it only while it is on.
     static func allow(_ on: Bool) throws {
         try Rust.setMCPAllowed(on)
@@ -42,12 +42,12 @@ enum AppServer {
         return path
     }
 
-    /// Add for Me in Folio ▸ Connect to MCP Clients…: lets that tool start this app's MCP server.
+    /// Add for Me in Settings ▸ Agents: lets that tool start this app's MCP server.
     static func connect(client: String) throws -> (config: String, change: String) {
         try Rust.connectMCP(client: client, executable: executable())
     }
 
-    /// Folio ▸ Connect to MCP Clients…: what each tool needs.
+    /// Settings ▸ Agents: what each tool needs.
     static func clientSnippets() throws -> [Rust.Snippet] {
         try Rust.mcpSnippets(executable: executable())
     }

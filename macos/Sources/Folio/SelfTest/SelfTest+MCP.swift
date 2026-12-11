@@ -4,7 +4,7 @@ import FolioKit
 /// Claude's way into the app: the MCP server that the app's binary becomes with `--mcp`, started and
 /// spoken to over its pipes as Claude desktop does, against the app that is running this test. The tools
 /// that work on files are covered by `cargo test`; here it is that they reach this app: its windows, the
-/// annotation the reader has focused, its annotations, and Folio ▸ Connect to MCP Clients…, which connects tools to it.
+/// annotation the reader has focused, its annotations, and Settings ▸ Agents, which lets tools in and connects them.
 extension SelfTest {
     func mcpChecks() async {
         // A socket path has to be short (104 bytes), so not the temporary folder.
@@ -25,31 +25,29 @@ extension SelfTest {
             unsetenv("CODEX_HOME")
         }
 
-        // Folio ▸ Connect to MCP Clients…: one item for every tool, a window that shows what each needs, and
-        // Add for Me only for the tools whose config Folio writes.
+        // Settings ▸ Agents: the app menu's Settings… is the one way in, with a tool picker that shows what
+        // each needs, and Add for Me only for the tools whose config Folio writes.
         let appMenu = NSApp.mainMenu?.items.first?.submenu
-        await check("Folio ▸ Connect to MCP Clients… is the app menu's one item for MCP tools") {
-            let item = appMenu?.item(withTitle: "Connect to MCP Clients…")
-            return item?.action == #selector(AppDelegate.connectTools(_:)) && item?.target === self.app
-                && appMenu?.items.contains { $0.title == "MCP" || $0.title.hasPrefix("Connect to Claude") } == false
+        await check("Folio ▸ Settings… is the app menu's one item for settings, MCP clients and the skill") {
+            let item = appMenu?.item(withTitle: "Settings…")
+            return item?.action == #selector(AppDelegate.showSettings(_:)) && item?.target === self.app
+                && appMenu?.items.contains { $0.title.contains("MCP") || $0.title.contains("Agent Skill") } == false
         }
         guard let snippets = try? AppServer.clientSnippets(), let exe = Bundle.main.executablePath else {
-            report("the connect window gets what each tool needs", false)
+            report("the Agents tab gets what each tool needs", false)
             return
         }
-        let alert = ConnectToolsAlert(snippets: snippets)
+        app.settings.show(.agents)
+        let agents = app.settings.agents
         let names = snippets.map(\.name)
 
-        // MCP clients get in only once the person allows it: off at first, in the menu and in the window.
-        let allowItem = appMenu?.item(withTitle: "Allow MCP Clients")
+        // MCP clients get in only once the person allows it: off at first.
         func allowTicked() -> Bool {
-            guard let allowItem else { return false }
-            _ = self.app.validateMenuItem(allowItem)
-            return allowItem.state == .on
+            agents.refresh()
+            return agents.allowShown
         }
-        await check("Allow MCP Clients is in the app menu, and off until the person turns it on") {
-            allowItem?.action == #selector(AppDelegate.toggleMCP(_:)) && allowItem?.target === self.app
-                && !allowTicked() && !Rust.mcpAllowed && !AppServer.serving && !alert.allowShown
+        await check("Allow MCP Clients is in Settings ▸ Agents, and off until the person turns it on") {
+            self.app.settings.tab == .agents && !allowTicked() && !Rust.mcpAllowed && !AppServer.serving
         }
         let hello: [String: Any] = [
             "protocolVersion": "2025-06-18", "capabilities": [String: Any](), "clientInfo": ["name": "selftest", "version": "1"],
@@ -68,43 +66,44 @@ extension SelfTest {
             let sidecar = (try? String(contentsOf: self.controller.files.sidecar, encoding: .utf8)) ?? ""
             return tooEarly?.isError == true && tooEarly?.text.contains("Allow MCP Clients") == true && !sidecar.contains("Too early")
         }
-        alert.select(names.firstIndex(of: "Codex") ?? 0)
-        await check("Add for Me waits for the Allow box") { !alert.addEnabled }
-        alert.setAllowed(true)
-        await check("ticking Allow lets clients in at once: the menu item is ticked, the app answers, the running server works") {
+        agents.select(names.firstIndex(of: "Codex") ?? 0)
+        await check("Add for Me waits for the Allow box") { !agents.addEnabled }
+        agents.setAllowed(true)
+        await check("ticking Allow lets clients in at once: the box stays ticked, the app answers, the running server works") {
             let render = await early.tool("render", ["file": self.file.path])
-            return Rust.mcpAllowed && allowTicked() && AppServer.serving && alert.addEnabled
+            return Rust.mcpAllowed && allowTicked() && AppServer.serving && agents.addEnabled
                 && render?.isError == false && render?.text.contains("The last paragraph.") == true
         }
         early.close()
-        alert.select(0)
+        agents.select(0)
         await check("the window lists the tools, none first by favour, each with this app's path") {
             names == ["Claude Code", "Claude Desktop", "Codex", "Other tools (JSON)", "Any MCP client"]
-                && snippets.allSatisfy { $0.text.contains(exe) } && alert.shownText.contains("claude mcp add folio")
+                && snippets.allSatisfy { $0.text.contains(exe) } && agents.shownText.contains("claude mcp add folio")
         }
         await check("Add for Me is there for Claude Desktop and Codex only, naming the file it writes") {
             snippets.indices.allSatisfy { i in
-                alert.select(i)
+                agents.select(i)
                 let direct = ["Claude Desktop", "Codex"].contains(names[i])
-                return alert.canAdd == direct && (!direct || alert.statusText.contains(snippets[i].config ?? "?"))
+                return agents.canAdd == direct && (!direct || agents.statusText.contains(snippets[i].config ?? "?"))
             }
         }
-        alert.select(names.firstIndex(of: "Codex") ?? 0)
-        alert.add(nil)
-        let codexAdded = alert.statusText
-        alert.add(nil)
+        agents.select(names.firstIndex(of: "Codex") ?? 0)
+        agents.add(nil)
+        let codexAdded = agents.statusText
+        agents.add(nil)
         await check("Add for Me writes [mcp_servers.folio] for Codex, says so, and the second time changes nothing") {
             guard let text = try? String(contentsOf: config.appendingPathComponent("config.toml"), encoding: .utf8) else { return false }
-            return codexAdded.hasPrefix("Added to") && alert.statusText.hasPrefix("Already in")
+            return codexAdded.hasPrefix("Added to") && agents.statusText.hasPrefix("Already in")
                 && text.contains("[mcp_servers.folio]") && text.contains(exe) && text.contains("\"--mcp\"")
         }
-        alert.select(names.firstIndex(of: "Claude Desktop") ?? 0)
-        alert.add(nil)
-        let claudeAdded = alert.statusText
-        alert.add(nil)
+        agents.select(names.firstIndex(of: "Claude Desktop") ?? 0)
+        agents.add(nil)
+        let claudeAdded = agents.statusText
+        agents.add(nil)
         await check("Add for Me writes Claude Desktop's config, says so, and the second time changes nothing") {
-            claudeAdded == "Added to \(claudeConfig.path). Restart Claude Desktop to use it." && alert.statusText.hasPrefix("Already in")
+            claudeAdded == "Added to \(claudeConfig.path). Restart Claude Desktop to use it." && agents.statusText.hasPrefix("Already in")
         }
+        app.settings.close()
         guard let data = try? Data(contentsOf: claudeConfig),
               let root = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let entry = (root["mcpServers"] as? [String: Any])?["folio"] as? [String: Any],
@@ -252,9 +251,9 @@ extension SelfTest {
             await self.until { !client.isRunning } && client.exitStatus == 0 && client.strayLines == 0
         }
 
-        // Turning it off again from the menu shuts clients out.
+        // Turning it off again shuts clients out.
         AppServer.start()
-        app.toggleMCP(nil)
+        agents.setAllowed(false)
         guard let late = MCPClient(command: exe, arguments: ["--mcp"]) else {
             report("the server starts after access is turned off", false)
             return

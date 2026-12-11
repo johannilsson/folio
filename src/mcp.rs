@@ -79,7 +79,7 @@ pub fn set_allowed(on: bool) -> anyhow::Result<()> {
 
 /// What every tool answers while access is off, for the assistant to pass on.
 const NOT_ALLOWED: &str = "Folio does not let MCP clients read or annotate documents until the person allows it: \
-ask them to turn on Allow MCP Clients in the Folio app (on the Mac in the Folio menu, on Windows behind the MCP button \
+ask them to turn on Allow MCP Clients in the Folio app (on the Mac in Folio ▸ Settings… ▸ Agents, on Windows behind the MCP button \
 in the toolbar). Nothing was read or written.";
 
 /// Serves one client. `allowed` says, at each tool call, whether the person lets MCP clients in.
@@ -757,7 +757,7 @@ fn reveal(args: &Value, app: &dyn App) -> Result<Value, String> {
 
 // MARK: connecting Claude desktop and Codex
 
-/// A tool whose config Folio can write itself (the Add button in Folio ▸ Connect to MCP Clients…).
+/// A tool whose config Folio can write itself (the Add for Me button in the app's Settings ▸ Agents).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Client {
     ClaudeDesktop,

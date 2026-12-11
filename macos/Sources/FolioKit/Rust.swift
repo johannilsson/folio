@@ -90,7 +90,7 @@ public enum Rust {
         folio_mcp_serve()
     }
 
-    /// Whether the person lets MCP clients in (Folio ▸ Allow MCP Clients); off until they turn it on.
+    /// Whether the person lets MCP clients in (Allow MCP Clients in Settings ▸ Agents); off until they turn it on.
     public static var mcpAllowed: Bool {
         folio_mcp_allowed()
     }
