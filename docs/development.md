@@ -38,7 +38,7 @@ macos/.build/debug/Folio --self-test --only wiki,sets macos/selftest.md   # only
 ### Running less
 
 - **`--only <areas>`** runs the checks that open the first window, then only the named areas of the self-test: `preview`, `source`, `scrolling`, `annotations`, `inline`, `windows`, `sets`, `wiki`, `items`, `welcome`. Without it every area runs. An unknown name exits with the list.
-- **`verify.sh --changed [<base>]`** looks at `git diff` against `<base>` (default `origin/main`) and picks the steps, and the self-test areas. The map is the `case` in the script: docs only runs just the token check, `src/` runs the Rust steps and the areas that use the engine, FolioKit only runs the unit tests, a `SelfTest+<area>.swift` or `Preview/` file runs its area. Any file the map does not name, and a base it cannot find, run everything.
+- **`verify.sh --changed [<base>]`** looks at `git diff` against `<base>` (default `origin/main`) and picks the steps, and the self-test areas. The map is the `case` in the script: docs only runs just the token check, `src/` runs the Rust steps and the areas that use the engine, FolioKit only runs the unit tests, a `SelfTest+<area>.swift` or `Preview/` file runs its area. A run with the self-test also builds the frontend: the app reads the diagram page from `frontend/dist`. Any file the map does not name, and a base it cannot find, run everything.
 - **CI** uses `--changed` for a pull request, and everything on `main` and for a pull request with the `pictures` label. What a narrowed run misses (a change in one area breaking a check of another) is caught on `main`.
 - The first window's areas run in order on one document. If an area fails alone and passes in the full run, it relies on one before it: run both.
 
