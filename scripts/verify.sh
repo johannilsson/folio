@@ -39,6 +39,8 @@ if [[ "$args" == *" --changed"* ]]; then
         *) full; break ;;
       esac
     done <<< "$changed"
+    # The app reads the diagram page from frontend/dist, so the self-test needs the frontend built.
+    ((run_selftest)) && run_frontend=1
     echo "▸ --changed: frontend=$run_frontend rust=$run_rust macos-build=$run_macos_build swift-tests=$run_swift_tests self-test=${run_selftest}${areas:+ ($areas)}"
   else
     echo "▸ --changed: no base to compare with, running everything"
