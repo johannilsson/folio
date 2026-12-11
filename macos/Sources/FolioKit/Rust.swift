@@ -212,8 +212,24 @@ public enum Rust {
         try object(folio_set_names())["names"] as? [String] ?? []
     }
 
+    /// The set, its folders walked on disk.
     public static func setLoad(_ name: String) throws -> SetInfo {
-        let obj = try object(folio_set_load(name))
+        try setInfo(name, object(folio_set_load(name)))
+    }
+
+    /// The set, without walking the folders in `known` (by path): their files are the ones given, known from
+    /// watching the folder. A folder not in it (one just added to the set) is walked.
+    public static func setLoad(_ name: String, known: [String: [String]]) throws -> SetInfo {
+        let data = try JSONSerialization.data(withJSONObject: known)
+        return try setInfo(name, object(folio_set_load_known(name, String(decoding: data, as: UTF8.self))))
+    }
+
+    /// The markdown files under `folder`, found and ordered as a set folder's are.
+    public static func scanFolder(_ folder: String) throws -> [String] {
+        try object(folio_scan_folder(folder))["files"] as? [String] ?? []
+    }
+
+    private static func setInfo(_ name: String, _ obj: [String: Any]) throws -> SetInfo {
         guard let manifest = obj["manifest"] as? String, let files = obj["files"] as? [[String: Any]] else {
             throw RustError(description: "unexpected set result")
         }
