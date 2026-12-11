@@ -27,16 +27,21 @@ fn files(files: &[PathBuf], set_name: Option<&str>) -> anyhow::Result<Vec<PathBu
     Ok(all)
 }
 
-/// The open items (`#investigate`, `#waiting`, `#replied`) of some files, or of a set.
+/// The open items (`#investigate`, `#waiting`, `#replied`) of some files, or of a set. `tag` keeps only
+/// the items with that tag (a `#` and case are ignored); one that is not an open tag is refused.
 pub fn find(named: &[PathBuf], set_name: Option<&str>, tag: Option<&str>) -> anyhow::Result<Vec<Found>> {
     let mut found = Vec::new();
     let extra = match set_name {
         Some(name) => set::load(name)?.open_tags().into_iter().map(|t| t.name).collect(),
         None => crate::wiki::TAGS.map(String::from).to_vec(),
     };
+    let tag = tag.map(|t| t.trim().trim_start_matches('#').to_lowercase());
+    if let Some(t) = tag.as_deref().filter(|t| !extra.iter().any(|e| e == t)) {
+        anyhow::bail!("unknown tag '{}': use one of {}", t, extra.join(", "));
+    }
     for file in files(named, set_name)? {
         let text = std::fs::read_to_string(&file).map_err(|e| anyhow::anyhow!("cannot read {}: {}", file.display(), e))?;
-        found.extend(open_items_with(&text, &extra).into_iter().filter(|i| tag.map_or(true, |t| i.tag == t)).map(|item| Found { file: file.clone(), item }));
+        found.extend(open_items_with(&text, &extra).into_iter().filter(|i| tag.as_deref().is_none_or(|t| i.tag == t)).map(|item| Found { file: file.clone(), item }));
     }
     Ok(found)
 }
@@ -94,6 +99,11 @@ mod tests {
         assert_eq!(files(&[tmp.join("spec.md")], Some("s")).unwrap().len(), 3);
         let tags: Vec<_> = find(&[], Some("s"), None).unwrap().into_iter().map(|f| f.item.tag).collect();
         assert_eq!(tags, ["waiting", "investigate", "replied"]);
+        // A tag is matched as `folio set tags` takes one, and one that is not an open tag is refused
+        // instead of matching nothing.
+        assert_eq!(find(&[], Some("s"), Some("#Waiting")).unwrap().len(), 1);
+        assert!(find(&[], Some("s"), Some("nope")).is_err());
+        assert!(find(&[tmp.join("spec.md")], None, Some("nope")).is_err());
         std::env::remove_var("FOLIO_CONFIG_DIR");
         std::fs::remove_dir_all(&tmp).ok();
     }
