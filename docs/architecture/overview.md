@@ -92,6 +92,7 @@ flowchart TB
   - `set.rs`: `folio set add / rm / list` (`--folder` for a folder).
   - `link.rs`: `folio link`, as a `folio://` link naming repo, branch and path. It links an annotation, a passage (with `--passage`) or, with neither, the document.
   - `items.rs`: `folio items`.
+  - `status.rs`: `folio status`, the review state of files or a set reported to the terminal as `OSC 7501` records ([the guide](../guides/agent-review.md#review-state-on-the-terminal-tab)). A pure `Watch` decides each report; the command only polls and writes.
   - `refs.rs`: `folio refs` and `folio relink`: the pages of a set that link to a file, the links that no longer work, and repairing a gone branch.
   - `open.rs`: `folio open <file>` / `--set <name>`, which launches the macOS app.
 - `mcp.rs`: the MCP server (JSON-RPC over stdio) that the app's binary becomes with `Folio --mcp`. See [MCP](../mcp.md).

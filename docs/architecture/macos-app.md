@@ -116,13 +116,25 @@ Recent files are kept in `<config>/recents.json`, beside the sets (`RecentFiles`
 - File ▸ Open Recent and the welcome window read ours.
 - Clear Menu and the welcome list's Clear All Recents empty it. (`welcomeChecks` runs last in the self-test.)
 
+## Menus and Settings
+
+- **The Folio menu** has only About, Settings… (⌘,), Hide and Quit. Nothing else goes there: a setting goes into the Settings window, an action on a document into File, Edit, View or Go.
+- **File** groups what opens (Open…, Open Recent), the sets (New Set…, Open Set), what changes the set in front (Add Files to Set…, Remove from Set, Delete Set…), and Close.
+- **View** items for a pane or mode say what choosing them does: Show Comments or Hide Comments, Show Markdown Source or Show Preview (`MenuTitles`, set in the window controllers' `validateMenuItem`). The split view names Show/Hide Sidebar itself. The All forms of Collapse and Expand Comment are alternates, shown while ⇧ is held.
+- **Settings** (`SettingsWindowController`, `macos/Sources/Folio/Settings/`) is one window with a tab per topic, picked in its toolbar. Each tab is a view controller that reads what is kept when it is shown (`refresh()`) and keeps a change as it is made, with no Apply:
+  - General (`GeneralSettingsPane`): the theme ([preview](preview.md)), and Show comments inline, the same choice as View ▸ Comments Inline (`EditorWindowController.setCommentsInline`).
+  - Diagrams (`DiagramSettingsPane`): how PlantUML is drawn. See [PlantUML](../guides/plantuml.md).
+  - Agents (`AgentSettingsPane`): Allow MCP Clients, connecting a client, and the agent skill. See [MCP](../mcp.md) and the agent skill below.
+- A new setting goes on the tab of its topic, or on a new tab (a case of `SettingsWindowController.Tab`); its rule, if it has one, goes in FolioKit.
+- Self-tests: the Diagrams tab in `SelfTest+Preview.swift`, the Agents tab in `SelfTest+MCP.swift`.
+
 ## Agent skill
 
 The app offers to install the Folio skill for the agents on the Mac, and to update it when a newer one ships.
 
 - The skill is `.claude/skills/folio/SKILL.md`, baked into libfolio (`skill.rs`, `include_str!`), so the installed copy always matches the app's version. An installed copy that differs is "outdated".
 - libfolio finds the agents by their config folders and writes `folio/SKILL.md` into each one's skills folder: Claude Code `~/.claude/skills`, OpenCode `~/.config/opencode/skills`, Codex `~/.agents/skills`. With none found, it uses `~/.agents/skills`, which Codex, OpenCode and most other agents read. `FOLIO_SKILL_HOME` replaces the home folder (the self-test uses it).
-- The welcome window's Agent Skill card (`WelcomeWindowController.showSkill`) is shown while the skill is missing (Recommended) or outdated (Update available), and says Installed right after installing. It is put away the next time the window is shown. Folio ▸ Install Agent Skill… (Update, or Reinstall, by state) is always there, for someone who skipped the card. `AppDelegate.installSkill` does both.
+- The welcome window's Agent Skill card (`WelcomeWindowController.showSkill`) is shown while the skill is missing (Recommended) or outdated (Update available), and says Installed right after installing. It is put away the next time the window is shown. Settings ▸ Agents has the same action (Install, Update or Reinstall, by state) at all times, for someone who skipped the card. `AppDelegate.installSkill()` does both.
 - `SkillStatus` in FolioKit holds the wording rules. Tests: `AgentSkillTests`, `skill.rs`, and `welcomeChecks`.
 
 ## MCP

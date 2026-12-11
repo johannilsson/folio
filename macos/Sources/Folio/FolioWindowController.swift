@@ -226,7 +226,12 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
 
     /// View ▸ Comments Inline: the cards go into the text, or float again, in every window whose pane is closed.
     @objc func toggleCommentsInline(_ sender: Any?) {
-        AppConfig.commentsInline.toggle()
+        Self.setCommentsInline(!AppConfig.commentsInline)
+    }
+
+    /// Keeps the choice of View ▸ Comments Inline and Settings ▸ General, and lays out every window again.
+    static func setCommentsInline(_ on: Bool) {
+        AppConfig.commentsInline = on
         for window in NSApp.windows {
             (window.windowController as? EditorWindowController)?.annotations.refreshMode()
         }
@@ -237,10 +242,17 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     @objc func collapseAllComments(_ sender: Any?) { annotations.setAllCollapsed(true) }
     @objc func expandAllComments(_ sender: Any?) { annotations.setAllCollapsed(false) }
 
+    /// The source and comments items say what choosing them does (`MenuTitles`).
     /// Comments Inline is about the pane being closed: dimmed while it is open, its tick the app's choice.
     /// Collapse and expand are about the inline cards, so they are dimmed when none are shown.
     func validateMenuItem(_ item: NSMenuItem) -> Bool {
         switch item.action {
+        case #selector(toggleSource(_:)):
+            item.title = MenuTitles.mode(sourceOn: sourceOn)
+            return true
+        case #selector(toggleComments(_:)):
+            item.title = MenuTitles.pane("Comments", shown: commentsOn)
+            return true
         case #selector(toggleCommentsInline(_:)):
             item.state = commentsInline ? .on : .off
             return !commentsOn

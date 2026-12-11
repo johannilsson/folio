@@ -1,6 +1,6 @@
 # PlantUML
 
-Nothing is bundled to draw a `plantuml` block: until you choose a way, it stays a code block. Choose one in **Folio ▸ Settings…** (⌘,), under *Draw PlantUML with*:
+Nothing is bundled to draw a `plantuml` block: until you choose a way, it stays a code block. Choose one in **Folio ▸ Settings…** (⌘,), on the **Diagrams** tab, under *Draw PlantUML with*:
 
 - **A command on this Mac.** Install PlantUML (`brew install plantuml`) and leave the field empty to run `plantuml`, or enter another command, such as `java -jar /path/to/plantuml.jar`. It is run as `<command> -pipe -tpng`, with Homebrew's folders on its PATH. The diagram stays on this Mac. The line under the field says where the command was found, or that it was not.
 - **A PlantUML server.** Enter its address, such as `https://plantuml.example.com/plantuml`. The text of each diagram is sent to it.

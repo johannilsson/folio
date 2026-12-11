@@ -695,6 +695,10 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
             guard let id = sidebar.selectedID else { return false }
             return workspace.entries.count > 1 && workspace.entries.first { $0.document.id == id }?.inFolder == false
         }
+        if item.action == #selector(toggleOpenPane(_:)) {
+            item.title = MenuTitles.pane("Open Items", shown: openPaneOn)
+            return true
+        }
         if item.action == #selector(goBack(_:)) { return history.canGoBack }
         if item.action == #selector(goForward(_:)) { return history.canGoForward }
         return super.validateMenuItem(item)

@@ -1,7 +1,7 @@
 import Foundation
 
 /// How `plantuml` blocks are drawn: off (they stay code), by a command on this Mac, or by a server.
-/// Nothing is bundled. Folio ▸ Settings… sets it; the values are kept in the app's defaults.
+/// Nothing is bundled. Settings ▸ Diagrams sets it; the values are kept in the app's defaults.
 public struct PlantUMLSettings: Equatable {
     public enum Mode: String, CaseIterable {
         case off, command, server

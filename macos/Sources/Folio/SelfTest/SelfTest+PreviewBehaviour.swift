@@ -145,10 +145,10 @@ extension SelfTest {
         let kept = AppConfig.theme
         controller.window?.appearance = NSAppearance(named: .aqua)
         _ = await until(seconds: 20) { (corner(self.previewView.picture("mermaid:"))?.blueComponent ?? 0) > 0.97 }
-        let settings = SettingsWindowController()
-        settings.show()
-        settings.choose(theme: Theme.named("solarized"))
-        report("the settings show the theme chosen", settings.shownTheme.id == "solarized" && AppConfig.theme.id == "solarized")
+        let settings = app.settings
+        settings.show(.general)
+        settings.general.choose(theme: Theme.named("solarized"))
+        report("the settings show the theme chosen", settings.general.shownTheme.id == "solarized" && AppConfig.theme.id == "solarized")
         var paper: NSColor?
         controller.window?.effectiveAppearance.performAsCurrentDrawingAppearance {
             paper = controller.window?.backgroundColor.usingColorSpace(.sRGB)

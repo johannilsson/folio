@@ -177,7 +177,7 @@ every wiki page about it, and from a wiki page to the document, without an annot
 - **The Open pane** (mockup board 5) lists the items in the window's inspector, at the right beside the
   editor and its comments pane, so both can be open at once. As in Xcode, the toolbar is divided over it:
   its button, with the set's count, is at the trailing edge, and the editor's buttons stay over the editor.
-  View ▸ Toggle Open Items (⇧⌘O) opens it too. It is 272 points wide and can be dragged shut. It lists the whole set by tag
+  View ▸ Show Open Items (⇧⌘O) opens it too. It is 272 points wide and can be dragged shut. It lists the whole set by tag
   until the reader turns on the "This file" filter, a toggle in a bar along the pane's bottom edge as in
   Xcode's navigators, with the count beside it ("1 of 4"): the items whose Folio link points at the file
   on screen. The bar is the Open tab's; References has no filter. A purple
@@ -227,8 +227,14 @@ Follows [where Swift code goes](../architecture/app-layers.md). The engine (`sid
 ### App
 
 - **The folder tree** belongs to the window controller beside the set's files (one owner, see
-  [rule 3](../architecture/app-layers.md)). It is rescanned on a timer (polling, like `Document`; a folder of a few hundred
-  files is cheap to list), and the sidebar redraws from it. Changed and new files are worked out by
+  [rule 3](../architecture/app-layers.md)). It is walked once when the window opens, then followed from what
+  the file system says changed (`FolderWatcher`, FSEvents down to single files; the rules for what a change means
+  are `FolderWatch` in FolioKit): a markdown file's change updates it, a folder that came, went or moved is walked
+  again, and the rest (the files a build writes) is ignored. Walking costs what the folder holds, and a folder
+  that is a whole checkout can be tens of thousands of folders of build output; following changes costs what
+  changed. The set is still read twice a second, off the main thread, for its manifest and branches, with the
+  folders' files as known (`folio_set_load_known`), and once a minute the folders are walked anyway, for anything
+  the file system did not say ([decisions](../decisions.md#poll-files-instead-of-watching-them)). Changed and new files are worked out by
   comparing scans (a function in FolioKit with unit tests); "changed since the reader looked" by
   modification times against when the file was last shown.
 - **Links and backlinks** come from parsing every wiki file of the set again when it changes;
