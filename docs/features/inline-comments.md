@@ -157,7 +157,13 @@ The loop: the surface reports anchors → the controller measures the cards at t
 calls `CardLayout.inline` → it places them and hands the room to the surface last → the surface
 lays out and reports again → the cards are placed from there. The room does not depend on where a
 row is, only on its own text and cards, so the second pass gives the same room, `InlineRoom.set`
-finds nothing changed, and it stops.
+finds nothing changed, and it stops. The report that comes while the room is being handed over
+(`setRoom` sets `placing`) usually only moved the anchors (`CardMotion.onlyMoved`: the same ones,
+none lost): then `anchorsChanged` takes the new places without `refresh()`, and `placeInline` places
+the cards once more itself. Any other report refreshes the cards as before. This matters while
+cards move, as it runs every frame. The surface still lays out the whole text each time it gets a
+new room (`contentHeight` → `ensureLayout(for:)`): the frame's height must be right on every frame,
+for the scroll that keeps the top line still and for the end the parked cards stack from.
 
 Still to look at:
 

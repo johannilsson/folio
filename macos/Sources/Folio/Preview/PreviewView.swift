@@ -34,7 +34,7 @@ final class PreviewView: NSView, AnnotationSurface {
         didSet {
             guard emphasized != oldValue else { return }
             marks.emphasize(emphasized)
-            applyMarks()
+            applyMarks(changedOnly: true)
         }
     }
     var motionClock: FrameClock? {
@@ -75,12 +75,14 @@ final class PreviewView: NSView, AnnotationSurface {
     private let room = InlineRoom()
     /// New marks lighting up and gone ones fading out.
     private let marks = MarkMotion()
+    /// What the marks drew last, so that their motion draws again only what changed.
+    private let painter = MarkPainter()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         textView.delegate = self
         textView.layoutManager?.delegate = room
-        marks.redraw = { [weak self] in self?.applyMarks() }
+        marks.redraw = { [weak self] in self?.applyMarks(changedOnly: true) }
         textView.onPointer = { [weak self] in self?.onPointer?() }
         textView.onClick = { [weak self] index in self?.clicked(at: index) }
         textView.onHover = { [weak self] index in self?.hovered(at: index) }
@@ -487,18 +489,19 @@ final class PreviewView: NSView, AnnotationSurface {
         return copy
     }
 
-    /// Draws each annotation over its text without touching the text.
-    private func applyMarks() {
+    /// Draws each annotation over its text without touching the text; with `changedOnly` (the marks moving),
+    /// only where they changed.
+    private func applyMarks(changedOnly: Bool = false) {
         let pendingText = pendingRange.flatMap { model.displayRange(forSource: NSRange(location: $0.from, length: $0.to - $0.from)) }
         let drawn = marks.marks(pending: pending, ranges: ranges)
-        TextSurface.applyMarks(in: textView, pending: drawn.pending, ranges: drawn.ranges, pendingRange: pendingText,
-                               emphasis: drawn.emphasis, strength: drawn.strength)
         // The green text a suggestion would put in is deeper for the annotation in focus or under the mouse.
+        var ghosts: [(range: NSRange, alpha: CGFloat)] = []
         for (id, level) in drawn.emphasis where level > 0.01 {
             guard let ghost = ghostRanges[id], ghost.upperBound <= textView.textStorage?.length ?? 0 else { continue }
-            textView.layoutManager?.addTemporaryAttribute(.backgroundColor, value: NSColor.systemGreen.withAlphaComponent(0.3 * level),
-                                                          forCharacterRange: ghost)
+            ghosts.append((range: ghost, alpha: 0.3 * level))
         }
+        TextSurface.applyMarks(in: textView, painter: painter, changedOnly: changedOnly, pending: drawn.pending, ranges: drawn.ranges,
+                               pendingRange: pendingText, emphasis: drawn.emphasis, strength: drawn.strength, ghosts: ghosts)
     }
 
     // MARK: reports
@@ -659,7 +662,7 @@ final class PreviewView: NSView, AnnotationSurface {
     private func runFlash() {
         guard let text = flash else { return }
         flash = nil
-        TextSurface.flash(text, in: textView) { [weak self] in self?.applyMarks() }
+        TextSurface.flash(text, in: textView, painter: painter) { [weak self] in self?.applyMarks() }
     }
 }
 

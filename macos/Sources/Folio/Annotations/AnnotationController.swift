@@ -49,6 +49,10 @@ final class AnnotationController {
     private var reported: [String: AnchorRect] = [:]
     private var suspects: Set<String> = []
     private static let lostGrace: TimeInterval = 0.7
+    /// The room for inline cards is being handed to the surface (`setRoom`), which reports where the text
+    /// went; and a report then only moved the anchors, so the inline cards are placed again (`placeInline`).
+    private var placing = false
+    private var placeAgain = false
 
     // What is moving (see "Coming and going" in docs/architecture/annotation-ui.md), on the window's clock.
     // Each is a start time; what each looks like at a time after it is `CardMotion`'s.
@@ -228,9 +232,13 @@ final class AnnotationController {
         // An accepted suggestion changes the text: the cards in the pane glide to where they go rather than jump.
         let glide = !accepting.isEmpty || leaving.values.contains { $0.accepted }
         let before = glide ? panePlaces() : [:]
+        let moved = before.isEmpty && CardMotion.onlyMoved(before: Set(anchors.keys), after: Set(latest.keys), lost: lost,
+                                                           known: anchorsKnown, placing: placing)
         anchors = latest
         anchorsKnown = true
-        refresh()
+        // The room just left for the cards moved the text: the layout that is placing them goes on from where
+        // it is now, and the cards themselves have not changed.
+        if moved { placeAgain = true } else { refresh() }
         if !before.isEmpty { glideFrom(before) }
     }
 
@@ -551,8 +559,10 @@ final class AnnotationController {
             view.frame.origin = NSPoint(x: column.left, y: top)
         }
         host.setGutterExtent(laid.extent > 0 ? laid.extent + 48 : 0)
-        // Last: the surface reports where the text went, and this is laid out again from there.
+        // Last: the surface reports where the text went, and the cards are placed again from there.
+        placeAgain = false
         setRoom(laid.room)
+        if placeAgain { placeInline() }
     }
 
     /// Leaves room in the text for the inline cards, keeping the line at the top of the window where
@@ -560,7 +570,11 @@ final class AnnotationController {
     /// is being read.
     private func setRoom(_ room: [Int: CGFloat]) {
         let mark = surface.lineMark(at: host.visibleDocumentRect.minY)
-        guard surface.setInlineRoom(room), let mark, let top = surface.lineTop(of: mark.index) else { return }
+        let wasPlacing = placing
+        placing = true
+        let changed = surface.setInlineRoom(room)
+        placing = wasPlacing
+        guard changed, let mark, let top = surface.lineTop(of: mark.index) else { return }
         host.scroll(by: top - mark.top)
     }
 

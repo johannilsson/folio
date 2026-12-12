@@ -269,8 +269,15 @@ final class AnnotationCardView: NSView {
     }
 
     /// The entries from `index` on (0 is the annotation, then its replies) are new replies, `alpha` faded in
-    /// and drawn `rise` points below their place. Called after `layoutContent`, which puts them in place.
+    /// and drawn `rise` points below their place. Called after `layoutContent`, which puts them in place, or
+    /// keeps them where the last call put them when it lays nothing out again (`risen`).
     func moveEntries(from index: Int, alpha: CGFloat, rise: CGFloat) {
+        if let risen, risen.from < entries.count {
+            for entry in entries[risen.from...] {
+                for view in [entry.avatar, entry.name, entry.time] + entry.bodies { view.frame.origin.y -= risen.by }
+            }
+        }
+        risen = nil
         guard index < entries.count else { return }
         for entry in entries[index...] {
             for view in [entry.avatar, entry.name, entry.time] + entry.bodies {
@@ -278,6 +285,7 @@ final class AnnotationCardView: NSView {
                 view.frame.origin.y += rise
             }
         }
+        if rise != 0 { risen = (index, rise) }
     }
 
     /// It lost its place in the text: it dims and says so, gently; where it goes is the pane's to show.
@@ -388,6 +396,11 @@ final class AnnotationCardView: NSView {
     /// Where the thread line goes between entries, in card coordinates: (x, from, to).
     private var lines: [(CGFloat, CGFloat, CGFloat)] = []
     private var rules: [CGRect] = []
+    /// The last layout, kept until what the card shows changes: the controller lays every card out each frame
+    /// while one moves.
+    private var measured = CardLayout.Measured()
+    /// The entries `moveEntries` drew below their place, from which one and by how much.
+    private var risen: (from: Int, by: CGFloat)?
 
     init(annotation: Annotation) {
         self.annotation = annotation
@@ -406,6 +419,7 @@ final class AnnotationCardView: NSView {
         replyBox.onResize = { [weak self] in
             guard let self else { return }
             if !replyBox.trimmed.isEmpty { handlers.keepOpen(self.annotation.id) }
+            measured.forget()
             handlers.relayout()
         }
         replyBox.textView.onCancel = { [weak self] in self?.handlers.blur() }
@@ -462,6 +476,8 @@ final class AnnotationCardView: NSView {
         }
         itemRows = []
         entries = []
+        risen = nil
+        measured.forget()
         collapseButton = nil
         gist = nil
         replyCount = nil
@@ -710,7 +726,10 @@ final class AnnotationCardView: NSView {
     @objc func editComment() {
         guard editor == nil else { return }
         let box = EditBoxView(text: annotation.comment ?? "")
-        box.onResize = { [weak self] in self?.handlers.relayout() }
+        box.onResize = { [weak self] in
+            self?.measured.forget()
+            self?.handlers.relayout()
+        }
         box.onCancel = { [weak self] in self?.endEdit() }
         box.onSave = { [weak self] text in
             guard let self else { return }
@@ -733,9 +752,24 @@ final class AnnotationCardView: NSView {
 
     private static let mainX = AnnotationStyle.cardPadding + AnnotationStyle.avatarSize + 10
 
-    /// Lays the card out at `width` and sets its size; returns the height.
+    /// Lays the card out at `width` and sets its size; returns the height. Laid out at this width before and
+    /// unchanged since, it only takes its size again (`measured`).
     @discardableResult
     func layoutContent(width: CGFloat) -> CGFloat {
+        if let height = measured.height(at: width) {
+            let size = NSSize(width: width, height: drawnHeight ?? height)
+            if frame.size != size {
+                frame.size = size
+                needsDisplay = true
+            }
+            return height
+        }
+        let height = measure(width: width)
+        measured.keep(height, at: width)
+        return height
+    }
+
+    private func measure(width: CGFloat) -> CGFloat {
         let pad = AnnotationStyle.cardPadding
         if isCollapsed, let first = entries.first, let gist {
             return layoutCollapsed(first, gist, width: width)
@@ -744,6 +778,8 @@ final class AnnotationCardView: NSView {
         var y = pad
         lines = []
         rules = []
+        // Every entry goes in its place again.
+        risen = nil
 
         if let badge {
             badge.frame = NSRect(x: pad, y: y, width: width - 2 * pad, height: 13)

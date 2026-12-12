@@ -25,7 +25,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         didSet {
             guard emphasized != oldValue else { return }
             marks.emphasize(emphasized)
-            applyMarks()
+            applyMarks(changedOnly: true)
         }
     }
     var motionClock: FrameClock? {
@@ -52,6 +52,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     private let room = InlineRoom()
     /// New marks lighting up and gone ones fading out.
     private let marks = MarkMotion()
+    /// What the marks drew last, so that their motion draws again only what changed.
+    private let painter = MarkPainter()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -59,7 +61,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         textView.textStorage?.delegate = self
         textView.textContainerInset = Self.insets
         textView.layoutManager?.delegate = room
-        marks.redraw = { [weak self] in self?.applyMarks() }
+        marks.redraw = { [weak self] in self?.applyMarks(changedOnly: true) }
         lineNumbers.textView = textView
         textView.onPointer = { [weak self] in self?.onPointer?() }
         textView.onClick = { [weak self] index in self?.clicked(at: index) }
@@ -275,11 +277,13 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         reportAnchors()
     }
 
-    /// Draws each annotation over its text without touching the text.
-    private func applyMarks() {
+    /// Draws each annotation over its text without touching the text; with `changedOnly` (the marks moving),
+    /// only where they changed.
+    private func applyMarks(changedOnly: Bool = false) {
         let pendingText = pendingRange.map { NSRange(location: $0.from, length: $0.to - $0.from) }
         let drawn = marks.marks(pending: pending, ranges: ranges)
-        textView.insertPoints = TextSurface.applyMarks(in: textView, pending: drawn.pending, ranges: drawn.ranges, pendingRange: pendingText,
+        textView.insertPoints = TextSurface.applyMarks(in: textView, painter: painter, changedOnly: changedOnly, pending: drawn.pending,
+                                                       ranges: drawn.ranges, pendingRange: pendingText,
                                                        emphasis: drawn.emphasis, strength: drawn.strength)
         // The text a replace or insert would put in, shown after the struck text / at the marker.
         textView.suggestions = pending.compactMap { annotation in
@@ -370,7 +374,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     private func runFlash() {
         guard let text = flash else { return }
         flash = nil
-        TextSurface.flash(text, in: textView) { [weak self] in self?.applyMarks() }
+        TextSurface.flash(text, in: textView, painter: painter) { [weak self] in self?.applyMarks() }
     }
 
     // MARK: inline cards

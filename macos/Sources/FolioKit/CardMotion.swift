@@ -41,6 +41,16 @@ public enum CardMotion {
     /// With Reduce Motion, every change is a fade this long.
     public static let reducedFade: TimeInterval = 0.15
 
+    /// How far a window's motion clock moves on in a frame that took `elapsed` seconds. The first frame after
+    /// a motion starts (`starting`) moves on at most `firstStep`: what starts a motion is often followed by
+    /// work that keeps the window from drawing, and the motion waits for it rather than being a third done
+    /// before it is seen. After that the clock keeps real time, so a slow frame does not slow the motion down.
+    public static let firstStep: TimeInterval = 1.0 / 30
+    public static func clockStep(elapsed: TimeInterval, starting: Bool) -> TimeInterval {
+        let elapsed = max(0, elapsed)
+        return starting ? min(elapsed, firstStep) : elapsed
+    }
+
     // MARK: curves
 
     /// How far along `t` is through `duration`, 0 to 1 (a delay before it starts: `t` below `delay`).
@@ -236,6 +246,13 @@ public enum CardMotion {
     /// being accepted is not lost: the text it changed can arrive before the sidecar that says it is resolved.
     public static func lostAnchors(before: Set<String>, after: Set<String>, pending: Set<String>, accepting: Set<String>) -> Set<String> {
         before.subtracting(after).intersection(pending).subtracting(accepting)
+    }
+
+    /// Whether a report of where the annotations are only moved the ones already placed, so the cards need
+    /// placing again but not updating: it came while they were being placed (the room left for inline cards
+    /// moves the text), their places were known, and none came, went or lost its place.
+    public static func onlyMoved(before: Set<String>, after: Set<String>, lost: Set<String>, known: Bool, placing: Bool) -> Bool {
+        placing && known && lost.isEmpty && before == after
     }
 
     /// What the toast says when annotations lost their place in the text.
