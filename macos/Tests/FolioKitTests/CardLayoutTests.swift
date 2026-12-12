@@ -203,6 +203,29 @@ import Testing
         #expect(left.x == 8)
     }
 
+    // MARK: measuring a card
+
+    @Test func aCardNotLaidOutYetHasNoHeightToKeep() {
+        #expect(CardLayout.Measured().height(at: 300) == nil)
+    }
+
+    @Test func aCardLaidOutAtAWidthKeepsItsHeightThereAndOnlyThere() {
+        var measured = CardLayout.Measured()
+        measured.keep(120, at: 300)
+        #expect(measured.height(at: 300) == 120)
+        #expect(measured.height(at: 280) == nil)
+        measured.keep(140, at: 280)
+        #expect(measured.height(at: 280) == 140)
+        #expect(measured.height(at: 300) == nil)
+    }
+
+    @Test func aCardWhoseContentChangedIsMeasuredAgain() {
+        var measured = CardLayout.Measured()
+        measured.keep(120, at: 300)
+        measured.forget()
+        #expect(measured.height(at: 300) == nil)
+    }
+
     // MARK: the count line
 
     @Test func theCountLineNamesWhatHasAnyInOrder() {

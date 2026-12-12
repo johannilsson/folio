@@ -63,6 +63,20 @@ import Testing
         #expect(lost == ["b"])
     }
 
+    @Test func theRoomForInlineCardsOnlyMovesThem() {
+        // The room moved the text while the cards were being placed: the same annotations, somewhere else.
+        #expect(CardMotion.onlyMoved(before: ["a", "b"], after: ["a", "b"], lost: [], known: true, placing: true))
+    }
+
+    @Test func aReportThatChangedMoreUpdatesTheCards() {
+        // Not while placing (the text changed on its own), one new, one gone, one lost, or the first report.
+        #expect(!CardMotion.onlyMoved(before: ["a", "b"], after: ["a", "b"], lost: [], known: true, placing: false))
+        #expect(!CardMotion.onlyMoved(before: ["a"], after: ["a", "b"], lost: [], known: true, placing: true))
+        #expect(!CardMotion.onlyMoved(before: ["a", "b"], after: ["a"], lost: [], known: true, placing: true))
+        #expect(!CardMotion.onlyMoved(before: ["a", "b"], after: ["a", "b"], lost: ["b"], known: true, placing: true))
+        #expect(!CardMotion.onlyMoved(before: [], after: ["a"], lost: [], known: false, placing: true))
+    }
+
     @Test func theLostMessageCounts() {
         #expect(CardMotion.lostMessage(1) == "An annotation is no longer found in the document")
         #expect(CardMotion.lostMessage(3) == "3 annotations are no longer found in the document")
@@ -143,5 +157,16 @@ import Testing
     @Test func aCardGlidesToItsNewPlace() {
         #expect(CardMotion.gliding(0) == 1)
         #expect(CardMotion.gliding(CardMotion.glide) == 0)
+    }
+
+    @Test func theClockKeepsRealTimeOnceAMotionIsUnderway() {
+        #expect(CardMotion.clockStep(elapsed: 0.1, starting: false) == 0.1)
+        #expect(CardMotion.clockStep(elapsed: 1.0 / 60, starting: false) == 1.0 / 60)
+    }
+
+    @Test func theFirstFrameOfAMotionMovesOnAtMostAThirtiethOfASecond() {
+        #expect(CardMotion.clockStep(elapsed: 0.5, starting: true) == CardMotion.firstStep)
+        #expect(CardMotion.clockStep(elapsed: 0.01, starting: true) == 0.01)
+        #expect(CardMotion.clockStep(elapsed: -1, starting: false) == 0)
     }
 }
