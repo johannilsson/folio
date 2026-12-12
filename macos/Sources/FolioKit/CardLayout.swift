@@ -162,6 +162,34 @@ public enum CardLayout {
         let x = min(max(8, centre - width / 2), max(8, textWidth - width - 8))
         return CGPoint(x: x, y: y)
     }
+
+    // MARK: measuring a card
+
+    /// What a card measured when it was last laid out. While one card moves every card is laid out each
+    /// frame, so a card is measured again only at another width or once what it shows has changed
+    /// (`forget`); otherwise it keeps its height and where everything in it is.
+    public struct Measured: Equatable {
+        private var width: CGFloat?
+        private var height: CGFloat = 0
+
+        public init() {}
+
+        /// The height it was laid out at, if that was at `width` and nothing has changed since.
+        public func height(at width: CGFloat) -> CGFloat? {
+            self.width == width ? height : nil
+        }
+
+        /// It was laid out at `width`, `height` tall.
+        public mutating func keep(_ height: CGFloat, at width: CGFloat) {
+            self.width = width
+            self.height = height
+        }
+
+        /// What it shows, or how tall something in it is, changed: the next layout measures again.
+        public mutating func forget() {
+            width = nil
+        }
+    }
 }
 
 /// The line a card shows for what it does not spell out: how many replies, references and open items.
