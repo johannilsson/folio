@@ -7,9 +7,6 @@ import FolioKit
 /// position in the text is a position in the file) stays in the surfaces.
 @MainActor
 enum TextSurface {
-    private static let purple = NSColor.systemPurple
-    private static let red = NSColor.systemRed
-
     /// Where each annotation is in the markdown `text`, as UTF-16 ranges, found with the same matcher the CLI uses.
     static func anchor(_ pending: [Annotation], in text: String) -> [String: NSRange] {
         let items: [[String: Any]] = pending.map { annotation in
@@ -44,28 +41,31 @@ enum TextSurface {
     }
 
     /// Draws each annotation over its text without touching the text: temporary attributes. `ranges` are
-    /// where the annotations are in the text on screen, `pendingRange` the text being commented on.
+    /// where the annotations are in the text on screen, `pendingRange` the text being commented on, `ghosts`
+    /// backgrounds drawn over all that (each with its alpha), as they are.
     /// Returns where suggestions would insert text (zero-width annotations), which the source marks.
     /// `emphasis` is how strongly each annotation in focus or under the mouse stands out, 0 to 1 (absent: 0);
     /// `strength` scales how strongly one is drawn (absent: 1): a new one glows, one that went fades.
+    /// `painter` has what was drawn last in this text view. With `changedOnly` (a frame of the marks' motion)
+    /// only the characters whose marks changed are drawn again, if the text is still the one drawn on;
+    /// otherwise every mark is cleared and drawn again.
     @discardableResult
-    static func applyMarks(in textView: NSTextView, pending: [Annotation], ranges: [String: NSRange], pendingRange: NSRange?,
-                           emphasis: [String: CGFloat] = [:], strength: [String: CGFloat] = [:]) -> [Int] {
+    static func applyMarks(in textView: NSTextView, painter: MarkPainter, changedOnly: Bool = false, pending: [Annotation],
+                           ranges: [String: NSRange], pendingRange: NSRange?, emphasis: [String: CGFloat] = [:],
+                           strength: [String: CGFloat] = [:], ghosts: [(range: NSRange, alpha: CGFloat)] = []) -> [Int] {
         guard let layoutManager = textView.layoutManager else { return [] }
-        let whole = NSRange(location: 0, length: (textView.string as NSString).length)
-        for key in [NSAttributedString.Key.backgroundColor, .strikethroughStyle, .strikethroughColor, .underlineStyle, .underlineColor] {
-            layoutManager.removeTemporaryAttribute(key, forCharacterRange: whole)
-        }
+        let text = textView.string as NSString
+        let whole = NSRange(location: 0, length: text.length)
+        var runs: [MarkRuns.Run<MarkLook>] = []
         // A mark is drawn line by line and never over a line break: the background of a break runs to
         // the edge of the line, outside the text column.
-        let text = textView.string as NSString
-        func mark(_ attributes: [NSAttributedString.Key: Any], _ range: NSRange) {
+        func mark(_ look: MarkLook, _ range: NSRange) {
             let range = NSIntersectionRange(range, whole)
             var start = range.location
             for index in range.location...max(range.location, range.upperBound) {
                 let atBreak = index < range.upperBound && "\n\r\u{2028}\u{2029}".contains(Character(UnicodeScalar(text.character(at: index)) ?? " "))
                 guard atBreak || index == range.upperBound else { continue }
-                if index > start { layoutManager.addTemporaryAttributes(attributes, forCharacterRange: NSRange(location: start, length: index - start)) }
+                if index > start { runs.append(MarkRuns.Run(range: NSRange(location: start, length: index - start), look: look)) }
                 start = index + 1
             }
         }
@@ -79,31 +79,48 @@ enum TextSurface {
             func between(_ plain: CGFloat, _ stronger: CGFloat) -> CGFloat { plain + (stronger - plain) * strong }
             switch annotation.kind {
             case .comment, .highlight:
-                var attributes: [NSAttributedString.Key: Any] = [.backgroundColor: purple.withAlphaComponent(alpha(between(0.22, 0.42)))]
+                var look = MarkLook(background: MarkLook.Paint(.purple, alpha(between(0.22, 0.42))))
                 if strong > 0.01 {
-                    attributes[.underlineStyle] = NSUnderlineStyle.thick.rawValue
-                    attributes[.underlineColor] = purple.withAlphaComponent(alpha(strong))
+                    look.underline = MarkLook.Line(style: NSUnderlineStyle.thick.rawValue, paint: MarkLook.Paint(.purple, alpha(strong)))
                 }
-                mark(attributes, range)
+                mark(look, range)
             case .replace, .delete:
-                var attributes: [NSAttributedString.Key: Any] = [
-                    .backgroundColor: red.withAlphaComponent(alpha(between(0.12, 0.28))),
-                    .strikethroughStyle: NSUnderlineStyle.single.rawValue,
-                    .strikethroughColor: red.withAlphaComponent(alpha(1)),
-                ]
+                var look = MarkLook(background: MarkLook.Paint(.red, alpha(between(0.12, 0.28))),
+                                    strikethrough: MarkLook.Line(style: NSUnderlineStyle.single.rawValue, paint: MarkLook.Paint(.red, alpha(1))))
                 if annotation.kind == .delete {
-                    attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
-                    attributes[.underlineColor] = red.withAlphaComponent(alpha(1))
+                    look.underline = MarkLook.Line(style: NSUnderlineStyle.single.rawValue, paint: MarkLook.Paint(.red, alpha(1)))
                 }
-                mark(attributes, range)
+                mark(look, range)
             case .insert:
                 inserts.append(range.location)
             default: break
             }
         }
         if let pendingRange {
-            mark([.backgroundColor: purple.withAlphaComponent(0.4)], pendingRange)
+            mark(MarkLook(background: MarkLook.Paint(.purple, 0.4)), pendingRange)
         }
+        for ghost in ghosts {
+            runs.append(MarkRuns.Run(range: ghost.range, look: MarkLook(background: MarkLook.Paint(.green, ghost.alpha))))
+        }
+        // Removing the marks over the whole text has the whole text drawn again: a frame draws again only
+        // where they changed.
+        var redraw = [whole]
+        if changedOnly, let drawn = painter.text, drawn.isEqual(to: text as String) {
+            redraw = MarkRuns.changed(from: painter.runs, to: runs)
+        }
+        for range in redraw {
+            for key in [NSAttributedString.Key.backgroundColor, .strikethroughStyle, .strikethroughColor, .underlineStyle, .underlineColor] {
+                layoutManager.removeTemporaryAttribute(key, forCharacterRange: range)
+            }
+        }
+        for run in runs {
+            for range in redraw {
+                let part = NSIntersectionRange(run.range, range)
+                if part.length > 0 { layoutManager.addTemporaryAttributes(run.look.attributes, forCharacterRange: part) }
+            }
+        }
+        painter.runs = runs
+        painter.text = text
         return inserts
     }
 
@@ -223,13 +240,80 @@ enum TextSurface {
         return true
     }
 
-    /// Briefly highlights `text`, the first time it is in the text view, then calls `restore` to draw the marks again.
-    static func flash(_ text: String, in textView: NSTextView, then restore: @escaping () -> Void) {
+    /// Briefly highlights `text`, the first time it is in the text view, then calls `restore` to draw the marks
+    /// again (with `painter`, which draws them all again).
+    static func flash(_ text: String, in textView: NSTextView, painter: MarkPainter, then restore: @escaping () -> Void) {
         guard let layoutManager = textView.layoutManager else { return }
         let found = (textView.string as NSString).range(of: text)
         guard found.location != NSNotFound else { return }
         layoutManager.addTemporaryAttribute(.backgroundColor, value: NSColor.systemYellow.withAlphaComponent(0.5), forCharacterRange: found)
+        // The next marks drawn, whenever, clear the highlight with everything else.
+        painter.invalidate()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { restore() }
+    }
+}
+
+/// What `TextSurface.applyMarks` last drew in one text view, so that a frame of the marks' motion draws again
+/// only the characters whose marks changed. Each surface has one.
+@MainActor
+final class MarkPainter {
+    fileprivate var runs: [MarkRuns.Run<MarkLook>] = []
+    /// The text the runs were drawn on; nil when the next marks are drawn all again.
+    fileprivate var text: NSString?
+
+    /// Something else was drawn in the text: the next marks are cleared and drawn all again.
+    func invalidate() {
+        text = nil
+    }
+}
+
+/// How a run of a mark looks: its background, and the lines through it and under it.
+private struct MarkLook: Hashable {
+    enum Tint: Hashable {
+        case purple, red, green
+
+        var color: NSColor {
+            switch self {
+            case .purple: return .systemPurple
+            case .red: return .systemRed
+            case .green: return .systemGreen
+            }
+        }
+    }
+
+    struct Paint: Hashable {
+        var tint: Tint
+        var alpha: CGFloat
+
+        init(_ tint: Tint, _ alpha: CGFloat) {
+            self.tint = tint
+            self.alpha = alpha
+        }
+
+        var color: NSColor { tint.color.withAlphaComponent(alpha) }
+    }
+
+    struct Line: Hashable {
+        var style: Int
+        var paint: Paint
+    }
+
+    var background: Paint? = nil
+    var strikethrough: Line? = nil
+    var underline: Line? = nil
+
+    var attributes: [NSAttributedString.Key: Any] {
+        var attributes: [NSAttributedString.Key: Any] = [:]
+        if let background { attributes[.backgroundColor] = background.color }
+        if let strikethrough {
+            attributes[.strikethroughStyle] = strikethrough.style
+            attributes[.strikethroughColor] = strikethrough.paint.color
+        }
+        if let underline {
+            attributes[.underlineStyle] = underline.style
+            attributes[.underlineColor] = underline.paint.color
+        }
+        return attributes
     }
 }
 
