@@ -144,4 +144,15 @@ import Testing
         #expect(CardMotion.gliding(0) == 1)
         #expect(CardMotion.gliding(CardMotion.glide) == 0)
     }
+
+    @Test func theClockKeepsRealTimeOnceAMotionIsUnderway() {
+        #expect(CardMotion.clockStep(elapsed: 0.1, starting: false) == 0.1)
+        #expect(CardMotion.clockStep(elapsed: 1.0 / 60, starting: false) == 1.0 / 60)
+    }
+
+    @Test func theFirstFrameOfAMotionMovesOnAtMostAThirtiethOfASecond() {
+        #expect(CardMotion.clockStep(elapsed: 0.5, starting: true) == CardMotion.firstStep)
+        #expect(CardMotion.clockStep(elapsed: 0.01, starting: true) == 0.01)
+        #expect(CardMotion.clockStep(elapsed: -1, starting: false) == 0)
+    }
 }

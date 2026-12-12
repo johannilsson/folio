@@ -41,6 +41,16 @@ public enum CardMotion {
     /// With Reduce Motion, every change is a fade this long.
     public static let reducedFade: TimeInterval = 0.15
 
+    /// How far a window's motion clock moves on in a frame that took `elapsed` seconds. The first frame after
+    /// a motion starts (`starting`) moves on at most `firstStep`: what starts a motion is often followed by
+    /// work that keeps the window from drawing, and the motion waits for it rather than being a third done
+    /// before it is seen. After that the clock keeps real time, so a slow frame does not slow the motion down.
+    public static let firstStep: TimeInterval = 1.0 / 30
+    public static func clockStep(elapsed: TimeInterval, starting: Bool) -> TimeInterval {
+        let elapsed = max(0, elapsed)
+        return starting ? min(elapsed, firstStep) : elapsed
+    }
+
     // MARK: curves
 
     /// How far along `t` is through `duration`, 0 to 1 (a delay before it starts: `t` below `delay`).
