@@ -248,6 +248,13 @@ public enum CardMotion {
         before.subtracting(after).intersection(pending).subtracting(accepting)
     }
 
+    /// Whether a report of where the annotations are only moved the ones already placed, so the cards need
+    /// placing again but not updating: it came while they were being placed (the room left for inline cards
+    /// moves the text), their places were known, and none came, went or lost its place.
+    public static func onlyMoved(before: Set<String>, after: Set<String>, lost: Set<String>, known: Bool, placing: Bool) -> Bool {
+        placing && known && lost.isEmpty && before == after
+    }
+
     /// What the toast says when annotations lost their place in the text.
     public static func lostMessage(_ count: Int) -> String {
         count == 1 ? "An annotation is no longer found in the document" : "\(count) annotations are no longer found in the document"
