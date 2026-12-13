@@ -110,7 +110,7 @@ Only the page a hidden web view loads (`diagram.html`). There is no editor in it
 
 Folio's own colours in the W3C design tokens format, which Figma and Claude Design can import. `node scripts/tokens.mjs` generates `macos/Sources/FolioKit/Tokens.swift` and `frontend/src/tokens.ts` from it.
 
-- `color` holds what is the same in every theme (the avatars).
+- `color` holds what is the same in every theme (the avatars, the Open pane's `inspector`).
 - `theme` holds the themes the reader picks from in Folio ▸ Settings… (Folio, Sepia, Solarized, Nord): the text background, cards, floating pieces, diagrams and code, each for light and dark. The first is the default.
   - Every theme has the tokens of the first, in its order: they are the fields of `Theme` (`FolioKit/Theme.swift`, hand-written), and the script refuses a theme that differs. A new token is a new field there too.
   - Chrome and the text itself follow the system in every theme.
