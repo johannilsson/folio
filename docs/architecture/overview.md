@@ -94,10 +94,14 @@ flowchart TB
   - `items.rs`: `folio items`.
   - `status.rs`: `folio status`, the review state of files or a set reported to the terminal as `OSC 7501` records ([the guide](../guides/agent-review.md#review-state-on-the-terminal-tab)). A pure `Watch` decides each report; the command only polls and writes.
   - `refs.rs`: `folio refs` and `folio relink`: the pages of a set that link to a file, the links that no longer work, and repairing a gone branch.
-  - `open.rs`: `folio open <file>` / `--set <name>`, which launches the macOS app.
+  - `open.rs`: `folio open <file>` / `--set <name>`, which launches the macOS app (on Windows the client that `FOLIO_APP` names).
 - `mcp.rs`: the MCP server (JSON-RPC over stdio) that the app's binary becomes with `Folio --mcp`. See [MCP](../mcp.md).
 - `skill.rs`: the agent skill that ships in the binary, and where each agent keeps skills. See [the agent skill](macos-app.md#agent-skill).
-- `live.rs`: the Unix socket (`<config>/app.sock`) between the MCP server and the running app. libfolio serves it and calls back into Swift (`AppServer.swift`). See [the app socket](../mcp.md#the-app-socket).
+- `live.rs`: the Unix socket (`<config>/app.sock`) between the MCP server and the running app. libfolio serves it and calls back into Swift (`AppServer.swift`), or into the Windows client (`AppLink.cs`; a Unix domain socket there too, through `uds_windows`). See [the app socket](../mcp.md#the-app-socket).
+
+## Windows client (experimental, `windows/`)
+
+A native .NET/WPF client on the engine as a DLL (rendered preview, sets, cards), kept apart from the product: it has its own workflow (`.github/workflows/windows.yml`, only when `windows/**` or `frontend/**` changes) and is not part of `./scripts/verify.sh` or the required `test` check; its self-test pictures are put on every pull request it runs for, no label needed. Its MCP server is `Folio.Wpf.exe --mcp`, behind the same Allow MCP Clients switch as the macOS app (the MCP… button). It follows the same layers as the macOS app: the rules go in `Folio.Core` (unit tests, run on Linux too), `Folio.Wpf` only draws and wires (its `--self-test` runs on the Windows runner). Check it with `windows/verify.sh`; `windows/README.md` has the layers and what the checks cover. Do not make the macOS app, the Rust crate or the shared workflows depend on it.
 
 ## Frontend (`frontend/src/`)
 

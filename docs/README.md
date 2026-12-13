@@ -19,7 +19,7 @@ still open. Start with the page for your question; each page links to the ones i
 
 ## How it is built
 
-- [Overview](architecture/overview.md): the Rust engine and CLI, the frontend, design tokens.
+- [Overview](architecture/overview.md): the Rust engine and CLI, the Windows client, the frontend, design tokens.
 - [The macOS app](architecture/macos-app.md): windows, FolioKit, the source editor, scrolling, wiki mode's types.
 - [Where Swift code goes](architecture/app-layers.md): the three layers and how each is tested.
 - [The native preview](architecture/preview.md).

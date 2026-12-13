@@ -55,6 +55,7 @@ Read only the pages for the area you are changing. Each lists the types, the rul
 |---|---|
 | Any Swift in `macos/` | [docs/architecture/app-layers.md](docs/architecture/app-layers.md): where code goes and how it is tested |
 | Rust modules, the CLI (`src/commands/`), the frontend, design tokens | [docs/architecture/overview.md](docs/architecture/overview.md) |
+| The Windows client (`windows/`) | [docs/architecture/overview.md](docs/architecture/overview.md#windows-client-experimental-windows) and `windows/README.md` |
 | Windows, `FolioDocument`, `Workspace`, FolioKit, the source editor, scrolling, the set window and toolbar, recents | [docs/architecture/macos-app.md](docs/architecture/macos-app.md) |
 | The preview (`Preview/`, `PreviewBuilder`, `PreviewText`, `DiagramPage`) | [docs/architecture/preview.md](docs/architecture/preview.md) |
 | Cards, the comments pane, focus, the Comment button, undo of annotation actions | [docs/architecture/annotation-ui.md](docs/architecture/annotation-ui.md), and [docs/features/inline-comments.md](docs/features/inline-comments.md) for inline cards |
