@@ -76,7 +76,7 @@ Every annotation, regardless of kind or source, shares a common envelope:
 | `context_before` | string  | yes      | The verbatim text immediately preceding the target in the source. Used for anchoring. Minimum 20 characters where possible. |
 | `target`         | string  | kind-dependent | The exact text in the source that this annotation refers to. Required (and not empty) for `replace`, `delete`, `highlight`. Null for `insert` and `comment`. |
 | `replacement`    | string  | kind-dependent | The proposed replacement text. Required for `replace` and `insert`, and not empty for `insert` (an empty one for `replace` deletes the target). Null otherwise. |
-| `comment`        | string  | no       | Human-readable rationale or review note. Optional for all kinds. |
+| `comment`        | string  | no       | Human-readable rationale or review note. Required, with some text (not only spaces), for `comment`; optional for the other kinds. |
 | `created`        | string  | yes      | ISO 8601 timestamp. |
 | `resolved`       | boolean | yes      | `false` while pending. `true` once accepted, rejected, or dismissed. |
 | `resolved_as`    | string  | no       | Set on resolution. One of `accepted`, `rejected`, `dismissed`: a comment is `dismissed`, a suggestion or highlight is `accepted` or `rejected`. `resolved` is still read but never written. |

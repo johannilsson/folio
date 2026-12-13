@@ -71,6 +71,9 @@ pub fn apply(mut sidecar: Sidecar, edit: Edit) -> Result<Edited, String> {
             }
         }
         Edit::AddComment { context_before, target, comment, author, source } => {
+            if comment.trim().is_empty() {
+                return Err("`comment` is required (a comment with some text)".into());
+            }
             let id = fresh_id(|c| sidecar.annotations.iter().any(|a| a.id == c), "ann_");
             sidecar.annotations.push(Annotation::pending(
                 id.clone(),
@@ -101,7 +104,12 @@ pub fn apply(mut sidecar: Sidecar, edit: Edit) -> Result<Edited, String> {
             created = Some(reply_id);
         }
         Edit::EditComment { id, comment } => {
-            find(&mut sidecar, &id)?.comment = Some(comment);
+            let ann = find(&mut sidecar, &id)?;
+            // A suggestion's note may be cleared; a comment is nothing without its text.
+            if ann.kind == AnnotationKind::Comment && comment.trim().is_empty() {
+                return Err("`comment` is required (a comment with some text)".into());
+            }
+            ann.comment = Some(comment);
         }
     }
     Ok(Edited { sidecar, id: created })
@@ -193,6 +201,21 @@ mod tests {
             let json = format!(r#"{{"op":"reply","id":"c1","body":"{body}","author":"me","source":"local"}}"#);
             assert!(apply(sidecar(), edit(&json)).is_err());
         }
+    }
+
+    #[test]
+    fn an_empty_or_blank_comment_is_refused() {
+        for comment in ["", "  \\n"] {
+            let add = format!(
+                r#"{{"op":"add_comment","context_before":"x","comment":"{comment}","author":"me","source":"local"}}"#
+            );
+            assert!(apply(sidecar(), edit(&add)).is_err());
+            let change = format!(r#"{{"op":"edit_comment","id":"c1","comment":"{comment}"}}"#);
+            assert!(apply(sidecar(), edit(&change)).is_err());
+        }
+        // A suggestion's note is optional, so it may be cleared.
+        let cleared = apply(sidecar(), edit(r#"{"op":"edit_comment","id":"r1","comment":""}"#)).unwrap();
+        assert_eq!(cleared.sidecar.annotations[1].comment.as_deref(), Some(""));
     }
 
     #[test]
