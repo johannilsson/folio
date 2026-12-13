@@ -71,7 +71,7 @@ flowchart TB
 - `sidecar.rs`: the Annotation and Sidecar types and the [anchoring](../reference/sidecar-format.md#anchoring) algorithm.
 - `edit.rs`: the editor's actions on a sidecar (resolve, add comment, reply, edit comment, restore for undo). They are applied to what is on disk so an agent's concurrent writes survive. The app's `AnnotationStore` calls it through `folio_edit`.
 - `accept.rs`: accepting: anchoring, reverse-order patch application, marking resolved (`folio accept` and `folio_accept`).
-- `changes.rs`: what changed since a time (new annotations, replies, resolutions; optional `exclude_author`), from the timestamps the sidecar holds (`folio changes` and the MCP tool `annotations_since`).
+- `changes.rs`: what changed since a time (new annotations, replies, resolutions; optional `exclude_author`), from the timestamps the sidecar holds (`folio changes` and the MCP tool `annotations_since`). The times are compared as text, so a `since` that is not a UTC time (`2026-01-01T10:00:00Z`, or a bare date) is refused rather than misread. So is a file that is not there: a mistyped path would otherwise report no changes on every poll.
 - `location.rs`:
   - `folio_path`: the sidecar is `<git root, else the file's folder>/.folio/<path relative to root>.folio`, wherever the command runs (`detect_root`, `folio_path_in`). The CLI, sets, MCP and the app use the same rule.
   - `repo_identity`: the repo (origin's last path segment, else the main checkout's folder) and branch of a root, read from `.git` without running `git`. It names a worktree by its repo and branch, never by its folder.
@@ -87,14 +87,16 @@ flowchart TB
   - the `folio://` links in a page (`references`) and whether one points at a file (`FolioLink::points_to`);
   - `resolve`, `dead_reason`, `moved_to`: why a link does not work among a set's files.
 
-  `folio items`, `folio refs` (`--dead`), `folio relink` and the C API (`folio_open_items`, `folio_tick_item`) use it.
+  `folio items`, `folio refs` (`--dead`), `folio relink` and the C API (`folio_open_items`, `folio_tick_item`, `folio_references`, `folio_parse_link`) use it.
 - `commands/`: the CLI subcommands, thin over the engine.
   - `set.rs`: `folio set add / rm / list` (`--folder` for a folder).
   - `link.rs`: `folio link`, as a `folio://` link naming repo, branch and path. It links an annotation, a passage (with `--passage`) or, with neither, the document.
   - `items.rs`: `folio items`.
+  - `status.rs`: `folio status`, the review state of files or a set reported to the terminal as `OSC 7501` records ([the guide](../guides/agent-review.md#review-state-on-the-terminal-tab)). A pure `Watch` decides each report; the command only polls and writes.
   - `refs.rs`: `folio refs` and `folio relink`: the pages of a set that link to a file, the links that no longer work, and repairing a gone branch.
   - `open.rs`: `folio open <file>` / `--set <name>`, which launches the macOS app.
 - `mcp.rs`: the MCP server (JSON-RPC over stdio) that the app's binary becomes with `Folio --mcp`. See [MCP](../mcp.md).
+- `skill.rs`: the agent skill that ships in the binary, and where each agent keeps skills. See [the agent skill](macos-app.md#agent-skill).
 - `live.rs`: the Unix socket (`<config>/app.sock`) between the MCP server and the running app. libfolio serves it and calls back into Swift (`AppServer.swift`). See [the app socket](../mcp.md#the-app-socket).
 
 ## Frontend (`frontend/src/`)
@@ -102,11 +104,15 @@ flowchart TB
 Only the page a hidden web view loads (`diagram.html`). There is no editor in it.
 
 - `diagram.ts`: `window.__folioMermaid` draws a diagram (the app photographs it), and `window.__folioHighlight` gives the highlight.js scopes of a block of code.
-- `mermaid-config.ts`: how mermaid is drawn, in Folio's colours (`tokens.ts`, generated).
+- `mermaid-config.ts`: how mermaid is drawn, in the theme's colours (`tokens.ts`, generated). The app passes the theme's id; one the page does not know is drawn as Folio's.
 
 ## Design tokens (`design/tokens.json`)
 
-Folio's own colours (the text background, cards, avatars, diagrams) in the W3C design tokens format, which Figma and Claude Design can import. `node scripts/tokens.mjs` generates `macos/Sources/FolioKit/Tokens.swift` and `frontend/src/tokens.ts` from it.
+Folio's own colours in the W3C design tokens format, which Figma and Claude Design can import. `node scripts/tokens.mjs` generates `macos/Sources/FolioKit/Tokens.swift` and `frontend/src/tokens.ts` from it.
 
+- `color` holds what is the same in every theme (the avatars).
+- `theme` holds the themes the reader picks from in Folio ▸ Settings… (Folio, Sepia, Solarized, Nord): the text background, cards, floating pieces, diagrams and code, each for light and dark. The first is the default.
+  - Every theme has the tokens of the first, in its order: they are the fields of `Theme` (`FolioKit/Theme.swift`, hand-written), and the script refuses a theme that differs. A new token is a new field there too.
+  - Chrome and the text itself follow the system in every theme.
 - Edit the JSON, never the generated files. `verify.sh` fails when they are out of date.
 - System colours are listed under `system` as samples for design tools only: the app uses them by name.

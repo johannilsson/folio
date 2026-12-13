@@ -9,6 +9,7 @@ use crate::wiki;
 use crate::sidecar::{anchor_raw_utf16, anchor_text, rendered_selection, Sidecar};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::collections::HashMap;
 use std::ffi::{c_char, CStr, CString};
 use std::path::{Path, PathBuf};
 
@@ -104,6 +105,12 @@ fn set_names_json() -> Result<String, String> {
 
 /// The set's files as the app shows them, plus where its manifest lives (to watch it).
 fn set_load_json(name: &str) -> Result<String, String> {
+    set_load_known_json(name, None)
+}
+
+/// The set, its folders' files walked on disk or, for a folder in `known` (the app watches it and knows what
+/// it holds), the files given there.
+fn set_load_known_json(name: &str, known: Option<&HashMap<PathBuf, Vec<PathBuf>>>) -> Result<String, String> {
     let manifest = set::set_path(name).map_err(|e| e.to_string())?;
     let loaded = set::load(name).map_err(|e| e.to_string())?;
     let files: Vec<_> = loaded
@@ -129,7 +136,11 @@ fn set_load_json(name: &str) -> Result<String, String> {
         .folders
         .iter()
         .map(|folder| {
-            let files: Vec<_> = set::folder_files(folder)
+            let files = match known.and_then(|known| known.get(&folder.path)) {
+                Some(paths) => set::described_folder_files(folder, set::known_files(&folder.path, paths)),
+                None => set::folder_files(folder),
+            };
+            let files: Vec<_> = files
                 .into_iter()
                 .map(|file| {
                     json!({
@@ -180,6 +191,16 @@ fn set_delete_json(name: &str) -> Result<String, String> {
 /// lists.
 fn open_items_json(doc: &str, tags: &[String]) -> Result<String, String> {
     Ok(json!({ "items": wiki::open_items_with(doc, tags) }).to_string())
+}
+
+/// The `folio://` links of a markdown page: `{"references": [{line, context, label, url, …}]}`, none in a fenced block.
+fn references_json(doc: &str) -> Result<String, String> {
+    Ok(json!({ "references": wiki::references(doc) }).to_string())
+}
+
+/// `{"link": <the link's target, repo, branch, path and file, as in a reference> | null}`.
+fn parse_link_json(url: &str) -> Result<String, String> {
+    Ok(json!({ "link": wiki::FolioLink::parse(url) }).to_string())
 }
 
 /// `{"doc": <markdown with the item on `line` ticked>}`.
@@ -260,6 +281,26 @@ pub unsafe extern "C" fn folio_open_items(doc: *const c_char, tags_json: *const 
     })())
 }
 
+/// Returns `{"references": [...]}`, the `folio://` links of the markdown `doc` as `folio refs` finds them,
+/// or `{"error": ...}`. Free with `folio_free`.
+///
+/// # Safety
+/// `doc` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn folio_references(doc: *const c_char) -> *mut c_char {
+    finish((|| references_json(arg(doc)?))())
+}
+
+/// Returns `{"link": {...}}`, the `folio://` link `url` as the engine reads it, `{"link": null}` when it
+/// is not one, or `{"error": ...}`. Free with `folio_free`.
+///
+/// # Safety
+/// `url` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn folio_parse_link(url: *const c_char) -> *mut c_char {
+    finish((|| parse_link_json(arg(url)?))())
+}
+
 /// Returns `{"doc": <markdown>}` with the task item on `line` (1-based) ticked, or `{"error": ...}` when
 /// that line is not an open task item. Free with `folio_free`.
 ///
@@ -296,6 +337,30 @@ pub unsafe extern "C" fn folio_set_names() -> *mut c_char {
 #[no_mangle]
 pub unsafe extern "C" fn folio_set_load(name: *const c_char) -> *mut c_char {
     finish((|| set_load_json(arg(name)?))())
+}
+
+/// The set as `folio_set_load` gives it, without walking the folders the app watches: `known_json` maps a
+/// folder's path to the markdown files known to be in it (`{"<folder>": ["<file>", …]}`). A folder not in it
+/// (one just added to the set) is walked. Free with `folio_free`.
+///
+/// # Safety
+/// `name` and `known_json` must be valid NUL-terminated UTF-8 strings.
+#[no_mangle]
+pub unsafe extern "C" fn folio_set_load_known(name: *const c_char, known_json: *const c_char) -> *mut c_char {
+    finish((|| {
+        let known: HashMap<PathBuf, Vec<PathBuf>> = serde_json::from_str(arg(known_json)?).map_err(|e| e.to_string())?;
+        set_load_known_json(arg(name)?, Some(&known))
+    })())
+}
+
+/// The markdown files under `path`, found as a set folder's are (`set::scan_folder`), in its order:
+/// `{"files": [...]}`. Free with `folio_free`.
+///
+/// # Safety
+/// `path` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn folio_scan_folder(path: *const c_char) -> *mut c_char {
+    finish((|| Ok(json!({ "files": set::scan_folder(Path::new(arg(path)?)) }).to_string()))())
 }
 
 /// Adds the files in `files_json` (an array of paths) to the set, creating it if needed.
@@ -444,6 +509,35 @@ pub unsafe extern "C" fn folio_mcp_snippets(exe: *const c_char) -> *mut c_char {
     })())
 }
 
+fn skill_json(places: &[crate::skill::Place]) -> String {
+    let list: Vec<_> = places
+        .iter()
+        .map(|p| json!({ "name": p.name, "file": p.file, "state": p.state.id() }))
+        .collect();
+    json!({ "state": crate::skill::overall(places).id(), "places": list }).to_string()
+}
+
+/// Whether the Folio agent skill is installed for the agents found: `{"state": "missing" | "outdated" |
+/// "current", "places": [{"name", "file", "state"}]}`. Free with `folio_free`.
+#[no_mangle]
+pub extern "C" fn folio_skill_status() -> *mut c_char {
+    finish((|| {
+        let home = crate::skill::home().map_err(|e| e.to_string())?;
+        Ok(skill_json(&crate::skill::places(&home)))
+    })())
+}
+
+/// Installs (or updates) the skill this build ships for the agents found; same result as
+/// `folio_skill_status`, after. Free with `folio_free`.
+#[no_mangle]
+pub extern "C" fn folio_skill_install() -> *mut c_char {
+    finish((|| {
+        let home = crate::skill::home().map_err(|e| e.to_string())?;
+        let places = crate::skill::install(&home).map_err(|e| e.to_string())?;
+        Ok(skill_json(&places))
+    })())
+}
+
 /// Frees a string returned by any `folio_*` function.
 ///
 /// # Safety
@@ -461,6 +555,14 @@ mod tests {
     use serde_json::Value;
 
     const DOC: &str = "# Title\n\nThe quick **brown** fox jumps.\n";
+
+    #[test]
+    fn parse_link_gives_the_fields_a_reference_carries() {
+        let out: Value = serde_json::from_str(&parse_link_json("folio://passage?repo=r&path=a.md&q=rotate%20it&before=We%20").unwrap()).unwrap();
+        assert_eq!(out["link"], serde_json::json!({"kind": "passage", "text": "rotate it", "before": "We ", "repo": "r", "path": "a.md"}));
+        let out: Value = serde_json::from_str(&parse_link_json("folio://set/x").unwrap()).unwrap();
+        assert!(out["link"].is_null());
+    }
 
     #[test]
     fn anchor_matches_direct_call_in_both_modes() {
@@ -555,6 +657,17 @@ mod tests {
     }
 
     #[test]
+    fn references_go_through_the_json_api_and_skip_fenced_blocks() {
+        let link = "folio://annotation/c3d4?repo=svc&path=docs/t.md";
+        let doc = format!("# Threat model\n\nAsked [Priya]({link}).\n\n```\n[shown]({link})\n```\n");
+        let out: Value = serde_json::from_str(&references_json(&doc).unwrap()).unwrap();
+        let refs = out["references"].as_array().unwrap();
+        assert_eq!(refs.len(), 1);
+        assert_eq!((refs[0]["line"].as_u64(), refs[0]["context"].as_str()), (Some(3), Some("Threat model")));
+        assert_eq!((refs[0]["label"].as_str(), refs[0]["url"].as_str()), (Some("Priya"), Some(link)));
+    }
+
+    #[test]
     fn sets_round_trip_through_the_json_api() {
         let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
         let tmp = std::env::temp_dir().join(format!("folio-ffi-sets-{}", std::process::id()));
@@ -639,6 +752,14 @@ mod tests {
         assert_eq!(file["group"], "wiki");
         // Inside repo b, so its sidecar is under b/.folio, as `folio annotate` would write it.
         assert!(std::path::Path::new(file["folio_path"].as_str().unwrap()).ends_with("b/.folio/wiki/two.md.folio"));
+        // A folder the app watches is not walked: its files are the ones it knows of. One it does not, is.
+        std::fs::write(wiki.join("three.md"), "").unwrap();
+        let known_names = |known: HashMap<PathBuf, Vec<PathBuf>>| -> Vec<Value> {
+            let loaded: Value = serde_json::from_str(&set_load_known_json("demo", Some(&known)).unwrap()).unwrap();
+            loaded["folders"][0]["files"].as_array().unwrap().iter().map(|f| f["name"].clone()).collect()
+        };
+        assert_eq!(known_names(HashMap::from([(wiki.clone(), vec![wiki.join("two.md")])])), vec![json!("two.md")]);
+        assert_eq!(known_names(HashMap::new()), vec![json!("three.md"), json!("two.md")]);
         crate::set::remove_files("demo", &[wiki]).unwrap();
 
         let removed: Value = serde_json::from_str(&set_remove_json("demo", &a_json).unwrap()).unwrap();

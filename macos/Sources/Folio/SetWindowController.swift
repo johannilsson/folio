@@ -11,9 +11,6 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
 
     private var sidebarSplitItem: NSSplitViewItem?
 
-    /// The open items of the set, in place of the editor while the Open row is chosen.
-    let openList = OpenListView()
-    private(set) var openListShown = false
     /// The open items of each file, by file id; a file is read again when it changes.
     private var pageItems: [String: [OpenItem]] = [:]
     /// The tags `pageItems` were read with: a set that gains or loses one is read again.
@@ -40,6 +37,17 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
     /// The files of the set's folders when last looked, by id, to tell what came and went.
     private var folderNames: [String: String] = [:]
 
+    /// What the window can show in place: a file of the set.
+    enum Place: Equatable {
+        case file(String)
+    }
+    /// Where the window has been, for Go ▸ Back and Forward and the toolbar's arrows.
+    private(set) var history = NavigationHistory<Place>()
+    private static let backID = NSToolbarItem.Identifier("back")
+    private static let forwardID = NSToolbarItem.Identifier("forward")
+    private let backItem = NSToolbarItem(itemIdentifier: SetWindowController.backID)
+    private let forwardItem = NSToolbarItem(itemIdentifier: SetWindowController.forwardID)
+
     /// Shows the sidebar if the user (or the saved layout) had collapsed it.
     func showSidebar() {
         sidebarSplitItem?.isCollapsed = false
@@ -57,7 +65,8 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
     // The sidebar runs to the top of the window, as in Finder, Notes and Preview: the
     // sidebar button sits in its top strip, and the toolbar after the tracking separator
     // belongs to the editor.
-    override var leadingToolbarItems: [NSToolbarItem.Identifier] { [.toggleSidebar, .sidebarTrackingSeparator] }
+    // Back and forward come first over the editor, as in Finder.
+    override var leadingToolbarItems: [NSToolbarItem.Identifier] { [.toggleSidebar, .sidebarTrackingSeparator, Self.backID, Self.forwardID] }
     // The Open pane is an inspector, as in Xcode: a second tracking separator follows its divider, so the
     // editor's buttons stay over the editor and the pane's button sits at the trailing edge, over the pane
     // while it is open.
@@ -72,6 +81,8 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
             return NSTrackingSeparatorToolbarItem(identifier: id, splitView: split.splitView, dividerIndex: 1)
         }
         if id == Self.openPaneID { return openPaneItem }
+        if id == Self.backID { return backItem }
+        if id == Self.forwardID { return forwardItem }
         return super.toolbar(toolbar, itemForItemIdentifier: id, willBeInsertedIntoToolbar: flag)
     }
 
@@ -80,6 +91,7 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
         let workspace = Workspace(set: info)
         sidebar = SidebarViewController(workspace: workspace)
         currentID = workspace.entries[0].document.id
+        history = NavigationHistory(.file(currentID))
         super.init(workspace: workspace, fullHeightSidebar: true)
 
         // The editor goes in the content pane of a split view, with the sidebar beside it.
@@ -93,15 +105,6 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
             scrollHost.bottomAnchor.constraint(equalTo: contentRoot.bottomAnchor),
             scrollHost.leadingAnchor.constraint(equalTo: contentRoot.leadingAnchor),
             scrollHost.trailingAnchor.constraint(equalTo: contentRoot.trailingAnchor),
-        ])
-        openList.translatesAutoresizingMaskIntoConstraints = false
-        openList.isHidden = true
-        contentRoot.addSubview(openList)
-        NSLayoutConstraint.activate([
-            openList.topAnchor.constraint(equalTo: contentRoot.topAnchor),
-            openList.bottomAnchor.constraint(equalTo: contentRoot.bottomAnchor),
-            openList.leadingAnchor.constraint(equalTo: contentRoot.leadingAnchor),
-            openList.trailingAnchor.constraint(equalTo: contentRoot.trailingAnchor),
         ])
         content.view = contentRoot
         let split = NSSplitViewController()
@@ -148,10 +151,6 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
         sidebar.onAdd = { [weak self] in self?.addFilesToSet(nil) }
         sidebar.onRemove = { [weak self] id in self?.remove(id) }
         sidebar.onMoveGroup = { [weak self] group, to in self?.moveGroup(group, to: to) }
-        sidebar.onOpenList = { [weak self] in self?.showOpenList() }
-        openList.onTick = { [weak self] entry in self?.tickOpenItem(entry) }
-        openList.onOpen = { [weak self] entry in self?.openItem(entry) }
-        openList.onLink = { [weak self] url in self?.follow(openListLink: url) }
         openPane.onTick = { [weak self] entry in self?.tickOpenItem(entry) }
         openPane.onOpen = { [weak self] entry in self?.openItem(entry) }
         openPane.onScope = { [weak self] scope in self?.setOpenScope(scope) }
@@ -161,6 +160,19 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
         openPaneItem.target = self
         openPaneItem.action = #selector(toggleOpenPane(_:))
         openPaneItem.isBordered = true
+        for (item, label, symbol, action) in [
+            (backItem, "Back", "chevron.left", #selector(goBack(_:))),
+            (forwardItem, "Forward", "chevron.right", #selector(goForward(_:))),
+        ] {
+            item.label = label
+            item.toolTip = label
+            item.image = NSImage(systemSymbolName: symbol, accessibilityDescription: label)
+            item.target = self
+            item.action = action
+            item.isBordered = true
+            item.autovalidates = false
+        }
+        syncHistoryButtons()
         // Opened or closed by the button, the menu or dragging its divider: the button and the list follow.
         openPaneObservation = paneItem.observe(\.isCollapsed) { [weak self] _, _ in
             MainActor.assumeIsolated { self?.openPaneChanged() }
@@ -199,8 +211,12 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
     }
 
     /// Opens a file of the set in the editor, in place. `completion` runs once the new file is shown.
-    func openFile(_ id: String, completion: (() -> Void)? = nil) {
-        hideOpenList()
+    /// `recording`: false when Back or Forward goes there, so the history is not changed.
+    func openFile(_ id: String, recording: Bool = true, completion: (() -> Void)? = nil) {
+        if recording, workspace.document(id: id) != nil {
+            history.visit(.file(id))
+            syncHistoryButtons()
+        }
         guard id != currentID, let entry = workspace.entries.first(where: { $0.document.id == id }) else {
             completion?()
             return
@@ -248,6 +264,7 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
         scrollHost.preview.refreshLinks()
         for id in pageReferences.keys where now[id] == nil { pageReferences[id] = nil }
         for id in pageItems.keys where workspace.document(id: id) == nil { pageItems[id] = nil }
+        pruneHistory()
         updateOpenItems()
         updateBacklinks()
         if !workspace.entries.contains(where: { $0.document.id == currentID }), let first = workspace.entries.first {
@@ -257,7 +274,43 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
         }
     }
 
-    // MARK: the Open list
+    // MARK: back and forward
+
+    /// Go ▸ Back (⌘[) and the toolbar's arrow: the file shown before.
+    @objc func goBack(_ sender: Any?) {
+        guard let place = history.goBack() else { return }
+        show(place)
+    }
+
+    /// Go ▸ Forward (⌘]).
+    @objc func goForward(_ sender: Any?) {
+        guard let place = history.goForward() else { return }
+        show(place)
+    }
+
+    private func show(_ place: Place) {
+        switch place {
+        case .file(let id): openFile(id, recording: false)
+        }
+        syncHistoryButtons()
+    }
+
+    /// Files taken out of the set cannot be gone back to.
+    private func pruneHistory() {
+        history.remove { place in
+            switch place {
+            case .file(let id): return workspace.document(id: id) == nil
+            }
+        }
+        syncHistoryButtons()
+    }
+
+    private func syncHistoryButtons() {
+        backItem.isEnabled = history.canGoBack
+        forwardItem.isEnabled = history.canGoForward
+    }
+
+    // MARK: open items
 
     /// The open items of every file of the set, read again for a file that changed.
     func updateOpenItems() {
@@ -272,12 +325,8 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
             entries += (pageItems[id] ?? []).map { OpenEntry(pageID: id, page: entry.name, item: $0) }
         }
         openEntries = entries
-        openList.tags = workspace.tags
         openPane.tags = workspace.tags
-        openList.entries = entries
-        sidebar.openCount = entries.count
         updateOpenPane()
-        if openListShown, entries.isEmpty { hideOpenList() }
         // The cards list the items that are about their annotation.
         let onCards = computeCardItems()
         if onCards != cardItems {
@@ -357,42 +406,10 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
         return image
     }
 
-    /// Shows the list in place of the editor.
-    func showOpenList() {
-        // What was typed in a file is on disk by now: read every file again.
-        pageItems = [:]
-        updateOpenItems()
-        guard !openEntries.isEmpty else { return }
-        openListShown = true
-        openList.isHidden = false
-        scrollHost.isHidden = true
-        window?.subtitle = "Open items"
-        sidebar.selectOpenList()
-    }
-
-    /// Back to the editor, on the file it was on.
-    func hideOpenList() {
-        guard openListShown else { return }
-        openListShown = false
-        openList.isHidden = true
-        scrollHost.isHidden = false
-        if let entry = workspace.entries.first(where: { $0.document.id == currentID }) { window?.subtitle = subtitle(of: entry) }
-        sidebar.select(currentID)
-    }
-
     /// Opens the file the item is in, with the start of its words selected.
     private func openItem(_ entry: OpenEntry) {
         openFile(entry.pageID) { [weak self] in
             self?.annotations.reveal(passage: String(entry.item.text.prefix(40)), before: "")
-        }
-    }
-
-    /// An address or a Folio link on a row: only web addresses and links into Folio open.
-    private func follow(openListLink url: URL) {
-        if url.scheme == "folio" {
-            follow(url)
-        } else if ["http", "https"].contains(url.scheme?.lowercased() ?? "") {
-            NSWorkspace.shared.open(url)
         }
     }
 
@@ -681,6 +698,12 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
             guard let id = sidebar.selectedID else { return false }
             return workspace.entries.count > 1 && workspace.entries.first { $0.document.id == id }?.inFolder == false
         }
+        if item.action == #selector(toggleOpenPane(_:)) {
+            item.title = MenuTitles.pane("Open Items", shown: openPaneOn)
+            return true
+        }
+        if item.action == #selector(goBack(_:)) { return history.canGoBack }
+        if item.action == #selector(goForward(_:)) { return history.canGoForward }
         return super.validateMenuItem(item)
     }
 

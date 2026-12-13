@@ -115,10 +115,42 @@ public struct PreviewBuilder {
                 place = NSRange(location: whole.location + found.location, length: found.length)
                 linear = true
             } else {
-                place = whole
+                aligned(string, with: whole, attributes(style))
+                return
             }
         }
         emit(string, source: place, linear: linear, attributes(style))
+    }
+
+    /// Text written differently in the file (a curly quote, an entity, an escape): the characters both have
+    /// map one to one, and only those that differ are mapped as a whole, so an annotation on a few words
+    /// is not drawn over the whole run.
+    private mutating func aligned(_ string: String, with whole: NSRange, _ attributes: [NSAttributedString.Key: Any]) {
+        let shown = Array(string.unicodeScalars), written = Array(source.substring(with: whole).unicodeScalars)
+        var inserted = Set<Int>(), removed = Set<Int>()
+        for change in shown.difference(from: written) {
+            switch change {
+            case .insert(let offset, _, _): inserted.insert(offset)
+            case .remove(let offset, _, _): removed.insert(offset)
+            }
+        }
+        // `i`, `j`: scalars into the shown and written text; `at`: the UTF-16 offset of `j` in the file.
+        var i = 0, j = 0, at = whole.location
+        func width(_ scalars: ArraySlice<Unicode.Scalar>) -> Int { scalars.reduce(0) { $0 + UTF16.width($1) } }
+        func text(_ scalars: ArraySlice<Unicode.Scalar>) -> String { String(String.UnicodeScalarView(scalars)) }
+        while i < shown.count || j < written.count {
+            let (a, b) = (i, j)
+            let same = i < shown.count && j < written.count && !inserted.contains(i) && !removed.contains(j)
+            if same {
+                while i < shown.count, j < written.count, !inserted.contains(i), !removed.contains(j) { i += 1; j += 1 }
+            } else {
+                while i < shown.count, inserted.contains(i) { i += 1 }
+                while j < written.count, removed.contains(j) { j += 1 }
+            }
+            let length = width(written[b..<j])
+            if i > a { emit(text(shown[a..<i]), source: NSRange(location: at, length: length), linear: same, attributes) }
+            at += length
+        }
     }
 
     private func attributes(_ style: Style) -> [NSAttributedString.Key: Any] {

@@ -42,6 +42,12 @@ and colours code; the preview and the source editor are `NSTextView`s.
 Those follow an inode, and atomic saves (an editor, an agent, `git`) swap the inode, so a watcher
 loses the file.
 
+A set's folders are the exception: they are watched with FSEvents (`FolderWatcher`), which reports
+paths under a folder, so a file saved by replacing it is still seen. Polling a folder means walking
+it, and a folder that is a whole checkout can hold tens of thousands of folders of build output.
+FSEvents can drop events or lose track of a moved folder; it says so, and the folder is walked
+again then, and once a minute in any case.
+
 ## The document has no undo manager
 
 Undo belongs to the editors: the source's text view and the annotation actions. With a document

@@ -95,6 +95,7 @@ extension SelfTest {
         await check("clicking a live link opens the page in the window") {
             await self.until { win.currentID != indexID && win.window?.subtitle == "research/oauth.md" }
         }
+        let oauthID = win.currentID
         await check("a page opened in a folded folder unfolds it and is highlighted") {
             sidebar.collapsedTitles.isEmpty && sidebar.selectedID == win.currentID
         }
@@ -106,6 +107,30 @@ extension SelfTest {
         await check("unfolding it highlights the page again") { sidebar.selectedID == win.currentID }
         sidebar.choose(indexID)
         await check("and back") { await self.until { win.currentID == indexID && preview.textView.string.contains("WIKI INDEX") } }
+
+        // Back and forward retrace the pages shown, whether a link or the sidebar opened them.
+        func toolbarItem(_ id: String) -> NSToolbarItem? { win.window?.toolbar?.items.first { $0.itemIdentifier.rawValue == id } }
+        await check("the toolbar has Back and Forward after the sidebar's separator, Back on and Forward off") {
+            let ids = win.window?.toolbar?.items.map(\.itemIdentifier.rawValue) ?? []
+            guard let separator = ids.firstIndex(of: NSToolbarItem.Identifier.sidebarTrackingSeparator.rawValue),
+                  let back = ids.firstIndex(of: "back"), let forward = ids.firstIndex(of: "forward") else { return false }
+            return separator < back && back + 1 == forward && toolbarItem("back")?.isEnabled == true && toolbarItem("forward")?.isEnabled == false
+        }
+        win.goBack(nil)
+        await check("Back shows the page the link opened") {
+            await self.until { win.currentID == oauthID && win.window?.subtitle == "research/oauth.md" && sidebar.selectedID == oauthID }
+        }
+        win.goBack(nil)
+        await check("and Back again the page with the link, with nothing further back") {
+            await self.until { win.currentID == indexID && preview.textView.string.contains("WIKI INDEX") }
+                && !win.history.canGoBack && toolbarItem("back")?.isEnabled == false && toolbarItem("forward")?.isEnabled == true
+        }
+        win.goForward(nil)
+        await check("Forward shows the linked page again") { await self.until { win.currentID == oauthID } }
+        sidebar.choose(indexID)
+        await check("going somewhere new drops what was ahead") {
+            await self.until { win.currentID == indexID } && !win.history.canGoForward && toolbarItem("forward")?.isEnabled == false
+        }
         click("oauth › Second part")
         await check("a link with a heading opens the page with the heading selected") {
             await self.until {
@@ -138,7 +163,6 @@ extension SelfTest {
         await check("the sidebar notice says it was added") { sidebar.noticeText?.contains("rotation.md added") == true }
 
         // A file changed while another is shown gets its dot; showing it clears the mark.
-        let oauthID = win.workspace.entries.first { $0.name.hasSuffix("oauth.md") }?.document.id ?? ""
         write("research/oauth.md", "# OAuth\n\nOAUTH CHANGED\n")
         await check("a file changed underneath while another is shown is marked changed") {
             await self.until(seconds: 3) { win.marks[oauthID] == .changed }
@@ -505,45 +529,20 @@ extension SelfTest {
             report("the set opens", false)
             return
         }
-        let sidebar = win.sidebar, list = win.openList
+        let sidebar = win.sidebar
 
         await check("items tagged #waiting, #investigate and #replied are open; plain and ticked ones are not") {
-            sidebar.openRowCount == 5 && win.openEntries.count == 5
+            win.openEntries.count == 5
         }
-        await check("the window opens on a file, not on the list") { !win.openListShown && !win.scrollHost.isHidden }
-
-        sidebar.chooseOpenList()
-        await check("choosing the Open row shows the list in place of the editor") {
-            win.openListShown && win.scrollHost.isHidden && !list.isHidden && sidebar.openRowSelected && win.window?.subtitle == "Open items"
+        await check("the sidebar lists the files only: there is no Open row") {
+            sidebar.fileNames.sorted() == ["other.md", "tasks.md"]
         }
-        await check("it is grouped by tag: replied first, then waiting, then investigate") {
-            list.groupTitles == ["Replied", "Waiting", "Investigate"]
-        }
-        await check("each row has the item's words, and the nested line as its answer") {
-            list.rowTexts == [
-                "Rotation answered\nSam: the family is revoked by the gateway since v3",
-                "Key rotation: asked in review", "Rate limit for unauthenticated refresh",
-                "Compare options", "Token refresh on logout from a second device",
-            ]
-        }
-        await check("and where it is, and the address it waits on") {
-            list.rowPlaces == ["tasks.md:6", "tasks.md:3", "tasks.md:4", "other.md:1", "tasks.md:5"]
-                && list.rowAddresses[1] == "github.com · pull/42" && list.rowAddresses[2] == "github.com · pull/318"
-                && list.rowAddresses[3] == nil
-        }
-        list.grouping = .file
-        await check("by file it is the files, in the order of the sidebar") {
-            list.groupTitles == ["other.md", "tasks.md"]
-        }
-        list.grouping = .tag
-
-        if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] {
-            try? await Task.sleep(nanoseconds: 600_000_000)
-            await snapshot("\(base)-open.png", of: win)
+        await check("each item knows where it is") {
+            Set(win.openEntries.map { "\($0.page):\($0.item.line)" }) == ["tasks.md:6", "tasks.md:3", "tasks.md:4", "other.md:1", "tasks.md:5"]
         }
 
         // Ticking writes the file.
-        list.tick(row: 1)
+        if let entry = win.openEntries.first(where: { $0.item.text == "Key rotation: asked in review" }) { win.tickOpenItem(entry) }
         await check("ticking an item writes [x] in its file and nowhere else") {
             await self.until {
                 let text = disk("tasks.md")
@@ -551,48 +550,33 @@ extension SelfTest {
                     && text.contains("- [x] Done already #waiting")
             }
         }
-        await check("the list and the count lose it") {
-            await self.until { sidebar.openRowCount == 4 && list.rowPlaces == ["tasks.md:6", "tasks.md:4", "other.md:1", "tasks.md:5"] }
+        await check("and the item is no longer open") {
+            await self.until { win.openEntries.count == 4 }
         }
 
         // An item that is not on its line any more is not ticked: the file changed under the list.
         let staleEntry = win.openEntries.first { $0.item.text == "Rate limit for unauthenticated refresh" }
         write("tasks.md", "- [ ] Something new on the first line #investigate\n" + disk("tasks.md"))
-        if let staleEntry { win.openList.onTick(staleEntry) }
+        if let staleEntry { win.tickOpenItem(staleEntry) }
         await check("an item that moved is not ticked in the place it was") {
             let text = disk("tasks.md")
             return text.contains("- [ ] Something new on the first line #investigate") && text.contains("- [ ] Rate limit for unauthenticated refresh #waiting")
                 && !text.contains("- [x] Something new")
         }
-        await check("and the list reads the file again") {
-            await self.until(seconds: 4) { sidebar.openRowCount == 5 && list.rowTexts.contains("Something new on the first line") }
+        await check("and the items are read again") {
+            await self.until(seconds: 4) { win.openEntries.count == 5 && win.openEntries.contains { $0.item.text == "Something new on the first line" } }
         }
 
         // Clicking where an item is opens the file.
-        list.open(row: list.rowPlaces.firstIndex(of: "other.md:1") ?? 0)
-        await check("clicking where an item is opens its file and leaves the list") {
-            await self.until { !win.openListShown && !win.scrollHost.isHidden && win.window?.subtitle == "other.md" }
-        }
-        await check("the Open row stays, with its count") { sidebar.openRowCount == 5 && !sidebar.openRowSelected }
-        sidebar.chooseOpenList()
-        _ = await until { win.openListShown }
-        let otherID = win.workspace.entries.first { $0.name == "other.md" }?.document.id ?? ""
-        sidebar.choose(otherID)
-        await check("picking a file in the sidebar goes back to the editor") {
-            await self.until { !win.openListShown && !win.scrollHost.isHidden }
+        if let entry = win.openEntries.first(where: { $0.page == "other.md" }) { win.openPane.onOpen(entry) }
+        await check("clicking where an item is opens its file") {
+            await self.until { win.window?.subtitle == "other.md" }
         }
 
-        // Files change underneath: the count and the list follow without a reload.
+        // Files change underneath: the items follow without a reload.
         write("other.md", "- [ ] Compare options #investigate\n- [ ] Ask Anna about key rotation #waiting\n")
-        await check("an item added to a file shows in the count within a moment") {
-            await self.until(seconds: 4) { sidebar.openRowCount == 6 }
-        }
-        sidebar.chooseOpenList()
-        _ = await until { win.openListShown }
-        write("tasks.md", "# Tasks\n\nNothing tagged now.\n")
-        write("other.md", "# Other\n")
-        await check("with no open items left the Open row goes and the list gives way to the editor") {
-            await self.until(seconds: 4) { sidebar.openRowCount == nil && !win.openListShown && !win.scrollHost.isHidden }
+        await check("an item added to a file is open within a moment") {
+            await self.until(seconds: 4) { win.openEntries.count == 6 }
         }
 
         win.performDeleteSet()
@@ -680,13 +664,15 @@ extension SelfTest {
         }
         let menuItem = NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items)
             .first(where: { $0.action == #selector(SetWindowController.toggleOpenPane(_:)) })
-        await check("View has Toggle Open Items with ⇧⌘O") {
-            menuItem?.keyEquivalent == "o" && menuItem?.keyEquivalentModifierMask == [.command, .shift]
+        await check("View has Show Open Items with ⇧⌘O") {
+            guard let menuItem, win.validateMenuItem(menuItem) else { return false }
+            return menuItem.title == "Show Open Items" && menuItem.keyEquivalent == "o" && menuItem.keyEquivalentModifierMask == [.command, .shift]
         }
         win.window?.makeKeyAndOrderFront(nil)
         NSApp.sendAction(#selector(SetWindowController.toggleOpenPane(_:)), to: nil, from: nil)
-        await check("the menu's action opens the pane in the key set window") {
+        await check("the menu's action opens the pane in the key set window, and the item then reads Hide Open Items") {
             await self.until { win.openPaneOn && !pane.isHidden && abs(pane.frame.width - OpenPaneView.width) < 0.5 }
+                && menuItem.map { win.validateMenuItem($0) && $0.title == "Hide Open Items" } == true
         }
         await check("the pane runs up behind the toolbar to the window's top edge, as Preview's inspector does") {
             abs(inWindow(pane).maxY - (win.window?.contentView?.bounds.height ?? 0)) < 0.5 && pane.safeAreaInsets.top > 0

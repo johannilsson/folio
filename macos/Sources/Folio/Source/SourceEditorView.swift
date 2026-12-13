@@ -22,7 +22,15 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     var onFocus: ((String?) -> Void)?
     var onHover: ((String?) -> Void)?
     var emphasized: Set<String> = [] {
-        didSet { if emphasized != oldValue { applyMarks() } }
+        didSet {
+            guard emphasized != oldValue else { return }
+            marks.emphasize(emphasized)
+            applyMarks(changedOnly: true)
+        }
+    }
+    var motionClock: FrameClock? {
+        get { marks.clock }
+        set { marks.clock = newValue }
     }
     var onPointer: (() -> Void)?
 
@@ -42,6 +50,10 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     private var lastLayoutWidth: CGFloat = 0
     /// Room after lines for the cards under them, when the cards are inline.
     private let room = InlineRoom()
+    /// New marks lighting up and gone ones fading out.
+    private let marks = MarkMotion()
+    /// What the marks drew last, so that their motion draws again only what changed.
+    private let painter = MarkPainter()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -49,6 +61,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         textView.textStorage?.delegate = self
         textView.textContainerInset = Self.insets
         textView.layoutManager?.delegate = room
+        marks.redraw = { [weak self] in self?.applyMarks(changedOnly: true) }
         lineNumbers.textView = textView
         textView.onPointer = { [weak self] in self?.onPointer?() }
         textView.onClick = { [weak self] index in self?.clicked(at: index) }
@@ -70,6 +83,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         ranges = [:]
         pending = []
         pendingRange = nil
+        marks.reset()
         replace(with: (try? document.readFile()) ?? "", keepingSelection: false)
         // Undo never reaches into the previous file.
         textView.history.removeAllActions()
@@ -245,6 +259,12 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
 
     // MARK: annotations on the text
 
+    func animateMarks(arriving: Set<String>, leaving: Set<String>) {
+        marks.begin(arriving: arriving, leaving: pending.filter { leaving.contains($0.id) }.compactMap { annotation in
+            ranges[annotation.id].map { (annotation, $0) }
+        })
+    }
+
     func annotationsChanged(_ pending: [Annotation]) {
         self.pending = pending
         reanchor()
@@ -257,10 +277,14 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         reportAnchors()
     }
 
-    /// Draws each annotation over its text without touching the text.
-    private func applyMarks() {
+    /// Draws each annotation over its text without touching the text; with `changedOnly` (the marks moving),
+    /// only where they changed.
+    private func applyMarks(changedOnly: Bool = false) {
         let pendingText = pendingRange.map { NSRange(location: $0.from, length: $0.to - $0.from) }
-        textView.insertPoints = TextSurface.applyMarks(in: textView, pending: pending, ranges: ranges, pendingRange: pendingText, emphasized: emphasized)
+        let drawn = marks.marks(pending: pending, ranges: ranges)
+        textView.insertPoints = TextSurface.applyMarks(in: textView, painter: painter, changedOnly: changedOnly, pending: drawn.pending,
+                                                       ranges: drawn.ranges, pendingRange: pendingText,
+                                                       emphasis: drawn.emphasis, strength: drawn.strength)
         // The text a replace or insert would put in, shown after the struck text / at the marker.
         textView.suggestions = pending.compactMap { annotation in
             guard let range = ranges[annotation.id], let text = annotation.replacement, !text.isEmpty else { return nil }
@@ -350,7 +374,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     private func runFlash() {
         guard let text = flash else { return }
         flash = nil
-        TextSurface.flash(text, in: textView) { [weak self] in self?.applyMarks() }
+        TextSurface.flash(text, in: textView, painter: painter) { [weak self] in self?.applyMarks() }
     }
 
     // MARK: inline cards
@@ -361,6 +385,11 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         guard text.length > 0 else { return nil }
         let line = text.paragraphRange(for: NSRange(location: min(max(0, index), text.length - 1), length: 0))
         return TextSurface.row(ending: line.upperBound - 1, in: textView, room: room)
+    }
+
+    /// The source shows the file itself: a character on screen is the file's.
+    func row(again row: CardLayout.Row) -> CardLayout.Row? {
+        self.row(at: row.end)
     }
 
     func setInlineRoom(_ new: [Int: CGFloat]) -> Bool {

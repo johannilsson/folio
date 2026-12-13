@@ -109,12 +109,12 @@ final class Document {
         }
     }
 
+    /// What `attributesOfItem` would say (it does not follow a link either), read with `lstat`: every file of a
+    /// set is polled several times a second, and the attribute dictionary cost more than the rest of the poll.
     private static func stamp(_ url: URL) -> Stamp {
-        guard let attrs = try? FileManager.default.attributesOfItem(atPath: url.path) else { return Stamp() }
-        return Stamp(
-            modified: attrs[.modificationDate] as? Date,
-            size: (attrs[.size] as? NSNumber)?.intValue,
-            inode: (attrs[.systemFileNumber] as? NSNumber)?.intValue
-        )
+        var info = stat()
+        guard lstat(url.path, &info) == 0 else { return Stamp() }
+        let modified = Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec) + TimeInterval(info.st_mtimespec.tv_nsec) / 1e9)
+        return Stamp(modified: modified, size: Int(info.st_size), inode: Int(info.st_ino))
     }
 }

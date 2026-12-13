@@ -4,7 +4,7 @@ Folio is also an MCP server, built into the app, for Claude Desktop, Codex and o
 
 ## Allowing access
 
-**MCP clients get in only once you allow it.** **Folio ▸ Allow MCP Clients** (or the box at the top of Connect to MCP Clients…) is off until you turn it on, and you can turn it off again at any time.
+**MCP clients get in only once you allow it.** **Allow MCP Clients**, at the top of **Folio ▸ Settings… ▸ Agents**, is off until you turn it on, and you can turn it off again at any time.
 
 - The choice is kept in `<config>/mcp.json` (`allowed`).
 - While it is off, a client that was set up still starts the server, but:
@@ -16,7 +16,7 @@ Folio is also an MCP server, built into the app, for Claude Desktop, Codex and o
 
 ## Connecting a client
 
-**Folio ▸ Connect to MCP Clients…** connects clients, none ahead of the others.
+The **Connect** part of **Folio ▸ Settings… ▸ Agents** connects clients, none ahead of the others.
 
 1. Pick the client: Claude Code, Claude Desktop, Codex, Cursor, or another MCP client.
 2. Folio shows what to run or paste, with this app's path in it. Copy puts it on the pasteboard.
@@ -28,7 +28,7 @@ Folio is also an MCP server, built into the app, for Claude Desktop, Codex and o
 - Restart the client afterwards.
 - Do it again after moving the app: it updates the path.
 
-Behind this window are functions in `src/mcp.rs` that the app calls through libfolio: `client_snippets` (what each client needs) and `connect_claude` / `connect_codex` (Add for Me). They are not MCP tools.
+Behind this tab are functions in `src/mcp.rs` that the app calls through libfolio: `client_snippets` (what each client needs) and `connect_claude` / `connect_codex` (Add for Me). They are not MCP tools.
 
 ## Tools
 
@@ -59,6 +59,7 @@ Tools only take absolute paths to markdown files.
 |---|---|
 | `current_document` | The files open in Folio, the front one first. |
 | `focused_annotation` | The annotation (and its thread) the reader has open: by clicking its card or its text, or by stepping to it. So you can say "answer this one". |
+| `current_selection` | The text the reader has selected in the front window: `text` and `context_before` as rendered text, so they can be passed to `annotate` as `target` and `context_before`; `length`, `truncated` (the text is cut at 4000 characters) and `anchored`. A plain message when nothing is selected. Each window's `selection` is also in the app's `state`. |
 | `reveal` | Brings a file into view, opening it if needed, and focuses one of its annotations. |
 
 ## Adding a tool

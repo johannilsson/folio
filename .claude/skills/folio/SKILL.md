@@ -39,7 +39,7 @@ Folio is a local markdown editor with an AI annotation system. Your job as an ag
 
 ## If the Folio MCP server is connected
 
-When tools named `render`, `annotate`, `focused_annotation` and so on come from a `folio` MCP server (Folio ▸ Connect to MCP Clients… in the app), use them instead of the CLI and of writing the sidecar by hand. The workflow is the same: `render`, then `annotate` with `context_before` and `target` copied from it, then `verify`. `annotate` refuses the whole batch, naming the ones that do not anchor, so fix those and send it again. `reply` answers a thread, and `list_annotations` shows the threads. `annotations_since` (or `folio changes`) polls for what is new: pass the `cursor` it returned as `since`, and your own `author` as `exclude_author` to skip your own writes (optional). `focused_annotation` gives the annotation the person has open, with its thread, so "answer this one" can be done without asking which. Paths must be absolute.
+When tools named `render`, `annotate`, `focused_annotation` and so on come from a `folio` MCP server (Folio ▸ Settings… ▸ Agents in the app), use them instead of the CLI and of writing the sidecar by hand. The workflow is the same: `render`, then `annotate` with `context_before` and `target` copied from it, then `verify`. `annotate` refuses the whole batch, naming the ones that do not anchor, so fix those and send it again. `reply` answers a thread, and `list_annotations` shows the threads. `annotations_since` (or `folio changes`) polls for what is new: pass the `cursor` it returned as `since`, and your own `author` as `exclude_author` to skip your own writes (optional). `focused_annotation` gives the annotation the person has open, with its thread, so "answer this one" can be done without asking which. Paths must be absolute.
 
 ---
 
@@ -186,7 +186,7 @@ folio render <file.md>
 # Create an empty sidecar (if one doesn't exist yet)
 folio init <file.md>
 
-# Check sidecar is valid JSON and schema is correct
+# Check sidecar is valid JSON and schema is correct; --json adds a `sidecar` field with its path, also when the sidecar does not exist yet
 folio check <file.md>
 
 # Append a single annotation without editing JSON directly
@@ -196,6 +196,11 @@ folio annotate <file.md> --kind insert --context-before "rendered text before" -
 
 # List pending annotations (optionally filter by kind or source)
 folio review <file.md> [--kind replace] [--source agent] [--json]
+# With --json, --positions adds where each one anchors: `anchored`, and byte offsets `start` and `end` into the file
+folio review <file.md> --json --positions
+
+# Reply on an annotation's thread; prints the new reply id
+folio reply <file.md> <annotation-id> --body "your reply" [--author your-name] [--source agent]
 
 # What changed since a time (new annotations, replies, resolutions), as JSON with a `cursor` to pass as --since next time.
 # --since is inclusive and optional (omit for everything); --exclude-author is optional (e.g. your own --author).

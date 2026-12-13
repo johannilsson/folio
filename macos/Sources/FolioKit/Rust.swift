@@ -40,6 +40,21 @@ public enum Rust {
         }
     }
 
+    /// The `folio://` links of the markdown, none in a fenced block of code (src/wiki.rs, as `folio refs` finds them).
+    public static func references(in doc: String) throws -> [WikiReferences.Reference] {
+        let out = try object(folio_references(doc))
+        return (out["references"] as? [[String: Any]] ?? []).compactMap { item in
+            guard let line = (item["line"] as? NSNumber)?.intValue, let context = item["context"] as? String,
+                  let label = item["label"] as? String, let link = FolioLink(fields: item) else { return nil }
+            return WikiReferences.Reference(link: link, line: line, context: context, label: label)
+        }
+    }
+
+    /// The fields of the `folio://` link `url` as the engine reads it (src/wiki.rs), nil when it is not one.
+    static func parseLink(_ url: String) throws -> [String: Any]? {
+        try object(folio_parse_link(url))["link"] as? [String: Any]
+    }
+
     /// The markdown with the task item on `line` (1-based) ticked. Throws when that line is not an open item.
     public static func tickItem(in doc: String, line: Int) throws -> String {
         guard let ticked = try object(folio_tick_item(doc, line))["doc"] as? String else {
@@ -75,7 +90,7 @@ public enum Rust {
         folio_mcp_serve()
     }
 
-    /// Whether the person lets MCP clients in (Folio ▸ Allow MCP Clients); off until they turn it on.
+    /// Whether the person lets MCP clients in (Allow MCP Clients in Settings ▸ Agents); off until they turn it on.
     public static var mcpAllowed: Bool {
         folio_mcp_allowed()
     }
@@ -126,6 +141,31 @@ public enum Rust {
         return (config, change)
     }
 
+    // MARK: agent skill
+
+    /// Whether the skill is installed for the agents found.
+    public static func skillStatus() throws -> SkillStatus {
+        try skill(folio_skill_status())
+    }
+
+    /// Installs or updates the skill this build ships, for the agents found.
+    public static func installSkill() throws -> SkillStatus {
+        try skill(folio_skill_install())
+    }
+
+    private static func skill(_ ptr: UnsafeMutablePointer<CChar>?) throws -> SkillStatus {
+        let out = try object(ptr)
+        guard let state = (out["state"] as? String).flatMap(SkillStatus.State.init(rawValue:)),
+              let list = out["places"] as? [[String: Any]] else {
+            throw RustError(description: "unexpected result from libfolio")
+        }
+        let places = list.compactMap { item -> SkillStatus.Place? in
+            guard let name = item["name"] as? String, let file = item["file"] as? String else { return nil }
+            return SkillStatus.Place(name: name, file: file)
+        }
+        return SkillStatus(state: state, places: places)
+    }
+
     // MARK: sets
 
     public struct SetFile {
@@ -172,8 +212,24 @@ public enum Rust {
         try object(folio_set_names())["names"] as? [String] ?? []
     }
 
+    /// The set, its folders walked on disk.
     public static func setLoad(_ name: String) throws -> SetInfo {
-        let obj = try object(folio_set_load(name))
+        try setInfo(name, object(folio_set_load(name)))
+    }
+
+    /// The set, without walking the folders in `known` (by path): their files are the ones given, known from
+    /// watching the folder. A folder not in it (one just added to the set) is walked.
+    public static func setLoad(_ name: String, known: [String: [String]]) throws -> SetInfo {
+        let data = try JSONSerialization.data(withJSONObject: known)
+        return try setInfo(name, object(folio_set_load_known(name, String(decoding: data, as: UTF8.self))))
+    }
+
+    /// The markdown files under `folder`, found and ordered as a set folder's are.
+    public static func scanFolder(_ folder: String) throws -> [String] {
+        try object(folio_scan_folder(folder))["files"] as? [String] ?? []
+    }
+
+    private static func setInfo(_ name: String, _ obj: [String: Any]) throws -> SetInfo {
         guard let manifest = obj["manifest"] as? String, let files = obj["files"] as? [[String: Any]] else {
             throw RustError(description: "unexpected set result")
         }

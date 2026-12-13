@@ -12,10 +12,10 @@ enum AnnotationStyle {
     static let cardPadding: CGFloat = 12
     static let avatarSize: CGFloat = 28
 
-    static let cardFill = Tokens.card
+    static let cardFill = AppConfig.color(\.card)
 
     /// Floating pieces over the text (the open card, the comment button, the toast).
-    static let floatFill = Tokens.float
+    static let floatFill = AppConfig.color(\.float)
 
     /// The look of the small things that float over the text, the Comment button and the toast: a
     /// capsule with a hairline edge, lifted off the page by a soft shadow.
@@ -38,6 +38,16 @@ enum AnnotationStyle {
     static let authorFont = NSFont.systemFont(ofSize: 13, weight: .medium)
     static let timeFont = NSFont.systemFont(ofSize: 11)
     static let bodyFont = NSFont.systemFont(ofSize: 12)
+
+    /// Card text greys. On the light card the system's lighter greys wash out, so light mode reads
+    /// one step darker than dark mode: what a card says, the note under its rule, and its times and counts.
+    static let bodyColor = byAppearance(light: .labelColor, dark: .secondaryLabelColor)
+    static let noteColor = byAppearance(light: .secondaryLabelColor, dark: .tertiaryLabelColor)
+    static let metaColor = byAppearance(light: .secondaryLabelColor, dark: .tertiaryLabelColor)
+
+    private static func byAppearance(light: NSColor, dark: NSColor) -> NSColor {
+        NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light }
+    }
 
     // MARK: people
 

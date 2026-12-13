@@ -233,16 +233,77 @@ final class AnnotationCardView: NSView {
     var isInline = false {
         didSet {
             guard isInline != oldValue else { return }
-            layer?.masksToBounds = isInline
+            layer?.masksToBounds = isInline || drawnHeight != nil
             rebuild()
         }
     }
-    /// The height it is drawn at while it opens or folds; the content is laid out in full and cut off.
+    /// The height it is drawn at while it opens, folds, comes or goes; the content is laid out in full and cut off.
     var drawnHeight: CGFloat? {
         didSet {
             guard drawnHeight != oldValue else { return }
             if let drawnHeight { frame.size.height = drawnHeight }
+            layer?.masksToBounds = isInline || drawnHeight != nil
             needsDisplay = true
+        }
+    }
+    /// How far it has faded in while it comes, or out while it goes (1: not moving).
+    var motionAlpha: CGFloat = 1 {
+        didSet { if motionAlpha != oldValue { applyAlpha() } }
+    }
+    /// An accepted suggestion, on its way out: how far its check is drawn, 0 to 1 (nil: not accepted). The
+    /// card's edge turns green and the check takes the place of its buttons.
+    var acceptance: CGFloat? {
+        didSet {
+            guard acceptance != oldValue else { return }
+            for button in [accept, more, collapseButton] { button?.isHidden = acceptance != nil }
+            needsDisplay = true
+        }
+    }
+    /// The dot beside the time of a card with something new from an agent, 0 (none) to 1.
+    var dotLevel: CGFloat = 0 {
+        didSet { if dotLevel != oldValue { needsDisplay = true } }
+    }
+
+    private func applyAlpha() {
+        alphaValue = (isUnanchored ? 0.65 : 1) * motionAlpha
+    }
+
+    /// The entries from `index` on (0 is the annotation, then its replies) are new replies, `alpha` faded in
+    /// and drawn `rise` points below their place. Called after `layoutContent`, which puts them in place, or
+    /// keeps them where the last call put them when it lays nothing out again (`risen`).
+    func moveEntries(from index: Int, alpha: CGFloat, rise: CGFloat) {
+        if let risen, risen.from < entries.count {
+            for entry in entries[risen.from...] {
+                for view in [entry.avatar, entry.name, entry.time] + entry.bodies { view.frame.origin.y -= risen.by }
+            }
+        }
+        risen = nil
+        guard index < entries.count else { return }
+        for entry in entries[index...] {
+            for view in [entry.avatar, entry.name, entry.time] + entry.bodies {
+                view.alphaValue = alpha
+                view.frame.origin.y += rise
+            }
+        }
+        if rise != 0 { risen = (index, rise) }
+    }
+
+    /// It lost its place in the text: it dims and says so, gently; where it goes is the pane's to show.
+    func flagLost() {
+        guard let layer, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
+        let dim = CABasicAnimation(keyPath: "opacity")
+        dim.fromValue = 1
+        dim.toValue = alphaValue
+        dim.duration = CardMotion.glide
+        dim.timingFunction = CAMediaTimingFunction(name: .easeOut)
+        layer.add(dim, forKey: "lost-dim")
+        if let badge {
+            badge.alphaValue = 0
+            NSAnimationContext.runAnimationGroup { context in
+                context.duration = CardMotion.glide
+                context.timingFunction = CAMediaTimingFunction(name: .easeOut)
+                badge.animator().alphaValue = 1
+            }
         }
     }
     /// Folded to its header and one line (an inline card the reader collapsed): who wrote it, when, how
@@ -335,6 +396,11 @@ final class AnnotationCardView: NSView {
     /// Where the thread line goes between entries, in card coordinates: (x, from, to).
     private var lines: [(CGFloat, CGFloat, CGFloat)] = []
     private var rules: [CGRect] = []
+    /// The last layout, kept until what the card shows changes: the controller lays every card out each frame
+    /// while one moves.
+    private var measured = CardLayout.Measured()
+    /// The entries `moveEntries` drew below their place, from which one and by how much.
+    private var risen: (from: Int, by: CGFloat)?
 
     init(annotation: Annotation) {
         self.annotation = annotation
@@ -353,6 +419,7 @@ final class AnnotationCardView: NSView {
         replyBox.onResize = { [weak self] in
             guard let self else { return }
             if !replyBox.trimmed.isEmpty { handlers.keepOpen(self.annotation.id) }
+            measured.forget()
             handlers.relayout()
         }
         replyBox.textView.onCancel = { [weak self] in self?.handlers.blur() }
@@ -385,7 +452,7 @@ final class AnnotationCardView: NSView {
             .font: AnnotationStyle.authorFont, .foregroundColor: NSColor.labelColor,
         ]))
         let timeLabel = label(NSAttributedString(string: AnnotationStyle.time(created), attributes: [
-            .font: AnnotationStyle.timeFont, .foregroundColor: NSColor.tertiaryLabelColor,
+            .font: AnnotationStyle.timeFont, .foregroundColor: AnnotationStyle.metaColor,
         ]))
         for l in [nameLabel, timeLabel] { l.maximumNumberOfLines = 1; l.lineBreakMode = .byTruncatingTail }
         return Entry(avatar: AvatarView(name: name), name: nameLabel, time: timeLabel,
@@ -409,27 +476,29 @@ final class AnnotationCardView: NSView {
         }
         itemRows = []
         entries = []
+        risen = nil
+        measured.forget()
         collapseButton = nil
         gist = nil
         replyCount = nil
 
         if isUnanchored {
             badge = label(NSAttributedString(string: "Not found in document", attributes: [
-                .font: NSFont.systemFont(ofSize: 10), .foregroundColor: NSColor.tertiaryLabelColor,
+                .font: NSFont.systemFont(ofSize: 10), .foregroundColor: AnnotationStyle.metaColor,
             ]))
             addSubview(badge!)
         } else {
             badge = nil
         }
-        alphaValue = isUnanchored ? 0.65 : 1
+        applyAlpha()
 
         let primary: [NSAttributedString]
         if annotation.isComment {
-            primary = [AnnotationStyle.markdown(annotation.comment ?? "", font: AnnotationStyle.bodyFont, color: .secondaryLabelColor)]
+            primary = [AnnotationStyle.markdown(annotation.comment ?? "", font: AnnotationStyle.bodyFont, color: AnnotationStyle.bodyColor)]
         } else {
-            var texts = [NSAttributedString(string: annotation.summary, attributes: bodyAttributes(.secondaryLabelColor))]
+            var texts = [NSAttributedString(string: annotation.summary, attributes: bodyAttributes(AnnotationStyle.bodyColor))]
             if let comment = annotation.comment, !comment.isEmpty {
-                texts.append(AnnotationStyle.markdown(comment, font: AnnotationStyle.bodyFont, color: .tertiaryLabelColor, italic: true))
+                texts.append(AnnotationStyle.markdown(comment, font: AnnotationStyle.bodyFont, color: AnnotationStyle.noteColor, italic: true))
             }
             primary = texts
         }
@@ -437,7 +506,7 @@ final class AnnotationCardView: NSView {
                              ruled: !annotation.isComment && primary.count > 1, isComment: annotation.isComment))
         for reply in annotation.replies ?? [] {
             entries.append(entry(name: reply.author, created: reply.created,
-                                 bodies: [AnnotationStyle.markdown(reply.body, font: AnnotationStyle.bodyFont, color: .secondaryLabelColor)],
+                                 bodies: [AnnotationStyle.markdown(reply.body, font: AnnotationStyle.bodyFont, color: AnnotationStyle.bodyColor)],
                                  ruled: false))
         }
         if isCollapsed, let first = entries.first {
@@ -452,7 +521,7 @@ final class AnnotationCardView: NSView {
             // How many replies, and the references and open items an open card would list.
             if let counts = CardCounts.line(replies: annotation.replies?.count ?? 0, references: references.count, open: items.count) {
                 let count = label(NSAttributedString(string: "·  \(counts)", attributes: [
-                    .font: AnnotationStyle.timeFont, .foregroundColor: NSColor.tertiaryLabelColor,
+                    .font: AnnotationStyle.timeFont, .foregroundColor: AnnotationStyle.metaColor,
                 ]))
                 count.maximumNumberOfLines = 1
                 count.lineBreakMode = .byTruncatingTail
@@ -481,7 +550,7 @@ final class AnnotationCardView: NSView {
         guard !references.isEmpty || !items.isEmpty else { return }
         if !isFocused {
             let count = label(NSAttributedString(string: CardCounts.line(references: references.count, open: items.count) ?? "", attributes: [
-                .font: AnnotationStyle.timeFont, .foregroundColor: NSColor.tertiaryLabelColor,
+                .font: AnnotationStyle.timeFont, .foregroundColor: AnnotationStyle.metaColor,
             ]))
             count.maximumNumberOfLines = 1
             addSubview(count)
@@ -490,7 +559,7 @@ final class AnnotationCardView: NSView {
         }
         func heading(_ title: String) -> PassthroughLabel {
             let heading = label(NSAttributedString(string: title, attributes: [
-                .font: NSFont.systemFont(ofSize: 10, weight: .semibold), .foregroundColor: NSColor.tertiaryLabelColor, .kern: 0.4,
+                .font: NSFont.systemFont(ofSize: 10, weight: .semibold), .foregroundColor: AnnotationStyle.metaColor, .kern: 0.4,
             ]))
             heading.maximumNumberOfLines = 1
             addSubview(heading)
@@ -657,7 +726,10 @@ final class AnnotationCardView: NSView {
     @objc func editComment() {
         guard editor == nil else { return }
         let box = EditBoxView(text: annotation.comment ?? "")
-        box.onResize = { [weak self] in self?.handlers.relayout() }
+        box.onResize = { [weak self] in
+            self?.measured.forget()
+            self?.handlers.relayout()
+        }
         box.onCancel = { [weak self] in self?.endEdit() }
         box.onSave = { [weak self] text in
             guard let self else { return }
@@ -680,9 +752,24 @@ final class AnnotationCardView: NSView {
 
     private static let mainX = AnnotationStyle.cardPadding + AnnotationStyle.avatarSize + 10
 
-    /// Lays the card out at `width` and sets its size; returns the height.
+    /// Lays the card out at `width` and sets its size; returns the height. Laid out at this width before and
+    /// unchanged since, it only takes its size again (`measured`).
     @discardableResult
     func layoutContent(width: CGFloat) -> CGFloat {
+        if let height = measured.height(at: width) {
+            let size = NSSize(width: width, height: drawnHeight ?? height)
+            if frame.size != size {
+                frame.size = size
+                needsDisplay = true
+            }
+            return height
+        }
+        let height = measure(width: width)
+        measured.keep(height, at: width)
+        return height
+    }
+
+    private func measure(width: CGFloat) -> CGFloat {
         let pad = AnnotationStyle.cardPadding
         if isCollapsed, let first = entries.first, let gist {
             return layoutCollapsed(first, gist, width: width)
@@ -691,6 +778,8 @@ final class AnnotationCardView: NSView {
         var y = pad
         lines = []
         rules = []
+        // Every entry goes in its place again.
+        risen = nil
 
         if let badge {
             badge.frame = NSRect(x: pad, y: y, width: width - 2 * pad, height: 13)
@@ -834,7 +923,12 @@ final class AnnotationCardView: NSView {
         let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: 12, yRadius: 12)
         (isFloating ? AnnotationStyle.floatFill : AnnotationStyle.cardFill).setFill()
         path.fill()
-        if isFocused {
+        if let acceptance {
+            path.lineWidth = 1.5
+            NSColor.systemGreen.withAlphaComponent(min(1, 2 * acceptance)).setStroke()
+            path.stroke()
+            drawCheck(acceptance)
+        } else if isFocused {
             path.lineWidth = 1
             NSColor.controlAccentColor.setStroke()
             path.stroke()
@@ -843,12 +937,50 @@ final class AnnotationCardView: NSView {
             NSColor.controlAccentColor.withAlphaComponent(0.4).setStroke()
             path.stroke()
         }
+        // After the time, or after a collapsed card's counts beside it.
+        if dotLevel > 0, let after = replyCount ?? entries.first?.time {
+            NSColor.controlAccentColor.withAlphaComponent(dotLevel).setFill()
+            let size: CGFloat = 6 * (0.6 + 0.4 * dotLevel)
+            NSBezierPath(ovalIn: NSRect(x: after.frame.maxX + 6 + (6 - size) / 2, y: after.frame.midY - size / 2, width: size, height: size)).fill()
+        }
         NSColor.separatorColor.setFill()
-        // Opening or folding, the card is its header and text sliding: the thread line and the rules
-        // under them would be cut off at the moving edge.
-        guard drawnHeight == nil else { return }
+        // Opening or folding in the text, the card is its header and text sliding: the thread line and the
+        // rules under them would be cut off at the moving edge. In the pane a card only grows (a reply, its
+        // reply field), and its thread stays.
+        guard drawnHeight == nil || !isInline else { return }
         for (x, from, to) in lines where to > from { NSRect(x: x, y: from, width: 1, height: to - from).fill() }
         for rule in rules { rule.fill() }
+    }
+
+    /// The check of an accepted suggestion where its buttons were: a green disc, and the tick drawn
+    /// across it as `progress` goes from 0 to 1.
+    private func drawCheck(_ progress: CGFloat) {
+        let pad = AnnotationStyle.cardPadding
+        let size: CGFloat = 20
+        let disc = NSRect(x: bounds.width - pad - size, y: pad, width: size, height: size)
+        let grown = min(1, progress * 2)
+        NSColor.systemGreen.setFill()
+        NSBezierPath(ovalIn: disc.insetBy(dx: size / 2 * (1 - grown), dy: size / 2 * (1 - grown))).fill()
+        // The tick, in two strokes: down to the corner, then up; drawn as far as `progress` has got.
+        let points = [NSPoint(x: disc.minX + 5.5, y: disc.midY + 0.5), NSPoint(x: disc.minX + 8.5, y: disc.midY + 3.5),
+                      NSPoint(x: disc.maxX - 5, y: disc.midY - 3.5)]
+        let lengths = [hypot(points[1].x - points[0].x, points[1].y - points[0].y), hypot(points[2].x - points[1].x, points[2].y - points[1].y)]
+        var left = (lengths[0] + lengths[1]) * max(0, progress * 1.4 - 0.4)
+        guard left > 0 else { return }
+        let tick = NSBezierPath()
+        tick.move(to: points[0])
+        for (index, length) in lengths.enumerated() {
+            let part = min(1, left / length)
+            tick.line(to: NSPoint(x: points[index].x + (points[index + 1].x - points[index].x) * part,
+                                  y: points[index].y + (points[index + 1].y - points[index].y) * part))
+            left -= length
+            if left <= 0 { break }
+        }
+        tick.lineWidth = 2
+        tick.lineCapStyle = .round
+        tick.lineJoinStyle = .round
+        NSColor.white.setStroke()
+        tick.stroke()
     }
 
     /// What opens a link clicked in a card; the self-test swaps it.

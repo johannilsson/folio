@@ -31,7 +31,15 @@ final class PreviewView: NSView, AnnotationSurface {
     private var linkSignature: [String] = []
     var onHover: ((String?) -> Void)?
     var emphasized: Set<String> = [] {
-        didSet { if emphasized != oldValue { applyMarks() } }
+        didSet {
+            guard emphasized != oldValue else { return }
+            marks.emphasize(emphasized)
+            applyMarks(changedOnly: true)
+        }
+    }
+    var motionClock: FrameClock? {
+        get { marks.clock }
+        set { marks.clock = newValue }
     }
     var onPointer: (() -> Void)?
 
@@ -65,11 +73,16 @@ final class PreviewView: NSView, AnnotationSurface {
     private var highlightRequested: Set<String> = []
     /// Room after rows for the cards under them, when the cards are inline.
     private let room = InlineRoom()
+    /// New marks lighting up and gone ones fading out.
+    private let marks = MarkMotion()
+    /// What the marks drew last, so that their motion draws again only what changed.
+    private let painter = MarkPainter()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         textView.delegate = self
         textView.layoutManager?.delegate = room
+        marks.redraw = { [weak self] in self?.applyMarks(changedOnly: true) }
         textView.onPointer = { [weak self] in self?.onPointer?() }
         textView.onClick = { [weak self] index in self?.clicked(at: index) }
         textView.onHover = { [weak self] index in self?.hovered(at: index) }
@@ -88,6 +101,7 @@ final class PreviewView: NSView, AnnotationSurface {
         markdown = ""
         pending = []
         pendingRange = nil
+        marks.reset()
         room.reset()
         setMarkdown((try? document.readFile()) ?? "")
         annotationsChanged([])
@@ -101,6 +115,17 @@ final class PreviewView: NSView, AnnotationSurface {
         rebuild()
         runFlash()
         return true
+    }
+
+    /// How PlantUML is drawn changed (Settings ▸ Diagrams): a block may now be a diagram or code, and one
+    /// drawn before is drawn again the new way.
+    func plantUMLChanged() {
+        guard document != nil else { return }
+        requested = requested.filter { !$0.hasPrefix("plantuml:") }
+        pictures = pictures.filter { !$0.key.hasPrefix("plantuml:") }
+        stand = stand.filter { !$0.key.hasPrefix("plantuml:") }
+        setMarkdown(markdown)
+        rebuild()
     }
 
     private func setMarkdown(_ text: String) {
@@ -299,6 +324,17 @@ final class PreviewView: NSView, AnnotationSurface {
     /// Diagrams are drawn in a look, so a change of appearance draws them again.
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        drawDiagramsAgain()
+    }
+
+    /// The theme changed (Folio ▸ Settings…): diagrams are drawn in it again; the text and code take
+    /// its colours when they are drawn again.
+    func themeChanged() {
+        textView.needsDisplay = true
+        drawDiagramsAgain()
+    }
+
+    private func drawDiagramsAgain() {
         let drawn = requested.filter { $0.hasPrefix("mermaid:") }
         guard !drawn.isEmpty else { return }
         requested.subtract(drawn)
@@ -343,6 +379,12 @@ final class PreviewView: NSView, AnnotationSurface {
     }
 
     // MARK: annotations on the text
+
+    func animateMarks(arriving: Set<String>, leaving: Set<String>) {
+        marks.begin(arriving: arriving, leaving: pending.filter { leaving.contains($0.id) }.compactMap { annotation in
+            ranges[annotation.id].map { (annotation, $0) }
+        })
+    }
 
     func annotationsChanged(_ pending: [Annotation]) {
         self.pending = pending
@@ -447,15 +489,19 @@ final class PreviewView: NSView, AnnotationSurface {
         return copy
     }
 
-    /// Draws each annotation over its text without touching the text.
-    private func applyMarks() {
+    /// Draws each annotation over its text without touching the text; with `changedOnly` (the marks moving),
+    /// only where they changed.
+    private func applyMarks(changedOnly: Bool = false) {
         let pendingText = pendingRange.flatMap { model.displayRange(forSource: NSRange(location: $0.from, length: $0.to - $0.from)) }
-        TextSurface.applyMarks(in: textView, pending: pending, ranges: ranges, pendingRange: pendingText, emphasized: emphasized)
+        let drawn = marks.marks(pending: pending, ranges: ranges)
         // The green text a suggestion would put in is deeper for the annotation in focus or under the mouse.
-        for id in emphasized {
+        var ghosts: [(range: NSRange, alpha: CGFloat)] = []
+        for (id, level) in drawn.emphasis where level > 0.01 {
             guard let ghost = ghostRanges[id], ghost.upperBound <= textView.textStorage?.length ?? 0 else { continue }
-            textView.layoutManager?.addTemporaryAttribute(.backgroundColor, value: NSColor.systemGreen.withAlphaComponent(0.3), forCharacterRange: ghost)
+            ghosts.append((range: ghost, alpha: 0.3 * level))
         }
+        TextSurface.applyMarks(in: textView, painter: painter, changedOnly: changedOnly, pending: drawn.pending, ranges: drawn.ranges,
+                               pendingRange: pendingText, emphasis: drawn.emphasis, strength: drawn.strength, ghosts: ghosts)
     }
 
     // MARK: reports
@@ -577,6 +623,10 @@ final class PreviewView: NSView, AnnotationSurface {
         model.displayLocation(forSource: index, end: false).flatMap { row(display: $0) }
     }
 
+    func row(again row: CardLayout.Row) -> CardLayout.Row? {
+        self.row(display: row.end)
+    }
+
     /// The row of the character at `index` on screen (`PreviewText.row`). Below a painted block, the
     /// cards clear its paint (`PreviewTextView.drawBackground` pads it by 10).
     private func row(display index: Int) -> CardLayout.Row? {
@@ -612,7 +662,7 @@ final class PreviewView: NSView, AnnotationSurface {
     private func runFlash() {
         guard let text = flash else { return }
         flash = nil
-        TextSurface.flash(text, in: textView) { [weak self] in self?.applyMarks() }
+        TextSurface.flash(text, in: textView, painter: painter) { [weak self] in self?.applyMarks() }
     }
 }
 
