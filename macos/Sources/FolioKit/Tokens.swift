@@ -3,6 +3,8 @@ import AppKit
 
 /// Folio's own colours (design/tokens.json). Chrome follows the system and uses system colours instead.
 public enum Tokens {
+    /// The set window's inspector (the Open pane), a shade apart from the text, as Preview's is.
+    public static let inspector = pair(0xEFEFEE, 0x212121)
     /// Who wrote an annotation: You, then the others by a hash of their name.
     public static let avatarYou = color(0x6366F1)
     public static let avatarCyan = color(0x0891B2)
