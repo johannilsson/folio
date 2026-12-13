@@ -4,9 +4,11 @@ import AppKit
 /// the stock ones run to the edge of the line at a line break and a wrap, outside the text column.
 final class PreviewLayoutManager: NSLayoutManager {
     override func fillBackgroundRectArray(_ rectArray: UnsafePointer<NSRect>, count rectCount: Int, forCharacterRange charRange: NSRange, color: NSColor) {
+        let color = AnnotationStyle.textBackground(color)
         // A table's cells are painted the same way and are not text: the stock fill.
         let style = textStorage?.attribute(.paragraphStyle, at: min(charRange.location, max(0, (textStorage?.length ?? 1) - 1)), effectiveRange: nil) as? NSParagraphStyle
         guard let container = textContainers.first, style?.textBlocks.isEmpty ?? true else {
+            color.setFill()
             super.fillBackgroundRectArray(rectArray, count: rectCount, forCharacterRange: charRange, color: color)
             return
         }
@@ -58,6 +60,7 @@ final class PreviewTextView: NSTextView {
         super.init(frame: .zero, textContainer: container)
         isEditable = false
         isSelectable = true
+        selectedTextAttributes = [.backgroundColor: AnnotationStyle.selection]
         drawsBackground = false
         isVerticallyResizable = false
         isHorizontallyResizable = false

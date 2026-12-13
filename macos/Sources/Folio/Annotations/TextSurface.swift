@@ -97,7 +97,8 @@ enum TextSurface {
             }
         }
         if let pendingRange {
-            mark(MarkLook(background: MarkLook.Paint(.purple, 0.4)), pendingRange)
+            // The text being commented on keeps a soft band in the theme's accent while the form has focus.
+            mark(MarkLook(background: MarkLook.Paint(.accent, 0.18)), pendingRange)
         }
         for ghost in ghosts {
             runs.append(MarkRuns.Run(range: ghost.range, look: MarkLook(background: MarkLook.Paint(.green, ghost.alpha))))
@@ -270,11 +271,15 @@ final class MarkPainter {
 /// How a run of a mark looks: its background, and the lines through it and under it.
 private struct MarkLook: Hashable {
     enum Tint: Hashable {
-        case purple, red, green
+        /// `accent` is the theme's accent (its diagrams' accent).
+        case purple, red, green, accent
+
+        private static let themeAccent = AnnotationStyle.accent
 
         var color: NSColor {
             switch self {
             case .purple: return .systemPurple
+            case .accent: return Self.themeAccent
             case .red: return .systemRed
             case .green: return .systemGreen
             }

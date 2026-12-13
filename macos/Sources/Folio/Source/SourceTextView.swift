@@ -1,6 +1,15 @@
 import AppKit
 import FolioKit
 
+/// A layout manager that draws the unfocused selection in the theme's accent (`AnnotationStyle.textBackground`).
+final class SourceLayoutManager: NSLayoutManager {
+    override func fillBackgroundRectArray(_ rectArray: UnsafePointer<NSRect>, count rectCount: Int, forCharacterRange charRange: NSRange, color: NSColor) {
+        let color = AnnotationStyle.textBackground(color)
+        color.setFill()
+        super.fillBackgroundRectArray(rectArray, count: rectCount, forCharacterRange: charRange, color: color)
+    }
+}
+
 /// The markdown source as an `NSTextView`. It is not in a scroll view of its own: the window's
 /// `EditorScrollView` scrolls it with the comments pane beside it, so it is as tall as its text
 /// (`SourceEditorView` sets the height) and its layout is whole-document (TextKit 1), which is
@@ -38,7 +47,7 @@ final class SourceTextView: NSTextView {
         container.widthTracksTextView = true
         container.lineFragmentPadding = 0
         let storage = NSTextStorage()
-        let layout = NSLayoutManager()
+        let layout = SourceLayoutManager()
         storage.addLayoutManager(layout)
         layout.addTextContainer(container)
         super.init(frame: .zero, textContainer: container)
@@ -50,6 +59,7 @@ final class SourceTextView: NSTextView {
         font = MarkdownHighlighter.regular
         textColor = .labelColor
         insertionPointColor = .labelColor
+        selectedTextAttributes = [.backgroundColor: AnnotationStyle.selection]
         // The file is markdown and code: nothing may be changed as it is typed.
         isAutomaticQuoteSubstitutionEnabled = false
         isAutomaticDashSubstitutionEnabled = false
@@ -174,7 +184,7 @@ final class SourceTextView: NSTextView {
                 line = layoutManager.extraLineFragmentRect
             }
             if !line.isEmpty {
-                NSColor.selectedTextBackgroundColor.withAlphaComponent(0.12).setFill()
+                AnnotationStyle.accent.withAlphaComponent(0.08).setFill()
                 NSRect(x: 0, y: line.minY + origin.y, width: bounds.width, height: line.height).intersection(rect).fill()
             }
         }

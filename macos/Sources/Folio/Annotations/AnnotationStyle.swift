@@ -1,7 +1,7 @@
 import AppKit
 import FolioKit
 
-/// Looks shared by the annotation views. Chrome follows the system; Folio's own colour is
+/// Looks shared by the annotation views. Chrome follows the system, with the theme's accent; Folio's own colour is
 /// for content, so the avatars (who wrote it) are purple and blue, and everything else is system grey.
 enum AnnotationStyle {
     /// A card, and the column of cards beside the text: 280 wide with a 24 margin to the window
@@ -16,6 +16,23 @@ enum AnnotationStyle {
 
     /// Floating pieces over the text (the open card, the comment button, the toast).
     static let floatFill = AppConfig.color(\.float)
+
+    /// The theme's accent (its diagrams' accent), in place of the system's: a card in focus, a field
+    /// being typed in, what is new, the file the sidebar shows, links to pages.
+    static let accent = AppConfig.color(\.diagramAccent)
+
+    /// The selection in the text, in the theme's accent instead of the system's blue.
+    static let selection = accent.withAlphaComponent(0.3)
+
+    /// The selection in the text while the text does not have the keyboard (the comment form has it, or
+    /// another window): a soft band in the theme's accent instead of the system's grey.
+    static let blurredSelection = accent.withAlphaComponent(0.18)
+
+    /// The colour a text view's layout manager fills a background with: `blurredSelection` for the
+    /// system's unfocused selection, any other as it is.
+    static func textBackground(_ color: NSColor) -> NSColor {
+        [.unemphasizedSelectedTextBackgroundColor, .unemphasizedSelectedContentBackgroundColor].contains(color) ? blurredSelection : color
+    }
 
     /// The look of the small things that float over the text, the Comment button and the toast: a
     /// capsule with a hairline edge, lifted off the page by a soft shadow.

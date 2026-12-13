@@ -98,7 +98,7 @@ final class ReplyBoxView: NSView {
         let field = NSRect(x: Self.fieldInset, y: 0, width: bounds.width - Self.fieldInset, height: bounds.height)
         let path = NSBezierPath(roundedRect: field.insetBy(dx: 0.5, dy: 0.5), xRadius: 18, yRadius: 18)
         path.lineWidth = focused ? 1.5 : 1
-        (focused ? NSColor.controlAccentColor : NSColor.separatorColor).setStroke()
+        (focused ? AnnotationStyle.accent : NSColor.separatorColor).setStroke()
         path.stroke()
     }
 
@@ -570,7 +570,7 @@ final class AnnotationCardView: NSView {
         referenceViews = [(heading("REFERENCED IN"), 4)]
         for backlink in references {
             let page = label(NSAttributedString(string: backlink.page, attributes: [
-                .font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: NSColor.controlAccentColor,
+                .font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: AnnotationStyle.accent,
             ]))
             page.maximumNumberOfLines = 1
             page.lineBreakMode = .byTruncatingTail
@@ -930,16 +930,16 @@ final class AnnotationCardView: NSView {
             drawCheck(acceptance)
         } else if isFocused {
             path.lineWidth = 1
-            NSColor.controlAccentColor.setStroke()
+            AnnotationStyle.accent.setStroke()
             path.stroke()
         } else if isHovered || isLinked {
             path.lineWidth = 1
-            NSColor.controlAccentColor.withAlphaComponent(0.4).setStroke()
+            AnnotationStyle.accent.withAlphaComponent(0.4).setStroke()
             path.stroke()
         }
         // After the time, or after a collapsed card's counts beside it.
         if dotLevel > 0, let after = replyCount ?? entries.first?.time {
-            NSColor.controlAccentColor.withAlphaComponent(dotLevel).setFill()
+            AnnotationStyle.accent.withAlphaComponent(dotLevel).setFill()
             let size: CGFloat = 6 * (0.6 + 0.4 * dotLevel)
             NSBezierPath(ovalIn: NSRect(x: after.frame.maxX + 6 + (6 - size) / 2, y: after.frame.midY - size / 2, width: size, height: size)).fill()
         }
@@ -1076,7 +1076,7 @@ final class NewCommentView: NSView {
         (isFloating ? AnnotationStyle.floatFill : AnnotationStyle.cardFill).setFill()
         path.fill()
         path.lineWidth = 1
-        NSColor.controlAccentColor.setStroke()
+        AnnotationStyle.accent.setStroke()
         path.stroke()
     }
 }
