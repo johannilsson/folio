@@ -9,11 +9,10 @@ use std::io::{IsTerminal, Write};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-/// What a file's sidecar holds now: the ids of its pending annotations, and how many it has.
+/// What a file's sidecar holds now: the ids of its pending annotations.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Snapshot {
     pub pending: Vec<String>,
-    pub total: usize,
 }
 
 /// One report for a file's record.
@@ -21,8 +20,8 @@ pub struct Snapshot {
 pub enum Report {
     /// Annotations the reader has not looked at since they were added.
     Done { new: usize },
-    /// Annotations waiting on the reader, and the share resolved.
-    Blocked { pending: usize, total: usize },
+    /// Annotations waiting on the reader.
+    Blocked { pending: usize },
     /// Nothing pending: the record goes.
     Clear,
 }
@@ -56,7 +55,7 @@ impl Watch {
         } else if new > 0 {
             Report::Done { new }
         } else {
-            Report::Blocked { pending: now.pending.len(), total: now.total }
+            Report::Blocked { pending: now.pending.len() }
         }
     }
 }
@@ -69,7 +68,7 @@ pub fn snapshot(file: &Path) -> anyhow::Result<Snapshot> {
     }
     let sidecar = Sidecar::load(&path)?;
     let pending = sidecar.annotations.iter().filter(|a| !a.resolved).map(|a| a.id.clone()).collect();
-    Ok(Snapshot { pending, total: sidecar.annotations.len() })
+    Ok(Snapshot { pending })
 }
 
 /// One line of text for a report.
@@ -77,7 +76,8 @@ fn message(report: &Report) -> String {
     match report {
         Report::Done { new: 1 } => "1 new annotation to review".to_string(),
         Report::Done { new } => format!("{new} new annotations to review"),
-        Report::Blocked { pending, total } => format!("{pending} of {total} waiting on you"),
+        Report::Blocked { pending: 1 } => "1 annotation waiting on you".to_string(),
+        Report::Blocked { pending } => format!("{pending} annotations waiting on you"),
         Report::Clear => "nothing pending".to_string(),
     }
 }
@@ -124,10 +124,9 @@ pub fn osc(id: &str, title: &str, report: &Report) -> String {
     let mut pairs = vec![];
     match report {
         Report::Done { .. } => pairs.push("state=done".to_string()),
-        Report::Blocked { pending, total } => {
+        Report::Blocked { .. } => {
             pairs.push("state=blocked".to_string());
             pairs.push("kind=question".to_string());
-            pairs.push(format!("progress={}", (total - pending) * 100 / total.max(&1)));
         }
         Report::Clear => pairs.push("state=clear".to_string()),
     }
@@ -189,37 +188,37 @@ pub fn run(named: &[PathBuf], set_name: Option<&str>, once: bool, interval: u64)
 mod tests {
     use super::*;
 
-    fn snap(pending: &[&str], total: usize) -> Snapshot {
-        Snapshot { pending: pending.iter().map(|s| s.to_string()).collect(), total }
+    fn snap(pending: &[&str]) -> Snapshot {
+        Snapshot { pending: pending.iter().map(|s| s.to_string()).collect() }
     }
 
     #[test]
     fn what_is_pending_at_the_start_is_waiting_on_the_reader() {
-        let first = snap(&["a", "b"], 3);
+        let first = snap(&["a", "b"]);
         let mut watch = Watch::start(&first);
-        assert_eq!(watch.report(&first), Report::Blocked { pending: 2, total: 3 });
+        assert_eq!(watch.report(&first), Report::Blocked { pending: 2 });
     }
 
     #[test]
     fn annotations_added_while_watching_are_new_until_the_reader_resolves_one() {
-        let mut watch = Watch::start(&snap(&["a"], 1));
-        watch.report(&snap(&["a"], 1));
-        assert_eq!(watch.report(&snap(&["a", "b", "c"], 3)), Report::Done { new: 2 });
-        assert_eq!(watch.report(&snap(&["b", "c"], 3)), Report::Blocked { pending: 2, total: 3 });
+        let mut watch = Watch::start(&snap(&["a"]));
+        watch.report(&snap(&["a"]));
+        assert_eq!(watch.report(&snap(&["a", "b", "c"])), Report::Done { new: 2 });
+        assert_eq!(watch.report(&snap(&["b", "c"])), Report::Blocked { pending: 2 });
     }
 
     #[test]
     fn nothing_pending_clears_the_record() {
-        let mut watch = Watch::start(&snap(&["a"], 1));
-        assert_eq!(watch.report(&snap(&[], 1)), Report::Clear);
+        let mut watch = Watch::start(&snap(&["a"]));
+        assert_eq!(watch.report(&snap(&[])), Report::Clear);
     }
 
     #[test]
     fn a_report_is_an_osc_7501_sequence_with_base64_text() {
-        let seq = osc("plan.md-0", "plan.md", &Report::Blocked { pending: 1, total: 4 });
+        let seq = osc("plan.md-0", "plan.md", &Report::Blocked { pending: 1 });
         assert_eq!(
             seq,
-            "\x1b]7501;state=blocked:kind=question:progress=75:id=plan.md-0:app=folio:title=cGxhbi5tZA==:msg=MSBvZiA0IHdhaXRpbmcgb24geW91\x1b\\"
+            "\x1b]7501;state=blocked:kind=question:id=plan.md-0:app=folio:title=cGxhbi5tZA==:msg=MSBhbm5vdGF0aW9uIHdhaXRpbmcgb24geW91\x1b\\"
         );
         assert_eq!(osc("plan.md-0", "plan.md", &Report::Clear), "\x1b]7501;state=clear:id=plan.md-0\x1b\\");
     }
