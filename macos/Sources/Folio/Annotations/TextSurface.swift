@@ -450,6 +450,17 @@ final class InlineRoom: NSObject, NSLayoutManagerDelegate {
         return true
     }
 
+    /// The line fragment holding `glyph` without the room after it: where the line's text is. What is drawn
+    /// for a line (a suggestion's text, the insert marker, the caret's band) keeps to it; the whole fragment
+    /// runs on under the cards.
+    func line(forGlyphAt glyph: Int, in layoutManager: NSLayoutManager) -> NSRect {
+        var glyphs = NSRange()
+        var line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &glyphs)
+        let characters = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        if characters.length > 0, let extra = room[characters.upperBound - 1] { line.size.height -= extra }
+        return line
+    }
+
     /// The text was edited: the rows move with it, as the annotations do.
     func shift(_ map: (Int) -> Int) {
         room = Dictionary(room.map { (map($0.key), $0.value) }, uniquingKeysWith: max)

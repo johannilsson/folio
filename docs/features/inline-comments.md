@@ -149,7 +149,10 @@ The room is `InlineRoom` (`TextSurface.swift`), each text view's `NSLayoutManage
 `layoutManager(_:shouldSetLineFragmentRect:…)` it makes the line fragment that ends a row taller.
 The used rect and the glyphs stay where they were, so nothing goes into the text, and the paint
 behind blocks (which follows the glyphs' bounding rects) does not grow into the room. Line numbers
-are drawn at a fragment's top, so the room gets none. The table is reset whenever the text is
+are drawn at a fragment's top, so the room gets none. What a surface draws itself for a line goes by
+`InlineRoom.line(forGlyphAt:in:)`, the fragment without its room, never by `lineFragmentRect`, which runs
+on under the cards: in the source, a suggestion's green text was centred in the whole fragment and so
+drawn behind the cards under its line (the insert marker and the caret's band ran on there too). The table is reset whenever the text is
 replaced (a load, a suggestion's preview put in), and in the source it moves with typing, as the
 annotation ranges do.
 

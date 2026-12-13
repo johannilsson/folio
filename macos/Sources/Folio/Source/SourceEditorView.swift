@@ -61,6 +61,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         textView.textStorage?.delegate = self
         textView.textContainerInset = Self.insets
         textView.layoutManager?.delegate = room
+        textView.room = room
         marks.redraw = { [weak self] in self?.applyMarks(changedOnly: true) }
         lineNumbers.textView = textView
         textView.onPointer = { [weak self] in self?.onPointer?() }
