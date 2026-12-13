@@ -7,9 +7,6 @@ import FolioKit
 /// position in the text is a position in the file) stays in the surfaces.
 @MainActor
 enum TextSurface {
-    private static let purple = NSColor.systemPurple
-    private static let red = NSColor.systemRed
-
     /// Where each annotation is in the markdown `text`, as UTF-16 ranges, found with the same matcher the CLI uses.
     static func anchor(_ pending: [Annotation], in text: String) -> [String: NSRange] {
         let items: [[String: Any]] = pending.map { annotation in
@@ -31,27 +28,44 @@ enum TextSurface {
         return found
     }
 
+    /// Where a passage is in the markdown `text`, found the way an annotation's target is: `before` is the
+    /// rendered words just ahead of it, for a passage that appears more than once.
+    static func anchorPassage(text target: String, before: String, in text: String) -> NSRange? {
+        let item: [String: Any] = ["id": "passage", "context_before": before, "target": target]
+        guard let data = try? JSONSerialization.data(withJSONObject: [item]),
+              let answer = try? Rust.anchor(doc: text, itemsJSON: String(decoding: data, as: UTF8.self), raw: true),
+              let entry = (try? JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [[String: Any]])?.first,
+              let from = (entry["char_from"] as? NSNumber)?.intValue, let to = (entry["char_to"] as? NSNumber)?.intValue
+        else { return nil }
+        return NSRange(location: from, length: max(0, to - from))
+    }
+
     /// Draws each annotation over its text without touching the text: temporary attributes. `ranges` are
-    /// where the annotations are in the text on screen, `pendingRange` the text being commented on.
+    /// where the annotations are in the text on screen, `pendingRange` the text being commented on, `ghosts`
+    /// backgrounds drawn over all that (each with its alpha), as they are.
     /// Returns where suggestions would insert text (zero-width annotations), which the source marks.
+    /// `emphasis` is how strongly each annotation in focus or under the mouse stands out, 0 to 1 (absent: 0);
+    /// `strength` scales how strongly one is drawn (absent: 1): a new one glows, one that went fades.
+    /// `painter` has what was drawn last in this text view. With `changedOnly` (a frame of the marks' motion)
+    /// only the characters whose marks changed are drawn again, if the text is still the one drawn on;
+    /// otherwise every mark is cleared and drawn again.
     @discardableResult
-    static func applyMarks(in textView: NSTextView, pending: [Annotation], ranges: [String: NSRange], pendingRange: NSRange?,
-                           emphasized: Set<String> = []) -> [Int] {
+    static func applyMarks(in textView: NSTextView, painter: MarkPainter, changedOnly: Bool = false, pending: [Annotation],
+                           ranges: [String: NSRange], pendingRange: NSRange?, emphasis: [String: CGFloat] = [:],
+                           strength: [String: CGFloat] = [:], ghosts: [(range: NSRange, alpha: CGFloat)] = []) -> [Int] {
         guard let layoutManager = textView.layoutManager else { return [] }
-        let whole = NSRange(location: 0, length: (textView.string as NSString).length)
-        for key in [NSAttributedString.Key.backgroundColor, .strikethroughStyle, .strikethroughColor, .underlineStyle, .underlineColor] {
-            layoutManager.removeTemporaryAttribute(key, forCharacterRange: whole)
-        }
+        let text = textView.string as NSString
+        let whole = NSRange(location: 0, length: text.length)
+        var runs: [MarkRuns.Run<MarkLook>] = []
         // A mark is drawn line by line and never over a line break: the background of a break runs to
         // the edge of the line, outside the text column.
-        let text = textView.string as NSString
-        func mark(_ attributes: [NSAttributedString.Key: Any], _ range: NSRange) {
+        func mark(_ look: MarkLook, _ range: NSRange) {
             let range = NSIntersectionRange(range, whole)
             var start = range.location
             for index in range.location...max(range.location, range.upperBound) {
                 let atBreak = index < range.upperBound && "\n\r\u{2028}\u{2029}".contains(Character(UnicodeScalar(text.character(at: index)) ?? " "))
                 guard atBreak || index == range.upperBound else { continue }
-                if index > start { layoutManager.addTemporaryAttributes(attributes, forCharacterRange: NSRange(location: start, length: index - start)) }
+                if index > start { runs.append(MarkRuns.Run(range: NSRange(location: start, length: index - start), look: look)) }
                 start = index + 1
             }
         }
@@ -59,34 +73,54 @@ enum TextSurface {
         for annotation in pending {
             guard let range = ranges[annotation.id] else { continue }
             // The annotation in focus or under the mouse (its card or its text) is drawn stronger.
-            let strong = emphasized.contains(annotation.id)
+            let strong = emphasis[annotation.id] ?? 0
+            let scale = strength[annotation.id] ?? 1
+            func alpha(_ value: CGFloat) -> CGFloat { min(1, max(0, value * scale)) }
+            func between(_ plain: CGFloat, _ stronger: CGFloat) -> CGFloat { plain + (stronger - plain) * strong }
             switch annotation.kind {
             case .comment, .highlight:
-                var attributes: [NSAttributedString.Key: Any] = [.backgroundColor: purple.withAlphaComponent(strong ? 0.42 : 0.22)]
-                if strong {
-                    attributes[.underlineStyle] = NSUnderlineStyle.thick.rawValue
-                    attributes[.underlineColor] = purple
+                var look = MarkLook(background: MarkLook.Paint(.purple, alpha(between(0.22, 0.42))))
+                if strong > 0.01 {
+                    look.underline = MarkLook.Line(style: NSUnderlineStyle.thick.rawValue, paint: MarkLook.Paint(.purple, alpha(strong)))
                 }
-                mark(attributes, range)
+                mark(look, range)
             case .replace, .delete:
-                var attributes: [NSAttributedString.Key: Any] = [
-                    .backgroundColor: red.withAlphaComponent(strong ? 0.28 : 0.12),
-                    .strikethroughStyle: NSUnderlineStyle.single.rawValue,
-                    .strikethroughColor: red,
-                ]
+                var look = MarkLook(background: MarkLook.Paint(.red, alpha(between(0.12, 0.28))),
+                                    strikethrough: MarkLook.Line(style: NSUnderlineStyle.single.rawValue, paint: MarkLook.Paint(.red, alpha(1))))
                 if annotation.kind == .delete {
-                    attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
-                    attributes[.underlineColor] = red
+                    look.underline = MarkLook.Line(style: NSUnderlineStyle.single.rawValue, paint: MarkLook.Paint(.red, alpha(1)))
                 }
-                mark(attributes, range)
+                mark(look, range)
             case .insert:
                 inserts.append(range.location)
             default: break
             }
         }
         if let pendingRange {
-            mark([.backgroundColor: purple.withAlphaComponent(0.4)], pendingRange)
+            mark(MarkLook(background: MarkLook.Paint(.purple, 0.4)), pendingRange)
         }
+        for ghost in ghosts {
+            runs.append(MarkRuns.Run(range: ghost.range, look: MarkLook(background: MarkLook.Paint(.green, ghost.alpha))))
+        }
+        // Removing the marks over the whole text has the whole text drawn again: a frame draws again only
+        // where they changed.
+        var redraw = [whole]
+        if changedOnly, let drawn = painter.text, drawn.isEqual(to: text as String) {
+            redraw = MarkRuns.changed(from: painter.runs, to: runs)
+        }
+        for range in redraw {
+            for key in [NSAttributedString.Key.backgroundColor, .strikethroughStyle, .strikethroughColor, .underlineStyle, .underlineColor] {
+                layoutManager.removeTemporaryAttribute(key, forCharacterRange: range)
+            }
+        }
+        for run in runs {
+            for range in redraw {
+                let part = NSIntersectionRange(run.range, range)
+                if part.length > 0 { layoutManager.addTemporaryAttributes(run.look.attributes, forCharacterRange: part) }
+            }
+        }
+        painter.runs = runs
+        painter.text = text
         return inserts
     }
 
@@ -101,6 +135,30 @@ enum TextSurface {
         var x = layoutManager.location(forGlyphAt: glyph).x + line.minX + origin.x
         if index >= length { x = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container).maxX + origin.x }
         return (Double(textView.frame.minY + line.minY + origin.y), Double(textView.frame.minY + line.maxY + origin.y), Double(textView.frame.minX + x))
+    }
+
+    /// The row that ends with the character at `end`, which inline cards go under: where its text ends
+    /// (`below` further down, for what is painted round it) and where the text after it starts without
+    /// the room `room` leaves after it.
+    static func row(ending end: Int, in textView: NSTextView, room: InlineRoom, below: CGFloat = 0) -> CardLayout.Row? {
+        guard let layoutManager = textView.layoutManager, let length = textView.textStorage?.length, length > 0 else { return nil }
+        let end = min(max(0, end), length - 1)
+        let glyph = layoutManager.glyphIndexForCharacter(at: end)
+        let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+        let used = layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+        let y = textView.frame.minY + textView.textContainerOrigin.y
+        return CardLayout.Row(end: end, bottom: y + used.maxY + below, next: y + line.maxY - (room.room[end] ?? 0))
+    }
+
+    /// The character on the line at `y` (in the coordinates of the view the text view is in), and the
+    /// top of that line.
+    static func mark(at y: CGFloat, in textView: NSTextView) -> (index: Int, top: CGFloat)? {
+        guard let layoutManager = textView.layoutManager, let container = textView.textContainer,
+              let length = textView.textStorage?.length, length > 0 else { return nil }
+        let local = NSPoint(x: 0, y: y - textView.frame.minY - textView.textContainerOrigin.y)
+        let index = layoutManager.characterIndexForGlyph(at: layoutManager.glyphIndex(for: local, in: container))
+        guard let spot = position(of: index, in: textView) else { return nil }
+        return (index, CGFloat(spot.top))
     }
 
     /// The selection of `displayRange` (what is selected in the text view) as the annotation UI needs it.
@@ -182,12 +240,228 @@ enum TextSurface {
         return true
     }
 
-    /// Briefly highlights `text`, the first time it is in the text view, then calls `restore` to draw the marks again.
-    static func flash(_ text: String, in textView: NSTextView, then restore: @escaping () -> Void) {
+    /// Briefly highlights `text`, the first time it is in the text view, then calls `restore` to draw the marks
+    /// again (with `painter`, which draws them all again).
+    static func flash(_ text: String, in textView: NSTextView, painter: MarkPainter, then restore: @escaping () -> Void) {
         guard let layoutManager = textView.layoutManager else { return }
         let found = (textView.string as NSString).range(of: text)
         guard found.location != NSNotFound else { return }
         layoutManager.addTemporaryAttribute(.backgroundColor, value: NSColor.systemYellow.withAlphaComponent(0.5), forCharacterRange: found)
+        // The next marks drawn, whenever, clear the highlight with everything else.
+        painter.invalidate()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { restore() }
+    }
+}
+
+/// What `TextSurface.applyMarks` last drew in one text view, so that a frame of the marks' motion draws again
+/// only the characters whose marks changed. Each surface has one.
+@MainActor
+final class MarkPainter {
+    fileprivate var runs: [MarkRuns.Run<MarkLook>] = []
+    /// The text the runs were drawn on; nil when the next marks are drawn all again.
+    fileprivate var text: NSString?
+
+    /// Something else was drawn in the text: the next marks are cleared and drawn all again.
+    func invalidate() {
+        text = nil
+    }
+}
+
+/// How a run of a mark looks: its background, and the lines through it and under it.
+private struct MarkLook: Hashable {
+    enum Tint: Hashable {
+        case purple, red, green
+
+        var color: NSColor {
+            switch self {
+            case .purple: return .systemPurple
+            case .red: return .systemRed
+            case .green: return .systemGreen
+            }
+        }
+    }
+
+    struct Paint: Hashable {
+        var tint: Tint
+        var alpha: CGFloat
+
+        init(_ tint: Tint, _ alpha: CGFloat) {
+            self.tint = tint
+            self.alpha = alpha
+        }
+
+        var color: NSColor { tint.color.withAlphaComponent(alpha) }
+    }
+
+    struct Line: Hashable {
+        var style: Int
+        var paint: Paint
+    }
+
+    var background: Paint? = nil
+    var strikethrough: Line? = nil
+    var underline: Line? = nil
+
+    var attributes: [NSAttributedString.Key: Any] {
+        var attributes: [NSAttributedString.Key: Any] = [:]
+        if let background { attributes[.backgroundColor] = background.color }
+        if let strikethrough {
+            attributes[.strikethroughStyle] = strikethrough.style
+            attributes[.strikethroughColor] = strikethrough.paint.color
+        }
+        if let underline {
+            attributes[.underlineStyle] = underline.style
+            attributes[.underlineColor] = underline.paint.color
+        }
+        return attributes
+    }
+}
+
+/// The marks in the text, moving for a moment: a new one paints across its words, glows and settles; one
+/// rejected or dismissed fades out over the words it was on; one coming into focus or under the mouse
+/// strengthens, and weakens again after. Each surface has one, on the window's clock; it says when to draw
+/// the marks again.
+@MainActor
+final class MarkMotion {
+    /// The window's clock (set by the annotation UI); without one nothing moves.
+    var clock: FrameClock?
+    private var arriving: [String: TimeInterval] = [:]
+    private var leaving: [String: (annotation: Annotation, range: NSRange, start: TimeInterval)] = [:]
+    /// How strongly each annotation stands out, moving from `from` to `to`.
+    private var emphasis: [String: (from: CGFloat, to: CGFloat, start: TimeInterval)] = [:]
+    /// Draws the marks again: a frame of the motion.
+    var redraw: () -> Void = {}
+
+    private var reduced: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    /// Another file, or another text: nothing carries over.
+    func reset() {
+        arriving = [:]
+        leaving = [:]
+        emphasis = [:]
+        clock?.stop(self)
+    }
+
+    /// `arriving` are new annotations; `leaving` went, each with the range it had in the text, which is still
+    /// the same text.
+    func begin(arriving ids: Set<String>, leaving gone: [(Annotation, NSRange)]) {
+        guard let clock, !(ids.isEmpty && gone.isEmpty) else { return }
+        let now = run(clock)
+        for id in ids { arriving[id] = now }
+        for (annotation, range) in gone where range.length > 0 { leaving[annotation.id] = (annotation, range, now) }
+    }
+
+    /// The annotations in focus or under the mouse are now `ids`: those that came in strengthen, those that
+    /// left weaken, from wherever they were.
+    func emphasize(_ ids: Set<String>) {
+        guard let clock else {
+            emphasis = Dictionary(uniqueKeysWithValues: ids.map { ($0, (1, 1, 0)) })
+            return
+        }
+        let targets = Dictionary(uniqueKeysWithValues: Set(emphasis.keys).union(ids).map { ($0, CGFloat(ids.contains($0) ? 1 : 0)) })
+        guard targets.contains(where: { emphasis[$0.key]?.to != $0.value }) else { return }
+        let now = run(clock)
+        for (id, target) in targets where emphasis[id]?.to != target {
+            emphasis[id] = (level(id, at: now), target, now)
+        }
+    }
+
+    /// How strongly `id` stands out at `now`, 0 to 1.
+    private func level(_ id: String, at now: TimeInterval) -> CGFloat {
+        guard let move = emphasis[id] else { return 0 }
+        let p = CardMotion.easeOut(CardMotion.progress(now - move.start, duration: reduced ? 0 : CardMotion.emphasis))
+        return move.from + (move.to - move.from) * CGFloat(p)
+    }
+
+    @discardableResult
+    private func run(_ clock: FrameClock) -> TimeInterval {
+        clock.run(self) { [weak self] in self?.step() ?? false }
+    }
+
+    /// A frame: what has finished moving is let go. Returns whether anything still moves.
+    private func step() -> Bool {
+        guard let now = clock?.now else { return false }
+        arriving = arriving.filter { now - $0.value < CardMotion.inkLength(reduced: reduced) }
+        leaving = leaving.filter { now - $0.value.start < CardMotion.departureLength(accepted: false, reduced: reduced) }
+        emphasis = emphasis.filter { $0.value.to > 0 || now - $0.value.start < CardMotion.emphasis }
+        let moving = !arriving.isEmpty || !leaving.isEmpty
+            || emphasis.values.contains { now - $0.start < CardMotion.emphasis }
+        redraw()
+        return moving
+    }
+
+    /// What to draw now: the pending annotations with those still fading out, their ranges (a new one's
+    /// cut to as far as it has painted), how strongly each stands out, and how strong each is.
+    func marks(pending: [Annotation], ranges: [String: NSRange])
+        -> (pending: [Annotation], ranges: [String: NSRange], emphasis: [String: CGFloat], strength: [String: CGFloat]) {
+        let now = clock?.now ?? 0
+        var strength: [String: CGFloat] = [:]
+        var drawn = pending, places = ranges
+        for (id, start) in arriving {
+            let inked = CardMotion.inked(now - start, reduced: reduced)
+            strength[id] = CGFloat(inked.strength)
+            if let range = places[id] {
+                places[id] = NSRange(location: range.location, length: Int((Double(range.length) * inked.covered).rounded(.up)))
+            }
+        }
+        let shown = Set(pending.map(\.id))
+        for (id, gone) in leaving where !shown.contains(id) {
+            drawn.append(gone.annotation)
+            places[id] = gone.range
+            strength[id] = CGFloat(CardMotion.departure(now - gone.start, accepted: false, reduced: reduced).alpha)
+        }
+        var levels: [String: CGFloat] = [:]
+        for id in emphasis.keys { levels[id] = level(id, at: now) }
+        return (drawn, places, levels, strength)
+    }
+}
+
+/// Room after some lines of a text view, for the cards shown under them (View ▸ Comments Inline). The
+/// line's fragment is made taller; its text and used rect stay as they are, so nothing is put into
+/// the text and what is painted behind the text (which follows the glyphs) does not grow into it.
+final class InlineRoom: NSObject, NSLayoutManagerDelegate {
+    /// Points to leave after the line that ends with each character: the last character of a row.
+    private(set) var room: [Int: CGFloat] = [:]
+
+    /// The text was replaced: what was kept is about characters that are gone.
+    func reset() {
+        room = [:]
+    }
+
+    /// Leaves `new` instead, and lays out again the rows that changed. Returns whether anything did.
+    /// A room that moved by less than a hundredth of a point has not: while a card opens or folds the rooms
+    /// are fractional, and the room under a row below one of them, worked out again from where the text
+    /// went, can differ in its last digits each time, which would lay the text out again for ever.
+    @MainActor
+    func set(_ new: [Int: CGFloat], in textView: NSTextView) -> Bool {
+        let new = new.filter { $0.value > 0 }
+        func same(_ a: CGFloat?, _ b: CGFloat?) -> Bool {
+            guard let a, let b else { return a == nil && b == nil }
+            return abs(a - b) < 0.01
+        }
+        let changed = Set(room.keys).union(new.keys).filter { !same(room[$0], new[$0]) }
+        guard !changed.isEmpty else { return false }
+        room = new
+        let text = textView.string as NSString
+        for end in changed where end < text.length {
+            textView.layoutManager?.invalidateLayout(forCharacterRange: text.paragraphRange(for: NSRange(location: end, length: 0)),
+                                                     actualCharacterRange: nil)
+        }
+        return true
+    }
+
+    /// The text was edited: the rows move with it, as the annotations do.
+    func shift(_ map: (Int) -> Int) {
+        room = Dictionary(room.map { (map($0.key), $0.value) }, uniquingKeysWith: max)
+    }
+
+    func layoutManager(_ layoutManager: NSLayoutManager, shouldSetLineFragmentRect lineFragmentRect: UnsafeMutablePointer<NSRect>,
+                       lineFragmentUsedRect: UnsafeMutablePointer<NSRect>, baselineOffset: UnsafeMutablePointer<CGFloat>,
+                       in textContainer: NSTextContainer, forGlyphRange glyphRange: NSRange) -> Bool {
+        guard !room.isEmpty, glyphRange.length > 0 else { return false }
+        let characters = layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
+        guard characters.length > 0, let extra = room[characters.upperBound - 1] else { return false }
+        lineFragmentRect.pointee.size.height += extra
+        return true
     }
 }

@@ -3,7 +3,7 @@ import FolioKit
 import Testing
 
 @Suite struct SidecarTests {
-    /// The annotation from folio-sidecar-spec.md, as an agent writes it.
+    /// The annotation from docs/reference/sidecar-format.md, as an agent writes it.
     let json = """
     {
       "version": 1,
@@ -45,5 +45,11 @@ import Testing
         let kind = try #require(sidecar.annotations.first?.kind)
         #expect(kind == .unknown("move"))
         #expect(String(decoding: try JSONEncoder().encode(kind), as: UTF8.self) == "\"move\"")
+    }
+
+    @Test func countsOnlyUnresolvedAsPending() throws {
+        let resolved = json.replacingOccurrences(of: "\"resolved\": false", with: "\"resolved\": true")
+        #expect(try Sidecar.parse(json).pending.count == 1)
+        #expect(try Sidecar.parse(resolved).pending.isEmpty)
     }
 }

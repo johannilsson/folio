@@ -161,8 +161,8 @@ fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) 
     let has_entities =
         ctx_decoded != context_before || tgt_decoded.as_deref() != target;
 
-        let doc_lower = doc.to_lowercase();
-        let ctx = ctx_decoded.to_lowercase();
+        let doc_lower = fold_case(doc);
+        let ctx = fold_case(&ctx_decoded);
 
         // --- Passes 1 & 2: raw search ---
         // Skip when the annotation contained HTML entities: the decoded text may
@@ -171,7 +171,7 @@ fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) 
         if !has_entities {
             match &tgt_decoded {
                 Some(target) => {
-                    let tgt = target.to_lowercase();
+                    let tgt = fold_case(target);
                     let exact = format!("{}{}", ctx, tgt);
                     if let Some(pos) = doc_lower.find(&exact) {
                         let start = pos + ctx_decoded.len();
@@ -204,7 +204,7 @@ fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) 
         // otherwise), so raw_end_from gives the correct byte boundary even when a
         // decoded entity is the last char of the matched range.
         let (stripped, pos_map, raw_spans) = strip_markdown(doc);
-        let stripped_lower = stripped.to_lowercase();
+        let stripped_lower = fold_case(&stripped);
 
         // context_before/target may themselves contain markdown syntax (e.g. an
         // agent copied a raw table row, pipes and all, into context_before) that
@@ -212,7 +212,7 @@ fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) 
         // same way before searching, mirroring what anchor_chars (the browser's
         // rendered-text resolver) already does. Stripping plain text is a no-op,
         // so this only ever adds matches, never removes ones passes 1/2 found.
-        let ctx_stripped_lower = strip_markdown(&ctx_decoded).0.to_lowercase();
+        let ctx_stripped_lower = fold_case(&strip_markdown(&ctx_decoded).0);
         let ctx_chars = ctx_stripped_lower.chars().count();
 
         // Convert a byte offset in stripped_lower to a char index.
@@ -228,7 +228,7 @@ fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) 
 
         match &tgt_decoded {
             Some(target) => {
-                let tgt_stripped_lower = strip_markdown(target).0.to_lowercase();
+                let tgt_stripped_lower = fold_case(&strip_markdown(target).0);
                 let tgt_chars = tgt_stripped_lower.chars().count();
 
                 // Pass 3: exact search in stripped text
@@ -246,7 +246,8 @@ fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) 
                     } else {
                         raw_end_from(from_ci)
                     };
-                    return Some((raw_start, raw_end_from(to_ci)));
+                    // A target that is only markup strips to nothing: an empty range, not a reversed one.
+                    return Some((raw_start, raw_end_from(to_ci).max(raw_start)));
                 }
 
                 // Pass 4: normalized fuzzy — strip stray markers and collapse whitespace,
@@ -276,7 +277,7 @@ fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) 
                                 "warning: strict anchor failed, matched via normalization at offset {}",
                                 raw_start
                             );
-                            return Some((raw_start, raw_end));
+                            return Some((raw_start, raw_end.max(raw_start)));
                         }
                     }
                 }
@@ -291,6 +292,21 @@ fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) 
             }
         }
     }
+
+/// Lowercases `s` for case-insensitive anchoring without moving any offset: a character
+/// whose lowercase is another length (`İ` is two characters, the Kelvin sign `K` is one byte
+/// as `k`) is left as it is, so byte and char positions in the result are those of `s`.
+fn fold_case(s: &str) -> String {
+    s.chars()
+        .map(|c| {
+            let mut lower = c.to_lowercase();
+            match (lower.next(), lower.next()) {
+                (Some(l), None) if l.len_utf8() == c.len_utf8() => l,
+                _ => c,
+            }
+        })
+        .collect()
+}
 
 /// Char-offset variant of `anchor_raw_bytes`, for the browser's CM6 raw-mode editor.
 /// Like `anchor_raw_bytes`, but converts the result to **char** indices (JS
@@ -544,6 +560,10 @@ fn strip_markdown_impl(doc: &str, at_block_start: bool) -> (String, Vec<usize>, 
                     // find matching closing fence
                     'fence: while j < n {
                         j += 1; // step past '\n'
+                        // The closing fence may be indented, as the opening one may (a block in a list item).
+                        while j < n && matches!(chars[j].1, ' ' | '\t') {
+                            j += 1;
+                        }
                         let mut close_len = 0usize;
                         while j < n && chars[j].1 == fence_char {
                             close_len += 1;
@@ -925,18 +945,18 @@ fn anchor_chars_once(
     target: Option<&str>,
 ) -> Option<(usize, usize)> {
     let (ctx_stripped, _, _) = strip_markdown(context_before);
-    let ctx = ctx_stripped.to_lowercase();
+    let ctx = fold_case(&ctx_stripped);
     let ctx_chars = ctx.chars().count();
 
     let tgt_stripped = target.map(|t| strip_markdown(t).0);
 
-    let stripped_lower = stripped_doc.to_lowercase();
+    let stripped_lower = fold_case(stripped_doc);
 
     let byte_to_char = |b: usize| stripped_lower[..b].chars().count();
 
     match tgt_stripped.as_deref() {
         Some(tgt_str) => {
-            let tgt = tgt_str.to_lowercase();
+            let tgt = fold_case(tgt_str);
             let tgt_chars = tgt.chars().count();
 
             // Exact then spaced search in stripped text
@@ -1122,9 +1142,15 @@ impl Sidecar {
     pub fn save(&self, path: &Path) -> anyhow::Result<()> {
         let json = serde_json::to_string_pretty(self)?;
         // Write a temp file next to the target and rename it over, so the
-        // macOS app never reads a half-written sidecar.
+        // macOS app never reads a half-written sidecar. The name is unique to
+        // this save, so two writers (the CLI and the app) never share a temp file.
+        static SAVES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let mut tmp = path.as_os_str().to_owned();
-        tmp.push(".tmp");
+        tmp.push(format!(
+            ".{}.{}.tmp",
+            std::process::id(),
+            SAVES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
+        ));
         let tmp = std::path::PathBuf::from(tmp);
         std::fs::write(&tmp, json)?;
         if let Err(e) = std::fs::rename(&tmp, path) {
@@ -1239,6 +1265,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn concurrent_saves_to_one_path_each_succeed_and_leave_a_valid_file() {
+        let dir = std::env::temp_dir().join(format!("folio-save-race-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("a.md.folio");
+        let handles: Vec<_> = (0..8)
+            .map(|_| {
+                let path = path.clone();
+                std::thread::spawn(move || {
+                    for _ in 0..50 {
+                        Sidecar::empty().save(&path).unwrap();
+                    }
+                })
+            })
+            .collect();
+        for h in handles {
+            h.join().unwrap();
+        }
+        assert_eq!(Sidecar::load(&path).unwrap().annotations.len(), 0);
+        let names: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
+        assert_eq!(names, vec![std::ffi::OsString::from("a.md.folio")]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn days_to_ymd_handles_epoch_leap_days_and_year_ends() {
         assert_eq!(days_to_ymd(0), (1970, 1, 1));
         assert_eq!(days_to_ymd(11016), (2000, 2, 29)); // century leap year
@@ -1350,6 +1400,13 @@ mod tests {
     }
 
     #[test]
+    fn a_target_that_is_only_markup_anchors_to_an_empty_range_without_panicking() {
+        let doc = "()```x] ```_(<*\n-<a)^```>]>|[";
+        let (from, to) = anchor_raw_chars(doc, "()`", Some("```")).unwrap();
+        assert_eq!(from, to);
+    }
+
+    #[test]
     fn anchor_raw_chars_returns_raw_char_indices() {
         // Unlike anchor_chars, markdown syntax counts toward the offsets: the
         // returned range covers the literal raw text "target", including the
@@ -1372,6 +1429,27 @@ mod tests {
         assert_eq!(to, from + "target".chars().count());
         let matched: String = doc.chars().skip(from).take(to - from).collect();
         assert_eq!(matched, "target");
+    }
+
+    #[test]
+    fn anchor_raw_chars_case_change_of_another_length_does_not_shift_the_target() {
+        // The Kelvin sign lowercases to a one-byte "k" and "İ" to two characters; neither may
+        // move the offsets of a target after it.
+        for doc in ["5\u{212A} then fix this word.", "\u{0130}stanbul then fix this word."] {
+            let (from, to) = anchor_raw_chars(doc, "then fix ", Some("this")).unwrap();
+            let matched: String = doc.chars().skip(from).take(to - from).collect();
+            assert_eq!(matched, "this", "in {doc:?}");
+        }
+    }
+
+    #[test]
+    fn anchor_chars_case_change_of_another_length_does_not_shift_the_target() {
+        for doc in ["**5\u{212A}** then fix this word.", "\u{0130}stanbul then fix this word."] {
+            let rendered = strip_markdown(doc).0;
+            let (from, to) = anchor_chars(doc, "then fix ", Some("this")).unwrap();
+            let matched: String = rendered.chars().skip(from).take(to - from).collect();
+            assert_eq!(matched, "this", "in {doc:?}");
+        }
     }
 
     #[test]
@@ -1494,6 +1572,15 @@ mod tests {
         // Text before and after the block is preserved.
         let (s, _, _) = strip_markdown("Before.\n\n```\ncode\n```\n\nAfter.");
         assert_eq!(s, "Before.After.");
+    }
+
+    #[test]
+    fn an_indented_fenced_block_closes_at_its_indented_fence() {
+        // A block in a list item: its fences are indented, and the text after it is still text.
+        let doc = "- Step:\n\n  ```sh\n  make\n  ```\n\nAfter the step.";
+        let (s, _, _) = strip_markdown(doc);
+        assert_eq!(s, "Step:After the step.");
+        assert!(anchor_chars(doc, "Step:", Some("After the step.")).is_some());
     }
 
     #[test]

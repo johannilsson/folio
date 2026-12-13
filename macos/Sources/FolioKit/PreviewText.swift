@@ -12,6 +12,10 @@ public extension NSAttributedString.Key {
     /// Marks the preview of a suggestion (the text a `replace` or `insert` would put in). The value is
     /// the annotation's id. The text is in the view but not in the file.
     static let folioGhost = NSAttributedString.Key("folioGhost")
+
+    /// On a link into Folio (to an annotation, a passage, or a wiki page): the URL it names. A click is
+    /// handled by the view, which asks whether it is live; the text view's own link handling stays out.
+    static let folioLink = NSAttributedString.Key("folioLink")
 }
 
 /// A table of the text. Its width and its place are the view's to set once it knows how wide the window is
@@ -131,5 +135,28 @@ public struct PreviewText {
         if !added { result.append(Segment(display: NSRange(location: location, length: ghost.length), source: nil, linear: false)) }
         segments = result
         text.insert(ghost, at: location)
+    }
+
+    // MARK: rows
+
+    /// The row of the rendered `text` that holds the character at `index`, which inline cards go under:
+    /// its last character, and whether it is a block painted behind (code, the frontmatter box), whose
+    /// paint reaches below its text. A paragraph, heading or list item is a row; a block of code and a
+    /// table are one row each, the table ending with the line after it, which is not in the table.
+    public static func row(at index: Int, in text: NSAttributedString) -> (end: Int, painted: Bool)? {
+        guard text.length > 0 else { return nil }
+        let string = text.string as NSString
+        let index = min(max(0, index), text.length - 1)
+        var end = string.paragraphRange(for: NSRange(location: index, length: 0)).upperBound - 1
+        var run = NSRange()
+        let kind = text.attribute(.folioBlock, at: index, longestEffectiveRange: &run, in: NSRange(location: 0, length: text.length)) as? String
+        let painted = kind == "code" || kind == "box"
+        // The block is marked up to its last line break, which ends it.
+        if painted { end = min(run.upperBound, text.length - 1) }
+        while end + 1 < text.length, let style = text.attribute(.paragraphStyle, at: end, effectiveRange: nil) as? NSParagraphStyle,
+              !style.textBlocks.isEmpty {
+            end = string.paragraphRange(for: NSRange(location: end + 1, length: 0)).upperBound - 1
+        }
+        return (end, painted)
     }
 }

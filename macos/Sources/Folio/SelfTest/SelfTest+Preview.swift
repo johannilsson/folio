@@ -350,17 +350,42 @@ extension SelfTest {
             try? bitmap.representation(using: .png, properties: [:])?.write(to: png)
             try? "#!/bin/sh\ncat '\(png.path)'\n".write(to: script, atomically: true, encoding: .utf8)
             try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
-            UserDefaults.standard.set(script.path, forKey: "PlantUMLCommand")
-            defer { UserDefaults.standard.removeObject(forKey: "PlantUMLCommand") }
-            replaceFile(md + "\nMore.\n")
-            report("a PlantUML block is drawn by the configured command",
+            // Chosen in Settings ▸ Diagrams: the open preview draws the block without the file changing.
+            let kept = AppConfig.plantuml
+            let settings = app.settings
+            settings.show(.diagrams)
+            settings.diagrams.choose(PlantUMLSettings(mode: .command, command: script.path))
+            report("the settings say where the command is", settings.diagrams.hintText.contains(script.path))
+            report("a PlantUML block is drawn by the command chosen in Settings",
                    await until(seconds: 20) { self.previewView.picture("plantuml:")?.size.width == 40 })
+            settings.diagrams.choose(PlantUMLSettings(mode: .off, command: script.path))
+            report("turning PlantUML off in Settings makes the block code again",
+                   await until(seconds: 5) { self.previewView.picture("plantuml:") == nil })
+            settings.close()
+            DiagramSettingsPane.save(kept)
         }
         if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] {
             controller.scrollHost.contentView.scroll(to: .zero)
             controller.scrollHost.reflectScrolledClipView(controller.scrollHost.contentView)
             await snapshot("\(base)-blocks.png")
         }
+        // Mermaid sizes a diagram as 100% of a box that shrinks to fit it: a wide one came out a fraction of its size.
+        replaceFile("""
+            ```mermaid
+            sequenceDiagram
+                participant Client as Mobile client application
+                participant Gateway as API gateway service
+                participant Auth as Authentication service
+                participant Tokens as Token store database
+                participant Billing as Billing service backend
+                Client->>Gateway: POST /v1/session/refresh with the refresh token
+                Gateway->>Auth: Validate the refresh token and the device
+                Auth->>Billing: Check that the account is in good standing
+            ```
+
+            """)
+        report("a wide diagram is drawn at its own size, not a fraction of it",
+               await until(seconds: 40) { self.previewView.pictures("mermaid:").contains { $0.size.width > 900 } })
     }
 
     /// Tables and pictures may be wider than the text column, up to the right side of a wide window;

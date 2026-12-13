@@ -3,26 +3,93 @@ import AppKit
 
 /// Folio's own colours (design/tokens.json). Chrome follows the system and uses system colours instead.
 public enum Tokens {
-    /// Behind the text, and behind the diagrams drawn into it.
-    public static let background = pair(0xFFFFFF, 0x1A1A1A)
-    /// An annotation card, and the column of cards beside the text.
-    public static let card = pair(0xF6F6F5, 0x252525)
-    /// Pieces floating over the text: the open card, the Comment button, the toast.
-    public static let float = pair(0xFFFFFF, 0x2E2E2E)
     /// Who wrote an annotation: You, then the others by a hash of their name.
     public static let avatarYou = color(0x6366F1)
     public static let avatarCyan = color(0x0891B2)
     public static let avatarPink = color(0xDB2777)
     public static let avatarViolet = color(0x7C3AED)
-    /// Mermaid diagrams, in Folio's purple.
-    public static let diagramNode = pair(0xF1ECFC, 0x2B2640)
-    public static let diagramBorder = pair(0xA78BFA, 0x8B7BD8)
-    public static let diagramText = pair(0x1A1A1A, 0xE0E0E0)
-    public static let diagramLine = pair(0x8B6FD8, 0x8B7BD8)
-    public static let diagramAccent = pair(0x7C3AED, 0xA78BFA)
-    public static let diagramCluster = pair(0xF7F4FD, 0x211E30)
 
-    private static func color(_ hex: UInt32) -> NSColor {
+    /// The themes the reader picks from in Folio ▸ Settings…: the text background, cards, diagrams and code. Chrome and the text itself follow the system in every theme. The first is the default.
+    public static let themes: [Theme] = [
+        // Folio's own: white paper and purple diagrams.
+        Theme(
+            id: "folio", name: "Folio",
+            background: .init(0xFFFFFF, 0x1A1A1A),
+            card: .init(0xF6F6F5, 0x252525),
+            float: .init(0xFFFFFF, 0x2E2E2E),
+            diagramNode: .init(0xF1ECFC, 0x2B2640),
+            diagramBorder: .init(0xA78BFA, 0x8B7BD8),
+            diagramText: .init(0x1A1A1A, 0xE0E0E0),
+            diagramLine: .init(0x8B6FD8, 0x8B7BD8),
+            diagramAccent: .init(0x7C3AED, 0xA78BFA),
+            diagramCluster: .init(0xF7F4FD, 0x211E30),
+            syntaxKeyword: .init(0xCF222E, 0xFF7B72),
+            syntaxString: .init(0x0A3069, 0xA5D6FF),
+            syntaxNumber: .init(0x0550AE, 0x79C0FF),
+            syntaxComment: .init(0x6E7781, 0x8B949E),
+            syntaxTitle: .init(0x8250DF, 0xD2A8FF),
+            syntaxName: .init(0x116329, 0x7EE787)
+        ),
+        // Warm paper, for long reading.
+        Theme(
+            id: "sepia", name: "Sepia",
+            background: .init(0xF8F1E3, 0x2A2520),
+            card: .init(0xEFE6D2, 0x342E27),
+            float: .init(0xFBF6EA, 0x3B342C),
+            diagramNode: .init(0xF0E2C8, 0x3E3428),
+            diagramBorder: .init(0xC19A6B, 0xA68660),
+            diagramText: .init(0x3B2F22, 0xE8DCC8),
+            diagramLine: .init(0xA67C52, 0xA68660),
+            diagramAccent: .init(0x8B5A2B, 0xD4A373),
+            diagramCluster: .init(0xF5ECDB, 0x322B23),
+            syntaxKeyword: .init(0xA3412A, 0xE48A6E),
+            syntaxString: .init(0x5C6E2A, 0xB6C47A),
+            syntaxNumber: .init(0x925F1C, 0xE0B46A),
+            syntaxComment: .init(0x8E7E6A, 0x9C8C76),
+            syntaxTitle: .init(0x7A4F8A, 0xC9A0D6),
+            syntaxName: .init(0x2F6E5E, 0x8CCBB4)
+        ),
+        // Ethan Schoonover's Solarized palette.
+        Theme(
+            id: "solarized", name: "Solarized",
+            background: .init(0xFDF6E3, 0x002B36),
+            card: .init(0xEEE8D5, 0x073642),
+            float: .init(0xFDF6E3, 0x0A3D4A),
+            diagramNode: .init(0xEEE8D5, 0x073642),
+            diagramBorder: .init(0x93A1A1, 0x586E75),
+            diagramText: .init(0x586E75, 0x93A1A1),
+            diagramLine: .init(0x839496, 0x657B83),
+            diagramAccent: .init(0x268BD2, 0x268BD2),
+            diagramCluster: .init(0xF5EFDC, 0x04313C),
+            syntaxKeyword: .init(0x859900, 0x859900),
+            syntaxString: .init(0x2AA198, 0x2AA198),
+            syntaxNumber: .init(0xD33682, 0xD33682),
+            syntaxComment: .init(0x93A1A1, 0x586E75),
+            syntaxTitle: .init(0x268BD2, 0x268BD2),
+            syntaxName: .init(0xB58900, 0xB58900)
+        ),
+        // Cool arctic blues, after the Nord palette.
+        Theme(
+            id: "nord", name: "Nord",
+            background: .init(0xECEFF4, 0x2E3440),
+            card: .init(0xE5E9F0, 0x3B4252),
+            float: .init(0xF4F6F9, 0x434C5E),
+            diagramNode: .init(0xE5E9F0, 0x3B4252),
+            diagramBorder: .init(0x81A1C1, 0x81A1C1),
+            diagramText: .init(0x2E3440, 0xE5E9F0),
+            diagramLine: .init(0x5E81AC, 0x81A1C1),
+            diagramAccent: .init(0x5E81AC, 0x88C0D0),
+            diagramCluster: .init(0xEEF1F6, 0x353B49),
+            syntaxKeyword: .init(0x5E81AC, 0x81A1C1),
+            syntaxString: .init(0x4F7A3A, 0xA3BE8C),
+            syntaxNumber: .init(0x8F6A8A, 0xB48EAD),
+            syntaxComment: .init(0x7B8394, 0x616E88),
+            syntaxTitle: .init(0x3B7C8C, 0x88C0D0),
+            syntaxName: .init(0xA0612B, 0xD08770)
+        ),
+    ]
+
+    static func color(_ hex: UInt32) -> NSColor {
         NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
     }
 

@@ -43,6 +43,82 @@ public enum CardLayout {
         return (placed, minTop)
     }
 
+    // MARK: inline
+
+    /// A row of the text that cards can go under: a block of the preview, a line of the source.
+    public struct Row: Equatable {
+        /// The row's last character, which says which row it is (the room goes after the line it ends).
+        public var end: Int
+        /// Where the row's text ends.
+        public var bottom: CGFloat
+        /// Where the text after it starts when there is no room after it.
+        public var next: CGFloat
+
+        public init(end: Int, bottom: CGFloat, next: CGFloat) {
+            self.end = end
+            self.bottom = bottom
+            self.next = next
+        }
+    }
+
+    /// A card to put under its row (nil when it is not found in the document): its place in the
+    /// document, its measured height, and how much of the room around it is there (from 0 to 1 while
+    /// it comes in or goes, so the text opens and closes smoothly; 1 otherwise).
+    public struct InlineCard: Equatable {
+        public var row: Row?
+        public var order: Int
+        public var height: CGFloat
+        public var presence: CGFloat
+
+        public init(row: Row?, order: Int, height: CGFloat, presence: CGFloat = 1) {
+            self.row = row
+            self.order = order
+            self.height = height
+            self.presence = presence
+        }
+    }
+
+    /// Puts `cards` under their rows: 8 below the row's text, stacked 6 apart in document order, and
+    /// the text after the row starts 14 below the last of them. One not found in the document is
+    /// parked after `end`. The room above a row's cards and below them is scaled by the most present of
+    /// them, and the gap after a card by its own presence. Returns each card's index in `cards` with its
+    /// top, in document order, the room to leave after each row (by `Row.end`), and how far down the cards reach.
+    public static func inline(_ cards: [InlineCard], end: CGFloat)
+        -> (placed: [(index: Int, top: CGFloat)], room: [Int: CGFloat], extent: CGFloat) {
+        let gap: CGFloat = 6, above: CGFloat = 8, below: CGFloat = 14
+        let ordered = cards.indices.sorted { a, b in
+            let (x, y) = (cards[a], cards[b])
+            let (rowX, rowY) = (x.row?.end ?? Int.max, y.row?.end ?? Int.max)
+            return rowX != rowY ? rowX < rowY : x.order < y.order
+        }
+        var presence: [Int: CGFloat] = [:]
+        for card in cards { presence[card.row?.end ?? Int.max] = max(presence[card.row?.end ?? Int.max] ?? 0, card.presence) }
+        var placed: [(index: Int, top: CGFloat)] = []
+        var room: [Int: CGFloat] = [:]
+        var extent: CGFloat = 0
+        var row: Row?
+        var top: CGFloat = 0
+        var lastGap: CGFloat = 0
+        func close() {
+            guard let row else { return }
+            room[row.end] = max(0, top - lastGap + below * (presence[row.end] ?? 1) - row.next)
+        }
+        for index in ordered {
+            let card = cards[index]
+            if card.row?.end != row?.end || placed.isEmpty {
+                close()
+                row = card.row
+                top = (card.row?.bottom ?? end) + above * (presence[card.row?.end ?? Int.max] ?? 1)
+            }
+            placed.append((index: index, top: top))
+            extent = max(extent, top + card.height)
+            lastGap = gap * card.presence
+            top += card.height + lastGap
+        }
+        close()
+        return (placed, room, extent)
+    }
+
     /// Where something floating of `width` × `height` goes for text from `top` to `bottom` that starts
     /// at `left`: below `bottom`, or above `top` when it will not fit below but will fit above. Kept
     /// inside `visible` (also when it fits neither way, with the text at the bottom of the window) and
@@ -85,5 +161,45 @@ public enum CardLayout {
         let y = above < visible.minY + 8 ? bottom + 8 : above
         let x = min(max(8, centre - width / 2), max(8, textWidth - width - 8))
         return CGPoint(x: x, y: y)
+    }
+
+    // MARK: measuring a card
+
+    /// What a card measured when it was last laid out. While one card moves every card is laid out each
+    /// frame, so a card is measured again only at another width or once what it shows has changed
+    /// (`forget`); otherwise it keeps its height and where everything in it is.
+    public struct Measured: Equatable {
+        private var width: CGFloat?
+        private var height: CGFloat = 0
+
+        public init() {}
+
+        /// The height it was laid out at, if that was at `width` and nothing has changed since.
+        public func height(at width: CGFloat) -> CGFloat? {
+            self.width == width ? height : nil
+        }
+
+        /// It was laid out at `width`, `height` tall.
+        public mutating func keep(_ height: CGFloat, at width: CGFloat) {
+            self.width = width
+            self.height = height
+        }
+
+        /// What it shows, or how tall something in it is, changed: the next layout measures again.
+        public mutating func forget() {
+            width = nil
+        }
+    }
+}
+
+/// The line a card shows for what it does not spell out: how many replies, references and open items.
+public enum CardCounts {
+    /// "2 replies  ·  1 reference  ·  1 open", leaving out what has none; nil when nothing has any.
+    public static func line(replies: Int = 0, references: Int = 0, open: Int = 0) -> String? {
+        var parts: [String] = []
+        if replies > 0 { parts.append("\(replies) \(replies == 1 ? "reply" : "replies")") }
+        if references > 0 { parts.append("\(references) \(references == 1 ? "reference" : "references")") }
+        if open > 0 { parts.append("\(open) open") }
+        return parts.isEmpty ? nil : parts.joined(separator: "  ·  ")
     }
 }

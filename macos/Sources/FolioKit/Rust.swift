@@ -30,6 +30,39 @@ public enum Rust {
         return (target, context)
     }
 
+    /// The task items of the markdown tagged #investigate, #waiting or #replied (src/wiki.rs). `tags` are the names the set lists.
+    public static func openItems(in doc: String, tags: [String] = []) throws -> [OpenItem] {
+        let tagsJSON = String(decoding: try JSONSerialization.data(withJSONObject: tags), as: UTF8.self)
+        let out = try object(folio_open_items(doc, tagsJSON))
+        return (out["items"] as? [[String: Any]] ?? []).compactMap { item in
+            guard let line = (item["line"] as? NSNumber)?.intValue, let tag = item["tag"] as? String, let text = item["text"] as? String else { return nil }
+            return OpenItem(line: line, tag: tag, text: text, url: item["url"] as? String, folio: item["folio"] as? String, note: item["note"] as? String)
+        }
+    }
+
+    /// The `folio://` links of the markdown, none in a fenced block of code (src/wiki.rs, as `folio refs` finds them).
+    public static func references(in doc: String) throws -> [WikiReferences.Reference] {
+        let out = try object(folio_references(doc))
+        return (out["references"] as? [[String: Any]] ?? []).compactMap { item in
+            guard let line = (item["line"] as? NSNumber)?.intValue, let context = item["context"] as? String,
+                  let label = item["label"] as? String, let link = FolioLink(fields: item) else { return nil }
+            return WikiReferences.Reference(link: link, line: line, context: context, label: label)
+        }
+    }
+
+    /// The fields of the `folio://` link `url` as the engine reads it (src/wiki.rs), nil when it is not one.
+    static func parseLink(_ url: String) throws -> [String: Any]? {
+        try object(folio_parse_link(url))["link"] as? [String: Any]
+    }
+
+    /// The markdown with the task item on `line` (1-based) ticked. Throws when that line is not an open item.
+    public static func tickItem(in doc: String, line: Int) throws -> String {
+        guard let ticked = try object(folio_tick_item(doc, line))["doc"] as? String else {
+            throw RustError(description: "unexpected result from libfolio")
+        }
+        return ticked
+    }
+
     /// The patched markdown (nil when accepting changes nothing in it) and the new
     /// sidecar text.
     public static func accept(doc: String, sidecarJSON: String, id: String) throws -> (doc: String?, sidecar: String) {
@@ -57,7 +90,7 @@ public enum Rust {
         folio_mcp_serve()
     }
 
-    /// Whether the person lets MCP clients in (Folio ▸ Allow MCP Clients); off until they turn it on.
+    /// Whether the person lets MCP clients in (Allow MCP Clients in Settings ▸ Agents); off until they turn it on.
     public static var mcpAllowed: Bool {
         folio_mcp_allowed()
     }
@@ -108,44 +141,122 @@ public enum Rust {
         return (config, change)
     }
 
+    // MARK: agent skill
+
+    /// Whether the skill is installed for the agents found.
+    public static func skillStatus() throws -> SkillStatus {
+        try skill(folio_skill_status())
+    }
+
+    /// Installs or updates the skill this build ships, for the agents found.
+    public static func installSkill() throws -> SkillStatus {
+        try skill(folio_skill_install())
+    }
+
+    private static func skill(_ ptr: UnsafeMutablePointer<CChar>?) throws -> SkillStatus {
+        let out = try object(ptr)
+        guard let state = (out["state"] as? String).flatMap(SkillStatus.State.init(rawValue:)),
+              let list = out["places"] as? [[String: Any]] else {
+            throw RustError(description: "unexpected result from libfolio")
+        }
+        let places = list.compactMap { item -> SkillStatus.Place? in
+            guard let name = item["name"] as? String, let file = item["file"] as? String else { return nil }
+            return SkillStatus.Place(name: name, file: file)
+        }
+        return SkillStatus(state: state, places: places)
+    }
+
     // MARK: sets
 
     public struct SetFile {
         public let id: String
         /// Path relative to the root, as the sidebar shows it.
         public let name: String
-        /// Name of the root folder; files are grouped by it.
+        /// The repo's name (the root's folder when it is not a checkout); files are grouped by it.
         public let group: String
         public let path: URL
         public let sidecar: URL
+        /// Where the sidecars live. Worktrees of one repo share `group` but not `root`.
+        public let root: URL
+        /// The branch the root has checked out, if it is a checkout with a readable `HEAD`.
+        public let branch: String?
+        /// The root is a linked worktree, not the repo's main checkout.
+        public let worktree: Bool
+    }
+
+    /// A folder in the set, with its markdown files as they were on disk when the set was loaded.
+    public struct SetFolder {
+        public let id: String
+        /// The folder's own name, as the sidebar heads it.
+        public let name: String
+        public let path: URL
+        /// Each named by its path in the folder ("research/b.md"), grouped under the folder's name.
+        public let files: [SetFile]
     }
 
     public struct SetInfo {
         public let name: String
         /// The set's JSON file, watched so that `folio set add` from a terminal shows up.
         public let manifest: URL
+        /// The files added one by one.
         public let files: [SetFile]
+        public let folders: [SetFolder]
+        /// The tags that make a task item open, in the order the Open list shows them.
+        public let tags: [OpenTag]
+
+        /// Every file the window shows: the files added one by one, then each folder's.
+        public var allFiles: [SetFile] { files + folders.flatMap(\.files) }
     }
 
     public static func setNames() throws -> [String] {
         try object(folio_set_names())["names"] as? [String] ?? []
     }
 
+    /// The set, its folders walked on disk.
     public static func setLoad(_ name: String) throws -> SetInfo {
-        let obj = try object(folio_set_load(name))
+        try setInfo(name, object(folio_set_load(name)))
+    }
+
+    /// The set, without walking the folders in `known` (by path): their files are the ones given, known from
+    /// watching the folder. A folder not in it (one just added to the set) is walked.
+    public static func setLoad(_ name: String, known: [String: [String]]) throws -> SetInfo {
+        let data = try JSONSerialization.data(withJSONObject: known)
+        return try setInfo(name, object(folio_set_load_known(name, String(decoding: data, as: UTF8.self))))
+    }
+
+    /// The markdown files under `folder`, found and ordered as a set folder's are.
+    public static func scanFolder(_ folder: String) throws -> [String] {
+        try object(folio_scan_folder(folder))["files"] as? [String] ?? []
+    }
+
+    private static func setInfo(_ name: String, _ obj: [String: Any]) throws -> SetInfo {
         guard let manifest = obj["manifest"] as? String, let files = obj["files"] as? [[String: Any]] else {
             throw RustError(description: "unexpected set result")
         }
+        let folders = obj["folders"] as? [[String: Any]] ?? []
+        let tags = (obj["tags"] as? [[String: Any]])?.compactMap { tag -> OpenTag? in
+            guard let name = tag["name"] as? String else { return nil }
+            return OpenTag(name: name, label: tag["label"] as? String, colorName: tag["color"] as? String ?? "gray")
+        } ?? OpenTag.defaults
         return SetInfo(
             name: name,
             manifest: URL(fileURLWithPath: manifest),
-            files: files.compactMap { file in
-                guard let id = file["id"] as? String, let name = file["name"] as? String,
-                      let group = file["group"] as? String, let path = file["path"] as? String,
-                      let sidecar = file["folio_path"] as? String else { return nil }
-                return SetFile(id: id, name: name, group: group, path: URL(fileURLWithPath: path), sidecar: URL(fileURLWithPath: sidecar))
-            }
+            files: files.compactMap(setFile),
+            folders: folders.compactMap { folder in
+                guard let id = folder["id"] as? String, let name = folder["name"] as? String,
+                      let path = folder["path"] as? String, let files = folder["files"] as? [[String: Any]] else { return nil }
+                return SetFolder(id: id, name: name, path: URL(fileURLWithPath: path), files: files.compactMap(setFile))
+            },
+            tags: tags
         )
+    }
+
+    private static func setFile(_ file: [String: Any]) -> SetFile? {
+        guard let id = file["id"] as? String, let name = file["name"] as? String,
+              let group = file["group"] as? String, let path = file["path"] as? String,
+              let sidecar = file["folio_path"] as? String, let root = file["root"] as? String else { return nil }
+        return SetFile(id: id, name: name, group: group, path: URL(fileURLWithPath: path), sidecar: URL(fileURLWithPath: sidecar),
+                       root: URL(fileURLWithPath: root), branch: file["branch"] as? String, worktree: file["worktree"] as? Bool ?? false)
     }
 
     /// Adds files to the set, creating it if needed. Files already in it are skipped.
@@ -155,6 +266,11 @@ public enum Rust {
 
     public static func setRemove(_ name: String, files: [URL]) throws {
         _ = try object(folio_set_remove(name, paths(files)))
+    }
+
+    /// Moves the files of `group` to place `to` among the set's groups.
+    public static func setMoveGroup(_ name: String, group: String, to: Int) throws {
+        _ = try object(folio_set_move_group(name, group, max(0, to)))
     }
 
     /// Deletes the set's manifest. The files and their sidecars stay.

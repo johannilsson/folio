@@ -23,6 +23,21 @@ char *folio_accept(const char *doc, const char *sidecar_json, const char *id);
    {"sidecar": <sidecar JSON as the CLI writes it>, "id": <id of the new annotation or reply, or null>} */
 char *folio_edit(const char *sidecar_json, const char *edit_json);
 
+/* {"items": [{"line", "tag", "text", "url"?, "folio"?, "note"?}]}: the task items of the markdown tagged
+   #investigate, #waiting or #replied, or the tags a set lists (tags_json: a JSON array of names, or NULL for those). */
+char *folio_open_items(const char *doc, const char *tags_json);
+
+/* {"references": [{"line", "context", "label", "url", ...}]}: the folio:// links of the markdown, none in a
+   fenced block of code (src/wiki.rs, as `folio refs` finds them). */
+char *folio_references(const char *doc);
+
+/* {"link": {"kind", "id"?, "text"?, "before"?, "repo"?, "branch"?, "path"?, "file"?}} for a folio:// link
+   (the fields a reference carries), or {"link": null} when url is not one (src/wiki.rs, FolioLink::parse). */
+char *folio_parse_link(const char *url);
+
+/* {"doc": <the markdown with the task item on line (1-based) ticked>}, or an error when that line is not one. */
+char *folio_tick_item(const char *doc, size_t line);
+
 /* <git root or file's folder>/.folio/<relative path>.folio, as a plain string. */
 char *folio_sidecar_path(const char *file);
 
@@ -34,12 +49,23 @@ char *folio_set_names(void);
 /* {"name", "manifest": <path of the set's JSON file>, "files": [{id, name, group, path, folio_path}]} */
 char *folio_set_load(const char *name);
 
+/* The same, without walking the folders the app watches: known_json maps a folder's path to the
+   markdown files known to be in it ({"<folder>": ["<file>", ...]}); a folder not in it is walked. */
+char *folio_set_load_known(const char *name, const char *known_json);
+
+/* {"files": [...]}: the markdown files under path, found and ordered as a set folder's are. */
+char *folio_scan_folder(const char *path);
+
 /* files_json is an array of paths; root may be NULL. Creates the set if needed.
    {"added": [...], "already": [...]} */
 char *folio_set_add(const char *name, const char *files_json, const char *root);
 
 /* {"removed": [...]}; fails for a path that is not in the set. */
 char *folio_set_remove(const char *name, const char *files_json);
+
+/* Moves the files of group (a root folder name, as set_load gives it) to place `to` among the set's
+   groups; past the end puts them last. {} */
+char *folio_set_move_group(const char *name, const char *group, size_t to);
 
 /* Deletes the set's manifest, never the files. {} */
 char *folio_set_delete(const char *name);
@@ -74,6 +100,13 @@ char *folio_mcp_snippets(const char *exe);
 /* Registers `<exe> --mcp` as the "folio" server in a tool's config; `client` is "claude" (Claude desktop)
    or "codex". {"config": <path>, "change": "added" | "updated" | "unchanged"} */
 char *folio_mcp_connect(const char *client, const char *exe);
+
+/* Whether the Folio agent skill is installed for the agents found: {"state": "missing" | "outdated" |
+   "current", "places": [{"name", "file", "state"}]} */
+char *folio_skill_status(void);
+
+/* Installs or updates the skill this build ships; same result as folio_skill_status, after. */
+char *folio_skill_install(void);
 
 void folio_free(char *ptr);
 

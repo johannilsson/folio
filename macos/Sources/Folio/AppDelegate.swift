@@ -32,7 +32,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
 
         // Claude's MCP server asks this app what the reader has open, once the person has allowed MCP clients
-        // (Folio ▸ Allow MCP Clients). The self-test starts it on a socket of its own.
+        // (Settings ▸ Agents). The self-test starts it on a socket of its own.
         if !AppConfig.selfTest && Rust.mcpAllowed { MainActor.assumeIsolated { _ = AppServer.start() } }
 
         if AppConfig.selfTest {
@@ -76,7 +76,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         do {
             var info = try Rust.setLoad(name)
-            if info.files.isEmpty {
+            if info.allFiles.isEmpty {
                 guard let files = chooseMarkdownFiles(message: "“\(name)” has no files yet. Choose some to add."), !files.isEmpty else { return nil }
                 try Rust.setAdd(name, files: files)
                 info = try Rust.setLoad(name)
@@ -128,27 +128,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     }
 
     // `folio open --set <name>` arrives as folio://set/<name>, `folio link` URLs as
-    // folio://annotation/<id>?file=<path>; files as file URLs, which the document controller handles.
+    // folio://annotation/<id>?… or folio://passage?…; files as file URLs, which the document controller handles.
     func application(_ application: NSApplication, open urls: [URL]) {
         for url in urls {
             if url.scheme == "folio", url.host == "set" {
                 openSet(url.lastPathComponent)
-            } else if url.scheme == "folio", url.host == "annotation" {
-                openAnnotation(url)
+            } else if url.scheme == "folio", url.host == "annotation" || url.host == "passage" {
+                openLink(url)
             } else if url.isFileURL {
                 open(url)
             }
         }
     }
 
-    /// Opens the file of a folio://annotation/<id>?file=<path> link and brings the annotation into view.
-    /// A link to an annotation that is resolved, or gone, just opens the file.
-    func openAnnotation(_ link: URL) {
-        let id = link.lastPathComponent
-        guard let path = URLComponents(url: link, resolvingAgainstBaseURL: false)?
-            .queryItems?.first(where: { $0.name == "file" })?.value, !id.isEmpty, id != "/" else { return }
+    /// Opens the file a folio://annotation or folio://passage link names and brings its annotation or text
+    /// into view (`AppServer.open`). A link to an annotation that is resolved, or gone, just opens the file.
+    func openLink(_ url: URL) {
+        guard let link = FolioLink(url) else { return }
         // Same as the MCP `reveal`: a file that a set window has opens there, not in a window of its own.
-        MainActor.assumeIsolated { _ = AppServer.reveal(URL(fileURLWithPath: path), annotation: id) }
+        MainActor.assumeIsolated { AppServer.open(link) }
     }
 
     // MARK: launching without a file
@@ -174,6 +172,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
     }
 
+    @MainActor private(set) lazy var settings = SettingsWindowController(installSkill: { [unowned self] in try self.installSkill() })
+
+    /// Folio ▸ Settings…: every setting of the app, in one window.
+    @MainActor @objc func showSettings(_ sender: Any?) { settings.show() }
+
     /// Window ▸ Welcome to Folio, and what launching with nothing to open shows.
     @objc func showWelcome(_ sender: Any?) { welcome.show() }
 
@@ -198,31 +201,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         MainActor.assumeIsolated { AppServer.stop() }
     }
 
-    // MARK: MCP
+    // MARK: agent skill
 
-    /// Folio ▸ Allow MCP Clients: MCP clients read and annotate documents only while this is on, and it is off
-    /// until the person turns it on, here or in Connect to MCP Clients….
-    @MainActor @objc func toggleMCP(_ sender: Any?) {
-        do {
-            try AppServer.allow(!Rust.mcpAllowed)
-        } catch {
-            let alert = NSAlert()
-            alert.alertStyle = .warning
-            alert.messageText = "Folio could not change who it lets in"
-            alert.informativeText = (error as? RustError)?.description ?? error.localizedDescription
-            alert.runModal()
-        }
+    /// Settings ▸ Agents and the welcome card's pill: puts the skill this version ships into the skills folder of
+    /// each agent found. The card stays, reading Installed, until the window is next shown.
+    @MainActor func installSkill() throws -> SkillStatus {
+        let status = try Rust.installSkill()
+        welcome.showSkill(status, keep: true)
+        return status
     }
 
-    /// Folio ▸ Connect to MCP Clients…: what to run or paste to register the app's MCP server in each tool,
-    /// and for some tools a button that writes it into their config.
-    @MainActor @objc func connectTools(_ sender: Any?) {
+    /// The welcome card's pill.
+    @MainActor @objc func installSkill(_ sender: Any?) {
         do {
-            ConnectToolsAlert(snippets: try AppServer.clientSnippets()).run()
+            _ = try installSkill()
         } catch {
             let alert = NSAlert()
             alert.alertStyle = .warning
-            alert.messageText = "Folio could not prepare the settings"
+            alert.messageText = "Folio could not install the skill"
             alert.informativeText = (error as? RustError)?.description ?? error.localizedDescription
             alert.runModal()
         }
@@ -232,7 +228,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func runSelfTest() {
         Task { @MainActor in
-            let ok = await SelfTest(app: self, source: initialFiles[0]).run()
+            let only = AppConfig.selfTestOnly.map { Set($0.split(separator: ",").compactMap { SelfTest.Area(rawValue: String($0)) }) }
+            let ok = await SelfTest(app: self, source: initialFiles[0], only: only).run()
             exit(ok ? 0 : 1)
         }
     }
@@ -266,7 +263,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         responder?.tryToPerform(Selector(("redo:")), with: sender)
     }
 
-    /// Undo and Redo are greyed out when there is nothing to undo; Allow MCP Clients is ticked while it is on.
+    /// Undo and Redo are greyed out when there is nothing to undo.
     @MainActor func validateMenuItem(_ item: NSMenuItem) -> Bool {
         let responder = frontWindow?.firstResponder
         switch item.action {
@@ -274,9 +271,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             return frontEditor?.annotations.canUndo(from: responder) ?? responder?.undoManager?.canUndo ?? false
         case #selector(redoEdit(_:)):
             return frontEditor?.annotations.canRedo(from: responder) ?? responder?.undoManager?.canRedo ?? false
-        case #selector(toggleMCP(_:)):
-            item.state = Rust.mcpAllowed ? .on : .off
-            return true
         default: return true
         }
     }
@@ -346,8 +340,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         _ = add("Folio") { m in
             m.addItem(withTitle: "About Folio", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
             m.addItem(.separator())
-            m.addItem(withTitle: "Allow MCP Clients", action: #selector(toggleMCP(_:)), keyEquivalent: "").target = self
-            m.addItem(withTitle: "Connect to MCP Clients…", action: #selector(connectTools(_:)), keyEquivalent: "").target = self
+            // Every setting, MCP clients and the agent skill included, is in the one Settings window.
+            m.addItem(withTitle: "Settings…", action: #selector(showSettings(_:)), keyEquivalent: ",").target = self
             m.addItem(.separator())
             m.addItem(withTitle: "Hide Folio", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
             let others = m.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
@@ -366,7 +360,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             m.addItem(recent)
             m.addItem(.separator())
 
-            // Sets: the first two act on the app, the next three on the set window in front.
+            // Sets: these two act on the app, the group after them on the set window in front.
             let new = m.addItem(withTitle: "New Set…", action: #selector(newSet(_:)), keyEquivalent: "n")
             new.keyEquivalentModifierMask = [.command, .shift]
             new.target = self
@@ -375,6 +369,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             setsMenu.delegate = self
             sets.submenu = setsMenu
             m.addItem(sets)
+            m.addItem(.separator())
             m.addItem(withTitle: "Add Files to Set…", action: #selector(SetWindowController.addFilesToSet(_:)), keyEquivalent: "")
             m.addItem(withTitle: "Remove from Set", action: #selector(SetWindowController.removeFromSet(_:)), keyEquivalent: "")
             m.addItem(withTitle: "Delete Set…", action: #selector(SetWindowController.deleteSet(_:)), keyEquivalent: "")
@@ -401,18 +396,43 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             previous.keyEquivalentModifierMask = [.command, .shift]
         }
 
+        // The panes' items say what they do, Show or Hide, by the window in front (`MenuTitles`).
         _ = add("View") { m in
-            // Only set windows have a sidebar, so this is dimmed in the others.
-            let sidebar = m.addItem(withTitle: "Toggle Sidebar", action: #selector(NSSplitViewController.toggleSidebar(_:)), keyEquivalent: "s")
+            // Only set windows have a sidebar, so this is dimmed in the others. The split view names it Show or Hide.
+            let sidebar = m.addItem(withTitle: "Show Sidebar", action: #selector(NSSplitViewController.toggleSidebar(_:)), keyEquivalent: "s")
             sidebar.keyEquivalentModifierMask = [.command, .control]
-            m.addItem(.separator())
-            let source = m.addItem(withTitle: "Toggle Markdown Source", action: #selector(FolioWindowController.toggleSource(_:)), keyEquivalent: "p")
+            let source = m.addItem(withTitle: MenuTitles.mode(sourceOn: false), action: #selector(FolioWindowController.toggleSource(_:)), keyEquivalent: "p")
             source.keyEquivalentModifierMask = [.command, .shift]
-            let comments = m.addItem(withTitle: "Toggle Comments", action: #selector(FolioWindowController.toggleComments(_:)), keyEquivalent: "m")
+            // Only set windows have the Open pane, so this is dimmed in the others.
+            let open = m.addItem(withTitle: MenuTitles.pane("Open Items", shown: false), action: #selector(SetWindowController.toggleOpenPane(_:)), keyEquivalent: "o")
+            open.keyEquivalentModifierMask = [.command, .shift]
+            m.addItem(.separator())
+            let comments = m.addItem(withTitle: MenuTitles.pane("Comments", shown: false), action: #selector(FolioWindowController.toggleComments(_:)), keyEquivalent: "m")
             comments.keyEquivalentModifierMask = [.command, .shift]
+            let inline = m.addItem(withTitle: "Comments Inline", action: #selector(EditorWindowController.toggleCommentsInline(_:)), keyEquivalent: "i")
+            inline.keyEquivalentModifierMask = [.command, .option]
+            // Xcode's keys for folding code: ⌥⌘← and ⌥⌘→. Holding ⇧ turns each into its All form, as in Xcode.
+            let left = String(Character(UnicodeScalar(NSLeftArrowFunctionKey)!))
+            let right = String(Character(UnicodeScalar(NSRightArrowFunctionKey)!))
+            for (title, action, key, all) in [
+                ("Collapse Comment", #selector(EditorWindowController.collapseComment(_:)), left, false),
+                ("Collapse All Comments", #selector(EditorWindowController.collapseAllComments(_:)), left, true),
+                ("Expand Comment", #selector(EditorWindowController.expandComment(_:)), right, false),
+                ("Expand All Comments", #selector(EditorWindowController.expandAllComments(_:)), right, true),
+            ] {
+                let item = m.addItem(withTitle: title, action: action, keyEquivalent: key)
+                item.keyEquivalentModifierMask = all ? [.command, .option, .shift] : [.command, .option]
+                item.isAlternate = all
+            }
             m.addItem(.separator())
             let full = m.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
             full.keyEquivalentModifierMask = [.command, .control]
+        }
+
+        // Only set windows go back and forward, so these are dimmed in the others. Safari's and Xcode's keys.
+        _ = add("Go") { m in
+            m.addItem(withTitle: "Back", action: #selector(SetWindowController.goBack(_:)), keyEquivalent: "[")
+            m.addItem(withTitle: "Forward", action: #selector(SetWindowController.goForward(_:)), keyEquivalent: "]")
         }
 
         let window = add("Window") { m in

@@ -92,6 +92,9 @@ pub fn apply(mut sidecar: Sidecar, edit: Edit) -> Result<Edited, String> {
             }
         }
         Edit::Reply { id, body, author, source } => {
+            if body.trim().is_empty() {
+                return Err("`body` is required (a reply with some text)".into());
+            }
             let ann = find(&mut sidecar, &id)?;
             let reply_id = fresh_id(|c| ann.replies.iter().any(|r| r.id == c), "reply_");
             ann.replies.push(ThreadReply { id: reply_id.clone(), author, source, body, created: now_iso8601() });
@@ -185,6 +188,25 @@ mod tests {
     }
 
     #[test]
+    fn an_empty_or_blank_reply_is_refused() {
+        for body in ["", "  \\n"] {
+            let json = format!(r#"{{"op":"reply","id":"c1","body":"{body}","author":"me","source":"local"}}"#);
+            assert!(apply(sidecar(), edit(&json)).is_err());
+        }
+    }
+
+    #[test]
+    fn replies_keep_their_order_and_get_distinct_ids() {
+        let reply = r#"{"op":"reply","id":"c1","body":"one","author":"me","source":"local"}"#;
+        let first = apply(sidecar(), edit(reply)).unwrap();
+        let second = apply(first.sidecar, edit(&reply.replace("one", "two"))).unwrap();
+        let replies = &second.sidecar.annotations[0].replies;
+        assert_eq!(replies.iter().map(|r| r.body.as_str()).collect::<Vec<_>>(), ["one", "two"]);
+        assert_ne!(replies[0].id, replies[1].id);
+        assert_eq!(second.id.as_deref(), Some(replies[1].id.as_str()));
+    }
+
+    #[test]
     fn editing_replaces_the_comment() {
         let out = apply(sidecar(), edit(r#"{"op":"edit_comment","id":"c1","comment":"better"}"#)).unwrap().sidecar;
         assert_eq!(out.annotations[0].comment.as_deref(), Some("better"));
@@ -200,6 +222,26 @@ mod tests {
         ] {
             assert!(apply(sidecar(), edit(json)).is_err(), "{json}");
         }
+    }
+
+    #[test]
+    fn editing_a_comment_keeps_its_replies_and_leaves_others_alone() {
+        let replied = apply(
+            sidecar(),
+            edit(r#"{"op":"reply","id":"c1","body":"thanks","author":"me","source":"local"}"#),
+        )
+        .unwrap()
+        .sidecar;
+        let out = apply(replied, edit(r#"{"op":"edit_comment","id":"c1","comment":"better"}"#)).unwrap().sidecar;
+        assert_eq!(out.annotations[0].comment.as_deref(), Some("better"));
+        assert_eq!(out.annotations[0].replies.len(), 1);
+        assert_eq!(serde_json::to_value(&out.annotations[1]).unwrap(), serde_json::to_value(&sidecar().annotations[1]).unwrap());
+    }
+
+    #[test]
+    fn a_failed_edit_reports_the_missing_id() {
+        let err = apply(sidecar(), edit(r#"{"op":"remove","id":"nope"}"#)).unwrap_err();
+        assert!(err.contains("nope"), "{err}");
     }
 
     #[test]

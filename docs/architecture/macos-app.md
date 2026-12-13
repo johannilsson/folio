@@ -1,0 +1,155 @@
+# The macOS app
+
+`macos/` is a SwiftPM package: AppKit windows, no server. The preview (`PreviewView`) and the source editor are native. `frontend/dist` is served at `folio://app/` to the hidden diagram page, the only web view. How to build and run it is in [development](../development.md).
+
+Where a new piece of Swift goes, and how it is tested: [where Swift code goes](app-layers.md).
+
+## Windows and documents
+
+What a window owns. A single-file window and a set window share everything in `EditorWindowController`; the set window adds the sidebar and the Open pane.
+
+```mermaid
+classDiagram
+    direction LR
+    EditorWindowController <|-- FolioWindowController : one file
+    EditorWindowController <|-- SetWindowController : a set
+    EditorWindowController *-- Workspace
+    EditorWindowController *-- EditorScrollView
+    EditorWindowController *-- AnnotationController
+    EditorWindowController *-- AnnotationStore : one per file
+    Workspace *-- "1..*" Document
+    FolioDocument --> Document : files
+    AnnotationStore --> Document
+    EditorScrollView *-- PreviewView
+    EditorScrollView *-- SourceEditorView
+    AnnotationController --> AnnotationSurface : the mode on screen
+    PreviewView ..|> AnnotationSurface
+    SourceEditorView ..|> AnnotationSurface
+    SetWindowController *-- SidebarViewController
+    SetWindowController *-- OpenPaneView
+
+    class EditorWindowController {
+        mode: preview or source
+        commentsOn
+    }
+    class Document {
+        file, sidecar
+        polls both
+    }
+```
+
+- `FolioDocument` is one `NSDocument` per file.
+- `SetWindowController` is a window for a [set](../guides/sets.md): a sidebar and the editor. The sidebar switches files by loading them into the preview.
+- Both build on `EditorWindowController`: the toolbar, the two modes, Find.
+- A `Workspace` holds the window's files by id.
+- `Document` does the file IO and polls for changes ([why polling](../decisions.md#poll-files-instead-of-watching-them)).
+- The mode (preview or source) and the comments pane are the window's state (`EditorWindowController.mode`, `commentsOn`).
+
+## FolioKit
+
+`macos/Sources/FolioKit/`, with tests in `macos/Tests/FolioKitTests/` (run with `swift test`). It is the logic the app is built on:
+
+- the bridge to libfolio (`Rust.swift`; FolioKit is the target that links it);
+- the sidecar model, the preview's builder and map, the source highlighter, and the card layout (`CardLayout`).
+
+What it may and may not hold:
+
+- It has no views, windows or app state.
+- It may use AppKit types and produce styled attributed strings (fonts, system colours, the `folio…` attribute keys).
+- What is loaded or drawn (pictures, diagrams, code colours from the hidden page) stays in the app.
+- What the app uses from it is `public`.
+
+It also holds the process-level Rust calls (`mcpServe`, `appListen`, `mcpSnippets`, `connectMCP`). So the [layer rule](app-layers.md) is a convention inside FolioKit, not a package boundary: logic code does not call them.
+
+## The preview
+
+See [the native preview](preview.md).
+
+## Source editor
+
+`macos/Sources/Folio/Source/`.
+
+- `SourceEditorView` is a TextKit 1 `NSTextView`, laid out at full height inside `EditorScrollView` (it does not scroll itself).
+- It comes with `MarkdownHighlighter` (line-based, in FolioKit), `LineNumberView`, and annotation marks drawn as temporary attributes.
+- It writes the file itself (debounced, `Document.writeFile`).
+- It reloads on outside changes unless there are unsaved edits. Then the save asks whether to keep the typing or the file.
+- It anchors with `Rust.anchor(raw: true)` against its own text.
+
+## Scrolling
+
+The preview and the source have no scroll view of their own. Each is laid out at its full height (`layoutContent`), and `EditorScrollView` scrolls it together with the comments pane. Scroll positions are kept as a fraction, per file and across the source/preview toggle.
+
+## Annotations
+
+See [the annotation UI](annotation-ui.md).
+
+## Wiki mode
+
+A set can hold a folder of notes next to the files under review. The design and what is built are in [wiki mode](../features/wiki-mode.md). The main types:
+
+- **The sidebar.** `Workspace` reads the set again twice a second, so the sidebar follows a `git checkout` and files added, renamed, changed and removed underneath. `SidebarTree` in FolioKit gives:
+  - the tree rows;
+  - the headings by repo and branch;
+  - the "also on …" subtitle;
+  - the notice.
+- **Links into Folio.**
+  - `FolioLink` is the `folio://annotation/…`, `folio://passage?…` and `folio://document?…` links. The engine reads them (`folio_parse_link`, and `folio_references` for a page's links), so the app and `folio refs` agree on what is a link. They are found by repo, branch and path in the open windows (`AppServer.open`).
+  - `WikiLinks` is `[[page]]` links.
+  - `WikiReferences` is the links a page holds, for the backlinks on cards. The engine finds them (`folio_references`), as for `folio refs`.
+  - `PreviewBuilder` draws links live, or grey with the reason. The reason comes from `linkState`, which asks the window, since the window knows what is open. `PreviewView.refreshLinks` redraws when that changes.
+- **The Open list.**
+  - `OpenList` handles the grouping, and which items are about the file on screen (`about`, `paneRows`).
+- **The Open pane** (`OpenPaneView`) is the set window's inspector, with two tabs:
+  - Open.
+  - References: `FileReferences` in FolioKit, the links of the wiki pages to the file on screen, whatever they point at, including `folio://document`. In the window: `SetWindowController.paneTab`, `fileReferences`.
+
+  It is a third split view item, with its own tracking separator, so its toolbar button sits over it and the editor's buttons stay over the editor. In the window: `SetWindowController.openPaneOn`, `openScope`; ⇧⌘O toggles it.
+- **Back and forward.** `NavigationHistory` in FolioKit is the rule (going somewhere new drops what was ahead; places that go away are dropped). `SetWindowController.history` holds a `Place`, a file; `openFile` records a visit unless Back or Forward called them (`recording: false`).
+- **Ticking an item** writes the item's file through libfolio, after checking the item is still on its line.
+- **Cards** list the pages that link to them and the open items about them (`AnnotationCardView.references`, `.items`). The set window works these out: `SetWindowController.computeBacklinks`, `computeCardItems`.
+- Self-tests: `SelfTest+Wiki.swift`.
+
+## Recent files
+
+Recent files are kept in `<config>/recents.json`, beside the sets (`RecentFiles`; `FOLIO_CONFIG_DIR` moves it). AppKit's own list does not survive a rebuild of an ad-hoc signed app, so it is not enough.
+
+- File ▸ Open Recent and the welcome window read ours.
+- Clear Menu and the welcome list's Clear All Recents empty it. (`welcomeChecks` runs last in the self-test.)
+
+## Menus and Settings
+
+- **The Folio menu** has only About, Settings… (⌘,), Hide and Quit. Nothing else goes there: a setting goes into the Settings window, an action on a document into File, Edit, View or Go.
+- **File** groups what opens (Open…, Open Recent), the sets (New Set…, Open Set), what changes the set in front (Add Files to Set…, Remove from Set, Delete Set…), and Close.
+- **View** items for a pane or mode say what choosing them does: Show Comments or Hide Comments, Show Markdown Source or Show Preview (`MenuTitles`, set in the window controllers' `validateMenuItem`). The split view names Show/Hide Sidebar itself. The All forms of Collapse and Expand Comment are alternates, shown while ⇧ is held.
+- **Settings** (`SettingsWindowController`, `macos/Sources/Folio/Settings/`) is one window with a tab per topic, picked in its toolbar. Each tab is a view controller that reads what is kept when it is shown (`refresh()`) and keeps a change as it is made, with no Apply:
+  - General (`GeneralSettingsPane`): the theme ([preview](preview.md)), and Show comments inline, the same choice as View ▸ Comments Inline (`EditorWindowController.setCommentsInline`).
+  - Diagrams (`DiagramSettingsPane`): how PlantUML is drawn. See [PlantUML](../guides/plantuml.md).
+  - Agents (`AgentSettingsPane`): Allow MCP Clients, connecting a client, and the agent skill. See [MCP](../mcp.md) and the agent skill below.
+- A new setting goes on the tab of its topic, or on a new tab (a case of `SettingsWindowController.Tab`); its rule, if it has one, goes in FolioKit.
+- Self-tests: the Diagrams tab in `SelfTest+Preview.swift`, the Agents tab in `SelfTest+MCP.swift`.
+
+## Agent skill
+
+The app offers to install the Folio skill for the agents on the Mac, and to update it when a newer one ships.
+
+- The skill is `.claude/skills/folio/SKILL.md`, baked into libfolio (`skill.rs`, `include_str!`), so the installed copy always matches the app's version. An installed copy that differs is "outdated".
+- libfolio finds the agents by their config folders and writes `folio/SKILL.md` into each one's skills folder: Claude Code `~/.claude/skills`, OpenCode `~/.config/opencode/skills`, Codex `~/.agents/skills`. With none found, it uses `~/.agents/skills`, which Codex, OpenCode and most other agents read. `FOLIO_SKILL_HOME` replaces the home folder (the self-test uses it).
+- The welcome window's Agent Skill card (`WelcomeWindowController.showSkill`) is shown while the skill is missing (Recommended) or outdated (Update available), and says Installed right after installing. It is put away the next time the window is shown. Settings ▸ Agents has the same action (Install, Update or Reinstall, by state) at all times, for someone who skipped the card. `AppDelegate.installSkill()` does both.
+- `SkillStatus` in FolioKit holds the wording rules. Tests: `AgentSkillTests`, `skill.rs`, and `welcomeChecks`.
+
+## MCP
+
+`main.swift` turns `--mcp` into the MCP server before AppKit starts; nothing may print on stdout but the protocol. `AppServer` answers the server's questions about windows and the focused annotation. See [MCP](../mcp.md).
+
+## Chrome
+
+Chrome follows the system: the accent colour, system toolbar items, Finder-style sidebar selection. Folio's own purple is for content: annotations, selection, avatars. The theme (Folio ▸ Settings…) colours only the content: the paper behind the text, cards, diagrams and code ([preview](preview.md)).
+
+## Pitfalls
+
+- **The set window's views come first, then the toolbar.** A set window has a full-height sidebar, like Finder or Preview. It is built from `.fullSizeContentView`, an `NSSplitViewController`, and a toolbar installed *after* the split view exists, with `.toggleSidebar` and an `NSTrackingSeparatorToolbarItem`.
+  - Do not give that window an intermediate `contentView` first. The replacement ends up above the title bar and hides the traffic lights and the toolbar.
+  - No check notices this by itself, so the self-test asserts the order.
+- **Choose a symbol, not a size.** Toolbar glyphs are drawn at a fixed size, whatever symbol configuration you give them.
+- **Resizing a text view must not scroll the window.** AppKit scrolls a text view's selection into view when it is resized, and overriding `scrollToVisible` does not catch it. So `PreviewTextView` and `SourceTextView` put the clip view back where it was in `setFrameSize`.
+- **Watch what is visible.** Source-mode typing "worked" while the editor was hidden. A sidebar refresh bounced the page to the first file with every check green. See [development](../development.md#look-at-the-result).

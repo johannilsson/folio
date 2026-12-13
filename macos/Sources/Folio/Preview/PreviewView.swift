@@ -10,7 +10,7 @@ final class PreviewView: NSView, AnnotationSurface {
     private static let insets = NSSize(width: 32, height: 24)
     /// The text column. A window wider than it leaves the rest at the sides, which only tables and
     /// pictures use.
-    private static let column: CGFloat = 760
+    static let column: CGFloat = 760
 
     let textView = PreviewTextView()
     private(set) var document: Document?
@@ -20,9 +20,26 @@ final class PreviewView: NSView, AnnotationSurface {
     var onAnchors: (([AnchorRect]) -> Void)?
     var onSelection: ((SelectionInfo?) -> Void)?
     var onFocus: ((String?) -> Void)?
+    /// How a link into Folio (to an annotation, a passage, a wiki page) stands, asked when the text is built
+    /// and again on a click: the window knows what is open.
+    var linkState: (URL) -> PreviewBuilder.LinkState = { _ in .live }
+    /// A click on a live link into Folio.
+    var onLink: (URL) -> Void = { NSWorkspace.shared.open($0) }
+    /// A click on a link to another file, written relative to this one.
+    var onFileLink: (URL) -> Void = { _ in }
+    /// What `linkState` said of each link in the text, to see when one has changed.
+    private var linkSignature: [String] = []
     var onHover: ((String?) -> Void)?
     var emphasized: Set<String> = [] {
-        didSet { if emphasized != oldValue { applyMarks() } }
+        didSet {
+            guard emphasized != oldValue else { return }
+            marks.emphasize(emphasized)
+            applyMarks(changedOnly: true)
+        }
+    }
+    var motionClock: FrameClock? {
+        get { marks.clock }
+        set { marks.clock = newValue }
     }
     var onPointer: (() -> Void)?
 
@@ -54,10 +71,18 @@ final class PreviewView: NSView, AnnotationSurface {
     /// What the page said of each block of code (`PreviewCode.key`), and which it has been asked about.
     private var tokens: [String: [(range: NSRange, scope: String)]] = [:]
     private var highlightRequested: Set<String> = []
+    /// Room after rows for the cards under them, when the cards are inline.
+    private let room = InlineRoom()
+    /// New marks lighting up and gone ones fading out.
+    private let marks = MarkMotion()
+    /// What the marks drew last, so that their motion draws again only what changed.
+    private let painter = MarkPainter()
 
     override init(frame: NSRect) {
         super.init(frame: frame)
         textView.delegate = self
+        textView.layoutManager?.delegate = room
+        marks.redraw = { [weak self] in self?.applyMarks(changedOnly: true) }
         textView.onPointer = { [weak self] in self?.onPointer?() }
         textView.onClick = { [weak self] index in self?.clicked(at: index) }
         textView.onHover = { [weak self] index in self?.hovered(at: index) }
@@ -76,6 +101,8 @@ final class PreviewView: NSView, AnnotationSurface {
         markdown = ""
         pending = []
         pendingRange = nil
+        marks.reset()
+        room.reset()
         setMarkdown((try? document.readFile()) ?? "")
         annotationsChanged([])
     }
@@ -90,12 +117,27 @@ final class PreviewView: NSView, AnnotationSurface {
         return true
     }
 
+    /// How PlantUML is drawn changed (Settings ▸ Diagrams): a block may now be a diagram or code, and one
+    /// drawn before is drawn again the new way.
+    func plantUMLChanged() {
+        guard document != nil else { return }
+        requested = requested.filter { !$0.hasPrefix("plantuml:") }
+        pictures = pictures.filter { !$0.key.hasPrefix("plantuml:") }
+        stand = stand.filter { !$0.key.hasPrefix("plantuml:") }
+        setMarkdown(markdown)
+        rebuild()
+    }
+
     private func setMarkdown(_ text: String) {
         markdown = text
-        base = PreviewBuilder.build(text, base: document?.file.deletingLastPathComponent(), plantUML: AppConfig.renderPlantUML)
+        base = PreviewBuilder.build(text, base: document?.file.deletingLastPathComponent(), plantUML: AppConfig.renderPlantUML,
+                                    linkState: linkState)
+        linkSignature = currentLinkSignature()
         ghosts = []
+        ghostRanges = [:]
         model = base
         rebuilding = true
+        // The room for inline cards stays (see `reloadFromDisk`): the controller lays it out again.
         textView.textStorage?.setAttributedString(base.text)
         rebuilding = false
         appliedSide = 0
@@ -133,7 +175,8 @@ final class PreviewView: NSView, AnnotationSurface {
             lastReportedWidth = width
             reportAnchors()
         }
-        return height
+        // The report may have changed the room for inline cards, and with it the height.
+        return max(frame.height, minHeight)
     }
 
     // MARK: the text column
@@ -269,6 +312,11 @@ final class PreviewView: NSView, AnnotationSurface {
         pictures.first { $0.key.hasPrefix(kind) }?.value
     }
 
+    /// Every picture of a kind that has loaded, for the self-test.
+    func pictures(_ kind: String) -> [NSImage] {
+        pictures.filter { $0.key.hasPrefix(kind) }.map(\.value)
+    }
+
     private var isDark: Bool {
         effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
     }
@@ -276,6 +324,17 @@ final class PreviewView: NSView, AnnotationSurface {
     /// Diagrams are drawn in a look, so a change of appearance draws them again.
     override func viewDidChangeEffectiveAppearance() {
         super.viewDidChangeEffectiveAppearance()
+        drawDiagramsAgain()
+    }
+
+    /// The theme changed (Folio ▸ Settings…): diagrams are drawn in it again; the text and code take
+    /// its colours when they are drawn again.
+    func themeChanged() {
+        textView.needsDisplay = true
+        drawDiagramsAgain()
+    }
+
+    private func drawDiagramsAgain() {
         let drawn = requested.filter { $0.hasPrefix("mermaid:") }
         guard !drawn.isEmpty else { return }
         requested.subtract(drawn)
@@ -321,6 +380,12 @@ final class PreviewView: NSView, AnnotationSurface {
 
     // MARK: annotations on the text
 
+    func animateMarks(arriving: Set<String>, leaving: Set<String>) {
+        marks.begin(arriving: arriving, leaving: pending.filter { leaving.contains($0.id) }.compactMap { annotation in
+            ranges[annotation.id].map { (annotation, $0) }
+        })
+    }
+
     func annotationsChanged(_ pending: [Annotation]) {
         self.pending = pending
         rebuild()
@@ -365,6 +430,19 @@ final class PreviewView: NSView, AnnotationSurface {
             model = built
             let selection = textView.selectedRange()
             rebuilding = true
+            // The previews moved the rows: the room moves with them rather than going, which would move
+            // the text being read by the cards above it.
+            let old = ghostRanges.values.sorted { $0.location < $1.location }
+            room.shift { key in
+                var removed = 0
+                for range in old {
+                    if key >= range.upperBound { removed += range.length; continue }
+                    if key >= range.location { removed += key - range.location + 1 }
+                    break
+                }
+                let source = key - removed
+                return source + inserts.filter { $0.location <= source }.reduce(0) { $0 + $1.text.length }
+            }
             textView.textStorage?.setAttributedString(model.text)
             textView.setSelectedRange(NSIntersectionRange(selection, NSRange(location: 0, length: model.text.length)))
             rebuilding = false
@@ -411,15 +489,19 @@ final class PreviewView: NSView, AnnotationSurface {
         return copy
     }
 
-    /// Draws each annotation over its text without touching the text.
-    private func applyMarks() {
+    /// Draws each annotation over its text without touching the text; with `changedOnly` (the marks moving),
+    /// only where they changed.
+    private func applyMarks(changedOnly: Bool = false) {
         let pendingText = pendingRange.flatMap { model.displayRange(forSource: NSRange(location: $0.from, length: $0.to - $0.from)) }
-        TextSurface.applyMarks(in: textView, pending: pending, ranges: ranges, pendingRange: pendingText, emphasized: emphasized)
+        let drawn = marks.marks(pending: pending, ranges: ranges)
         // The green text a suggestion would put in is deeper for the annotation in focus or under the mouse.
-        for id in emphasized {
+        var ghosts: [(range: NSRange, alpha: CGFloat)] = []
+        for (id, level) in drawn.emphasis where level > 0.01 {
             guard let ghost = ghostRanges[id], ghost.upperBound <= textView.textStorage?.length ?? 0 else { continue }
-            textView.layoutManager?.addTemporaryAttribute(.backgroundColor, value: NSColor.systemGreen.withAlphaComponent(0.3), forCharacterRange: ghost)
+            ghosts.append((range: ghost, alpha: 0.3 * level))
         }
+        TextSurface.applyMarks(in: textView, painter: painter, changedOnly: changedOnly, pending: drawn.pending, ranges: drawn.ranges,
+                               pendingRange: pendingText, emphasis: drawn.emphasis, strength: drawn.strength, ghosts: ghosts)
     }
 
     // MARK: reports
@@ -428,8 +510,10 @@ final class PreviewView: NSView, AnnotationSurface {
         guard !rebuilding else { return }
         let anchors: [AnchorRect] = pending.compactMap { annotation in
             guard let range = ranges[annotation.id], let spot = TextSurface.position(of: range.location, in: textView) else { return nil }
+            // A suggestion's preview follows its text, so the inline card goes under the preview's last line.
+            let last = max(range.location, max(range.upperBound, ghostRanges[annotation.id]?.upperBound ?? 0) - 1)
             return AnchorRect(id: annotation.id, from: sourceRanges[annotation.id]?.location ?? range.location,
-                              top: spot.top, bottom: spot.bottom, left: spot.left)
+                              top: spot.top, bottom: spot.bottom, left: spot.left, row: row(display: last))
         }
         onAnchors?(anchors)
     }
@@ -444,8 +528,34 @@ final class PreviewView: NSView, AnnotationSurface {
         onSelection?(TextSurface.selection(in: textView, displayRange: range, fileRange: inFile, document: markdown))
     }
 
+    /// The links into Folio in the text, each with how it stands now.
+    private func currentLinkSignature() -> [String] {
+        var found: [String] = []
+        base.text.enumerateAttribute(.folioLink, in: NSRange(location: 0, length: base.text.length)) { value, range, _ in
+            guard let url = value as? URL else { return }
+            found.append("\(range.location):\(url.absoluteString):\(linkState(url))")
+        }
+        return found
+    }
+
+    /// Draws the links again when one went live or dead: a file came or went in the wiki, a branch was
+    /// checked out. The text is rebuilt only then.
+    func refreshLinks() {
+        guard currentLinkSignature() != linkSignature else { return }
+        let selection = textView.selectedRange()
+        setMarkdown(markdown)
+        rebuild()
+        textView.setSelectedRange(NSIntersectionRange(selection, NSRange(location: 0, length: textView.textStorage?.length ?? 0)))
+    }
+
     /// A click on a character: the annotation there (or its suggested text) takes the focus, or none.
     private func clicked(at index: Int?) {
+        // A link into Folio opens when it is live; a dead one says why when the mouse rests on it.
+        if let index, let storage = textView.textStorage, index < storage.length,
+           let url = storage.attribute(.folioLink, at: index, effectiveRange: nil) as? URL {
+            if case .live = linkState(url) { onLink(url) }
+            return
+        }
         guard let index else { onFocus?(nil); return }
         let suggested = pending.first { annotation in
             guard let ghost = ghostRanges[annotation.id] else { return false }
@@ -496,7 +606,53 @@ final class PreviewView: NSView, AnnotationSurface {
         textView.setSelectedRange(NSRange(location: range.location, length: 0))
     }
 
+    func select(passage text: String, before: String) -> (top: Double, bottom: Double)? {
+        guard let inFile = TextSurface.anchorPassage(text: text, before: before, in: markdown),
+              let shown = model.displayRange(forSource: inFile),
+              let spot = TextSurface.position(of: shown.location, in: textView) else { return nil }
+        window?.makeFirstResponder(textView)
+        textView.setSelectedRange(shown)
+        return (spot.top, spot.bottom)
+    }
+
     func flush() async {}
+
+    // MARK: inline cards
+
+    func row(at index: Int) -> CardLayout.Row? {
+        model.displayLocation(forSource: index, end: false).flatMap { row(display: $0) }
+    }
+
+    func row(again row: CardLayout.Row) -> CardLayout.Row? {
+        self.row(display: row.end)
+    }
+
+    /// The row of the character at `index` on screen (`PreviewText.row`). Below a painted block, the
+    /// cards clear its paint (`PreviewTextView.drawBackground` pads it by 10).
+    private func row(display index: Int) -> CardLayout.Row? {
+        guard let storage = textView.textStorage, let found = PreviewText.row(at: index, in: storage) else { return nil }
+        return TextSurface.row(ending: found.end, in: textView, room: room, below: found.painted ? 10 : 0)
+    }
+
+    func setInlineRoom(_ new: [Int: CGFloat]) -> Bool {
+        guard room.set(new, in: textView) else { return false }
+        relayout()
+        textView.needsDisplay = true
+        reportAnchors()
+        return true
+    }
+
+    func lineMark(at y: CGFloat) -> (index: Int, top: CGFloat)? {
+        TextSurface.mark(at: y, in: textView)
+    }
+
+    func lineTop(of index: Int) -> CGFloat? {
+        TextSurface.position(of: index, in: textView).map { CGFloat($0.top) }
+    }
+
+    var inlineColumn: (left: CGFloat, width: CGFloat) {
+        (textView.frame.minX + Self.insets.width + side, max(100, containerWidth - 2 * side))
+    }
 
     func flashAfterReload(_ text: String) {
         flash = text
@@ -506,7 +662,7 @@ final class PreviewView: NSView, AnnotationSurface {
     private func runFlash() {
         guard let text = flash else { return }
         flash = nil
-        TextSurface.flash(text, in: textView) { [weak self] in self?.applyMarks() }
+        TextSurface.flash(text, in: textView, painter: painter) { [weak self] in self?.applyMarks() }
     }
 }
 
@@ -528,5 +684,16 @@ extension PreviewView {
 extension PreviewView: NSTextViewDelegate {
     func textViewDidChangeSelection(_ notification: Notification) {
         reportSelection()
+    }
+}
+
+extension PreviewView {
+    /// A click on a link the text view would hand to the system: web addresses and mail go on, a link to
+    /// another file (no scheme, so macOS answers -50) is the window's to follow.
+    func textView(_ textView: NSTextView, clickedOnLink link: Any, at charIndex: Int) -> Bool {
+        let url = (link as? URL) ?? (link as? String).flatMap { URL(string: $0) }
+        guard let url, url.scheme == nil || url.isFileURL else { return false }
+        onFileLink(url)
+        return true
     }
 }

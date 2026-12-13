@@ -38,7 +38,7 @@ public enum AnnotationKind: Codable, Equatable {
     }
 }
 
-/// A reply on an annotation's thread. The shapes mirror the sidecar (folio-sidecar-spec.md,
+/// A reply on an annotation's thread. The shapes mirror the sidecar (docs/reference/sidecar-format.md,
 /// src/sidecar.rs); `source` stays a string so a value this app does not know still loads.
 public struct ThreadReply: Codable, Equatable {
     public var id: String
@@ -86,9 +86,16 @@ public struct Sidecar: Codable, Equatable {
 
     public static let empty = Sidecar(version: 1, annotations: [])
 
+    public var pending: [Annotation] { annotations.pending }
+
     public static func parse(_ text: String) throws -> Sidecar {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
         return try decoder.decode(Sidecar.self, from: Data(text.utf8))
     }
+}
+
+extension Array where Element == Annotation {
+    /// The annotations still to be dealt with: the ones not resolved.
+    public var pending: [Annotation] { filter { !$0.resolved } }
 }
