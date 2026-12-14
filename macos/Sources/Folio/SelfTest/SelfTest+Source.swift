@@ -399,6 +399,28 @@ extension SelfTest {
         }
         replaceFile(saved)
 
+        // A suggestion too long for its line wraps at the text's edge, and the text after it moves down for it.
+        replaceSidecar([])
+        replaceFile("# Wrap\n\nThe last paragraph.\n\nThe text after it.\n")
+        _ = await until { self.sourceText.contains("The text after it.") }
+        _ = cli(["annotate", name, "--kind", "replace", "--context-before", "The last ", "--target", "paragraph",
+                 "--replacement", String(repeating: "wrapping suggestion ", count: 20), "--author", "agent", "--source", "agent"])
+        await check("a long suggestion in the source wraps on its line's baseline and pushes the text after it down") {
+            await self.until {
+                guard let suggestion = textView.suggestions.first, let box = textView.box(for: suggestion),
+                      let layout = textView.layoutManager else { return false }
+                let at = layout.glyphIndexForCharacter(at: max(0, suggestion.at - 1))
+                let line = layout.lineFragmentRect(forGlyphAt: at, effectiveRange: nil).offsetBy(dx: 0, dy: textView.textContainerOrigin.y)
+                let next = NSMaxRange(layout.glyphRange(forCharacterRange: (textView.string as NSString).lineRange(for: NSRange(location: suggestion.at, length: 0)),
+                                                        actualCharacterRange: nil))
+                let below = next < layout.numberOfGlyphs
+                    ? layout.lineFragmentRect(forGlyphAt: next, effectiveRange: nil).minY + textView.textContainerOrigin.y : .greatestFiniteMagnitude
+                return abs(box.minY - line.minY) < 0.5 && box.height > 2 * 22 && box.maxX <= textView.bounds.maxX + 2 && below >= box.maxY
+            }
+        }
+        if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] { await snapshot("\(base)-source-wrap.png") }
+        replaceFile(saved)
+
         replaceSidecar([])
         send("toggleSource:")
         _ = await until { !self.controller.sourceOn }

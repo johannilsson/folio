@@ -147,7 +147,8 @@ enum TextSurface {
         let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
         let used = layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
         let y = textView.frame.minY + textView.textContainerOrigin.y
-        return CardLayout.Row(end: end, bottom: y + used.maxY + below, next: y + line.maxY - (room.room[end] ?? 0))
+        // What is drawn past the row's text (a suggestion that wraps) counts as the row's: the cards go under it.
+        return CardLayout.Row(end: end, bottom: y + used.maxY + (room.drawn[end] ?? 0) + below, next: y + line.maxY - (room.room[end] ?? 0))
     }
 
     /// The character on the line at `y` (in the coordinates of the view the text view is in), and the
@@ -423,9 +424,14 @@ final class InlineRoom: NSObject, NSLayoutManagerDelegate {
     /// Points to leave after the line that ends with each character: the last character of a row.
     private(set) var room: [Int: CGFloat] = [:]
 
+    /// Points to leave after the line that ends with each character for what is drawn on that line and runs
+    /// on past it (a suggestion's text that wraps), before the room for the cards. It counts as the line's.
+    private(set) var drawn: [Int: CGFloat] = [:]
+
     /// The text was replaced: what was kept is about characters that are gone.
     func reset() {
         room = [:]
+        drawn = [:]
     }
 
     /// Leaves `new` instead, and lays out again the rows that changed. Returns whether anything did.
@@ -434,14 +440,25 @@ final class InlineRoom: NSObject, NSLayoutManagerDelegate {
     /// went, can differ in its last digits each time, which would lay the text out again for ever.
     @MainActor
     func set(_ new: [Int: CGFloat], in textView: NSTextView) -> Bool {
+        Self.replace(&room, with: new, in: textView)
+    }
+
+    /// Leaves `new` after lines for what is drawn on them, as `set` does for the cards.
+    @MainActor
+    func setDrawn(_ new: [Int: CGFloat], in textView: NSTextView) -> Bool {
+        Self.replace(&drawn, with: new, in: textView)
+    }
+
+    @MainActor
+    private static func replace(_ table: inout [Int: CGFloat], with new: [Int: CGFloat], in textView: NSTextView) -> Bool {
         let new = new.filter { $0.value > 0 }
         func same(_ a: CGFloat?, _ b: CGFloat?) -> Bool {
             guard let a, let b else { return a == nil && b == nil }
             return abs(a - b) < 0.01
         }
-        let changed = Set(room.keys).union(new.keys).filter { !same(room[$0], new[$0]) }
+        let changed = Set(table.keys).union(new.keys).filter { !same(table[$0], new[$0]) }
         guard !changed.isEmpty else { return false }
-        room = new
+        table = new
         let text = textView.string as NSString
         for end in changed where end < text.length {
             textView.layoutManager?.invalidateLayout(forCharacterRange: text.paragraphRange(for: NSRange(location: end, length: 0)),
@@ -457,22 +474,27 @@ final class InlineRoom: NSObject, NSLayoutManagerDelegate {
         var glyphs = NSRange()
         var line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &glyphs)
         let characters = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
-        if characters.length > 0, let extra = room[characters.upperBound - 1] { line.size.height -= extra }
+        guard characters.length > 0 else { return line }
+        line.size.height -= (room[characters.upperBound - 1] ?? 0) + (drawn[characters.upperBound - 1] ?? 0)
         return line
     }
 
     /// The text was edited: the rows move with it, as the annotations do.
     func shift(_ map: (Int) -> Int) {
         room = Dictionary(room.map { (map($0.key), $0.value) }, uniquingKeysWith: max)
+        drawn = Dictionary(drawn.map { (map($0.key), $0.value) }, uniquingKeysWith: max)
     }
 
     func layoutManager(_ layoutManager: NSLayoutManager, shouldSetLineFragmentRect lineFragmentRect: UnsafeMutablePointer<NSRect>,
                        lineFragmentUsedRect: UnsafeMutablePointer<NSRect>, baselineOffset: UnsafeMutablePointer<CGFloat>,
                        in textContainer: NSTextContainer, forGlyphRange glyphRange: NSRange) -> Bool {
-        guard !room.isEmpty, glyphRange.length > 0 else { return false }
+        guard !room.isEmpty || !drawn.isEmpty, glyphRange.length > 0 else { return false }
         let characters = layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
-        guard characters.length > 0, let extra = room[characters.upperBound - 1] else { return false }
-        lineFragmentRect.pointee.size.height += extra
+        guard characters.length > 0 else { return false }
+        let end = characters.upperBound - 1
+        guard room[end] != nil || drawn[end] != nil else { return false }
+        // Only the fragment grows: the used rect is what the marks' tint fills, and it stays on the text.
+        lineFragmentRect.pointee.size.height += (room[end] ?? 0) + (drawn[end] ?? 0)
         return true
     }
 }

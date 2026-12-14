@@ -152,7 +152,12 @@ behind blocks (which follows the glyphs' bounding rects) does not grow into the 
 are drawn at a fragment's top, so the room gets none. What a surface draws itself for a line goes by
 `InlineRoom.line(forGlyphAt:in:)`, the fragment without its room, never by `lineFragmentRect`, which runs
 on under the cards: in the source, a suggestion's green text was centred in the whole fragment and so
-drawn behind the cards under its line (the insert marker and the caret's band ran on there too). The table is reset whenever the text is
+drawn behind the cards under its line (the insert marker and the caret's band ran on there too). The
+suggestion's text is laid out with the source's paragraph style, its first baseline on its line's (centring
+it in the 22-point line put it above the text), and wraps at the text's edge; `InlineRoom`'s second table,
+`drawn`, leaves room under its line for the lines it wraps onto. That room counts as the line's: a row's
+bottom adds it, so the cards go under it. It grows only the fragment, not the used rect, which is what a
+mark's tint fills (grown, the tint of the replaced words ran down beside the wrapped lines). The table is reset whenever the text is
 replaced (a load, a suggestion's preview put in), and in the source it moves with typing, as the
 annotation ranges do.
 
