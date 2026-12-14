@@ -71,6 +71,7 @@ See [the native preview](preview.md).
 
 - `SourceEditorView` is a TextKit 1 `NSTextView`, laid out at full height inside `EditorScrollView` (it does not scroll itself).
 - It comes with `MarkdownHighlighter` (line-based, in FolioKit), `LineNumberView`, and annotation marks drawn as temporary attributes.
+- The text is in the preview's font; code and tables are monospaced. A table's lines are cut at the right edge instead of wrapped (`lineBreakMode = .byClipping`), so its columns stay lined up; the preview shows the whole table.
 - It writes the file itself (debounced, `Document.writeFile`).
 - It reloads on outside changes unless there are unsaved edits. Then the save asks whether to keep the typing or the file.
 - It anchors with `Rust.anchor(raw: true)` against its own text.

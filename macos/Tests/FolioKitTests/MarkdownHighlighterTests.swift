@@ -63,6 +63,46 @@ import Testing
         #expect(colour(". And") == NSColor.labelColor)
     }
 
+    @Test func theTextIsProportionalAndCodeIsMonospaced() {
+        let storage = highlighted()
+        func font(_ text: String) -> NSFont? { storage.attribute(.font, at: at(text, storage), effectiveRange: nil) as? NSFont }
+        #expect(font("Some")?.isFixedPitch == false)
+        #expect(font("`code`") == MarkdownHighlighter.mono)
+        #expect(font("let x") == MarkdownHighlighter.mono)
+    }
+
+    let tables = "A | B\n|---|:--|\n| a | **b** |\n\nAfter | it\n"
+
+    @Test func aTableIsMonospacedAndItsLinesAreNotWrapped() {
+        let storage = NSTextStorage(string: tables)
+        MarkdownHighlighter.apply(to: storage)
+        for row in ["A | B", "|---", "| a", "**b**"] {
+            #expect(storage.attribute(.font, at: at(row, storage), effectiveRange: nil) as? NSFont == MarkdownHighlighter.mono)
+            let style = storage.attribute(.paragraphStyle, at: at(row, storage), effectiveRange: nil) as? NSParagraphStyle
+            #expect(style?.lineBreakMode == .byClipping)
+        }
+        // A blank line ends it; a line with a bar and no `---|` row under it is text.
+        #expect(storage.attribute(.font, at: at("After", storage), effectiveRange: nil) as? NSFont == MarkdownHighlighter.regular)
+    }
+
+    @Test func aLongTableLineStaysOneLine() {
+        let storage = NSTextStorage(string: "| a | b |\n|---|---|\n| " + String(repeating: "wide cell ", count: 40) + "| x |\nText " + String(repeating: "that wraps ", count: 40))
+        MarkdownHighlighter.apply(to: storage)
+        let layout = NSLayoutManager()
+        let container = NSTextContainer(size: NSSize(width: 300, height: CGFloat.greatestFiniteMagnitude))
+        storage.addLayoutManager(layout)
+        layout.addTextContainer(container)
+        layout.ensureLayout(for: container)
+        func lineCount(_ text: String) -> Int {
+            let line = (storage.string as NSString).lineRange(for: NSRange(location: at(text, storage), length: 0))
+            var count = 0
+            layout.enumerateLineFragments(forGlyphRange: layout.glyphRange(forCharacterRange: line, actualCharacterRange: nil)) { _, _, _, _, _ in count += 1 }
+            return count
+        }
+        #expect(lineCount("| wide") == 1)
+        #expect(lineCount("Text") > 1)
+    }
+
     @Test func everyLineHasTheEditorsLineHeight() {
         let storage = highlighted()
         let style = storage.attribute(.paragraphStyle, at: at("Some", storage), effectiveRange: nil) as? NSParagraphStyle
