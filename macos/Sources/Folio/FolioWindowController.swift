@@ -127,6 +127,7 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         }
         let keys: (NSEvent) -> Bool = { [weak self] event in self?.annotations.handleKey(event) ?? false }
         scrollHost.source.textView.keyHandler = keys
+        scrollHost.source.textView.onLink = { [weak self] url in self?.follow(source: url) }
         scrollHost.preview.textView.keyHandler = keys
         syncButtons()
 
@@ -173,6 +174,15 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     func follow(_ url: URL) {
         guard url.host != "wiki", let link = FolioLink(url) else { return }
         AppServer.open(link)
+    }
+
+    /// A ⌘-click on a link in the source, followed as a click on it in the preview would be. A dead link
+    /// into Folio says why, as the preview does when the mouse rests on it.
+    func follow(source url: URL) {
+        if url.scheme == nil || url.isFileURL { return follow(file: url) }
+        guard url.scheme == "folio" else { NSWorkspace.shared.open(url); return }
+        if case .dead(let reason) = linkState(url) { return AppServer.tell(reason) }
+        follow(url)
     }
 
     func installToolbar() {

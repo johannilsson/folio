@@ -34,6 +34,13 @@ public enum MarkdownHighlighter {
         (try! NSRegularExpression(pattern: "<https?://[^>\\s]+>"), { text, range in
             text.addAttribute(.foregroundColor, value: link, range: range)
         }),
+        // A bare address, as `SourceLinks` reads it: punctuation at the end is the sentence's.
+        (try! NSRegularExpression(pattern: "https?://[^\\s<>()\\[\\]]*[^\\s<>()\\[\\].,;:!?'\"]"), { text, range in
+            text.addAttribute(.foregroundColor, value: link, range: range)
+        }),
+        (try! NSRegularExpression(pattern: "\\[\\[[^\\[\\]\\n]+\\]\\]"), { text, range in
+            text.addAttribute(.foregroundColor, value: link, range: range)
+        }),
     ]
 
     private static let heading = try! NSRegularExpression(pattern: "^(#{1,6})([ \\t].*)?$")

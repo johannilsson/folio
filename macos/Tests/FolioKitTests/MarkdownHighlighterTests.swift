@@ -41,6 +41,28 @@ import Testing
         #expect(code != nil && code != NSColor.labelColor)
     }
 
+    @Test func aWikiLinkIsColouredAsALink() {
+        let storage = NSTextStorage(string: "See [[requirements#R4|them]] and [a](a.md).")
+        MarkdownHighlighter.apply(to: storage)
+        func colour(_ text: String) -> NSColor? {
+            storage.attribute(.foregroundColor, at: at(text, storage), effectiveRange: nil) as? NSColor
+        }
+        #expect(colour("[[") == colour("[a]"))
+        #expect(colour("them]]") == colour("[a]"))
+        #expect(colour("See") == NSColor.labelColor)
+    }
+
+    @Test func aBareAddressIsColouredAsALinkWithoutTheFullStop() {
+        let storage = NSTextStorage(string: "Go to https://example.com/a. And [a](a.md).")
+        MarkdownHighlighter.apply(to: storage)
+        func colour(_ text: String) -> NSColor? {
+            storage.attribute(.foregroundColor, at: at(text, storage), effectiveRange: nil) as? NSColor
+        }
+        #expect(colour("https") == colour("[a]"))
+        #expect(colour("/a.") == colour("[a]"))
+        #expect(colour(". And") == NSColor.labelColor)
+    }
+
     @Test func everyLineHasTheEditorsLineHeight() {
         let storage = highlighted()
         let style = storage.attribute(.paragraphStyle, at: at("Some", storage), effectiveRange: nil) as? NSParagraphStyle

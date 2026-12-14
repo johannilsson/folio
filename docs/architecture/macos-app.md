@@ -74,6 +74,7 @@ See [the native preview](preview.md).
 - It writes the file itself (debounced, `Document.writeFile`).
 - It reloads on outside changes unless there are unsaved edits. Then the save asks whether to keep the typing or the file.
 - It anchors with `Rust.anchor(raw: true)` against its own text.
+- ⌘-click on a link follows it as a click in the preview would (`FolioWindowController.follow(source:)`). `SourceLinks` in FolioKit finds the link under the character: `[text](target)`, `[[page]]`, a web address. While ⌘ is held, the pointer is a hand over a link (`SourceTextView.mouseMoved`, `flagsChanged`).
 
 ## Scrolling
 
