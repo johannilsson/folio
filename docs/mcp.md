@@ -32,7 +32,7 @@ Behind this tab are functions in `src/mcp.rs` that the app calls through libfoli
 
 ## Tools
 
-Tools only take absolute paths to markdown files.
+Tools only take absolute paths to markdown files, and to folders for `set_add`. A path may start with `~/` for the home folder.
 
 **Tools that work on files.** They need no running app.
 
