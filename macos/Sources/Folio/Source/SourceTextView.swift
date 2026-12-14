@@ -21,6 +21,8 @@ final class SourceTextView: NSTextView {
     var onClick: ((Int?) -> Void)?
     /// The mouse moved over the text: the character under it, nil when it is not on a character.
     var onHover: ((Int?) -> Void)?
+    /// A ⌘-click on a link in the text (`SourceLinks`), to follow it.
+    var onLink: ((URL) -> Void)?
     /// A key press to offer the annotation shortcuts first. Returns whether it was used.
     var keyHandler: ((NSEvent) -> Bool)?
 
@@ -157,6 +159,21 @@ final class SourceTextView: NSTextView {
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
         onHover?(TextSurface.character(at: convert(event.locationInWindow, from: nil), in: self))
+        if event.modifierFlags.contains(.command), link(at: event.locationInWindow) != nil { NSCursor.pointingHand.set() }
+    }
+
+    /// ⌘ pressed or let go with the mouse resting on the text: the pointer is a hand over a link while it is held.
+    override func flagsChanged(with event: NSEvent) {
+        super.flagsChanged(with: event)
+        guard let window, window.contentView?.hitTest(window.mouseLocationOutsideOfEventStream) === self else { return }
+        let point = window.mouseLocationOutsideOfEventStream
+        (event.modifierFlags.contains(.command) && link(at: point) != nil ? NSCursor.pointingHand : NSCursor.iBeam).set()
+    }
+
+    /// The link a ⌘-click at `point` (in the window) would follow; none when nothing takes the click.
+    private func link(at point: NSPoint) -> URL? {
+        guard onLink != nil, let index = TextSurface.character(at: convert(point, from: nil), in: self) else { return nil }
+        return SourceLinks.link(at: index, in: string)
     }
 
     override func mouseExited(with event: NSEvent) {
@@ -165,6 +182,11 @@ final class SourceTextView: NSTextView {
     }
 
     override func mouseDown(with event: NSEvent) {
+        // ⌘-click on a link follows it instead of putting the caret there.
+        if event.modifierFlags.contains(.command), let url = link(at: event.locationInWindow) {
+            onLink?(url)
+            return
+        }
         onPointer?()
         super.mouseDown(with: event)
         // super tracked the drag to its end: a click that selected nothing is a click on a character.
