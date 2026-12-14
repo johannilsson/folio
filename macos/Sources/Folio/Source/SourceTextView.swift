@@ -42,6 +42,9 @@ final class SourceTextView: NSTextView {
         didSet { needsDisplay = true }
     }
 
+    /// The room after lines for inline cards (`SourceEditorView`'s): what is drawn for a line stays out of it.
+    var room: InlineRoom?
+
     init() {
         let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
         container.widthTracksTextView = true
@@ -171,6 +174,80 @@ final class SourceTextView: NSTextView {
 
     // MARK: drawing
 
+    /// The line holding `glyph`, without the room left after it for inline cards: what is drawn for the
+    /// line stays on it rather than running on under the cards.
+    private func textLine(forGlyphAt glyph: Int) -> NSRect {
+        guard let layoutManager else { return .zero }
+        return room?.line(forGlyphAt: glyph, in: layoutManager) ?? layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+    }
+
+    /// A suggestion's text laid out as the source's own: from its point to the right edge, then wrapping
+    /// to the left edge on the lines under it, with its baseline on its line's.
+    private struct Laid {
+        let storage: NSTextStorage  // held here: its layout manager does not keep it
+        let layoutManager: NSLayoutManager
+        let origin: NSPoint      // where the laid-out text's top left goes, in the text view's coordinates
+        let lines: [NSRect]      // each of its lines, in the text view's coordinates
+        let end: Int             // the last character of the source line it starts on
+        let past: CGFloat        // how far it runs on below that line
+    }
+
+    private func laid(_ suggestion: (at: Int, text: String, strong: Bool)) -> Laid? {
+        guard let layoutManager, let textContainer, string.utf16.count > 0, suggestion.at <= string.utf16.count else { return nil }
+        let index = min(suggestion.at, string.utf16.count - 1)
+        let glyph = layoutManager.glyphIndexForCharacter(at: index)
+        var glyphs = NSRange()
+        _ = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &glyphs)
+        let line = textLine(forGlyphAt: glyph)
+        var x = layoutManager.location(forGlyphAt: glyph).x
+        if suggestion.at >= string.utf16.count {
+            x = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: textContainer).maxX - line.minX
+        }
+        let paragraph = MarkdownHighlighter.paragraph.mutableCopy() as! NSMutableParagraphStyle
+        paragraph.firstLineHeadIndent = x
+        let storage = NSTextStorage(string: suggestion.text.replacingOccurrences(of: "\n", with: " "), attributes: [
+            .font: font ?? NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular),
+            .foregroundColor: NSColor.systemGreen, .paragraphStyle: paragraph,
+        ])
+        let own = NSLayoutManager()
+        let container = NSTextContainer(size: NSSize(width: line.width, height: .greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        storage.addLayoutManager(own)
+        own.addTextContainer(container)
+        own.ensureLayout(for: container)
+        guard own.numberOfGlyphs > 0 else { return nil }
+        // Its first baseline on the line's, whatever the line's font.
+        let top = line.minY + layoutManager.location(forGlyphAt: glyph).y - own.location(forGlyphAt: 0).y
+        let origin = NSPoint(x: line.minX + textContainerOrigin.x, y: top + textContainerOrigin.y)
+        var lines: [NSRect] = []
+        own.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: own.numberOfGlyphs)) { _, used, _, range, _ in
+            let start = lines.isEmpty ? x : 0
+            let width = own.boundingRect(forGlyphRange: range, in: container).maxX - start
+            lines.append(NSRect(x: origin.x + start - 2, y: origin.y + used.minY, width: width + 4, height: used.height))
+        }
+        let end = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil).upperBound - 1
+        let past = max(0, top + own.usedRect(for: container).maxY - line.maxY)
+        return Laid(storage: storage, layoutManager: own, origin: origin, lines: lines, end: end, past: past)
+    }
+
+    /// Where a suggestion's text is drawn, in the text view's coordinates: after its point, on its line and
+    /// the lines it wraps onto.
+    func box(for suggestion: (at: Int, text: String, strong: Bool)) -> NSRect? {
+        laid(suggestion)?.lines.reduce(NSRect.null) { $0.union($1) }
+    }
+
+    /// The room each source line needs under it for the suggestion text that wraps past it, by the line's
+    /// last character.
+    func suggestionRoom() -> [Int: CGFloat] {
+        var room: [Int: CGFloat] = [:]
+        for suggestion in suggestions {
+            // Less than half a point is rounding, not a line of its own.
+            guard let laid = laid(suggestion), laid.past > 0.5 else { continue }
+            room[laid.end] = max(room[laid.end] ?? 0, laid.past)
+        }
+        return room
+    }
+
     /// A soft band behind the line the caret is on, and a marker where a suggestion would insert text.
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
@@ -179,7 +256,7 @@ final class SourceTextView: NSTextView {
         let selection = selectedRange()
         if selection.length == 0, window?.firstResponder === self, string.utf16.count > 0 || selection.location == 0 {
             let glyph = layoutManager.glyphIndexForCharacter(at: min(selection.location, max(0, string.utf16.count - 1)))
-            var line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            var line = textLine(forGlyphAt: glyph)
             if selection.location >= string.utf16.count, string.hasSuffix("\n") {
                 line = layoutManager.extraLineFragmentRect
             }
@@ -191,7 +268,7 @@ final class SourceTextView: NSTextView {
         for point in insertPoints where point <= string.utf16.count && string.utf16.count > 0 {
             let index = min(point, string.utf16.count - 1)
             let glyph = layoutManager.glyphIndexForCharacter(at: index)
-            let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
+            let line = textLine(forGlyphAt: glyph)
             var x = layoutManager.location(forGlyphAt: glyph).x + line.minX + origin.x
             if point >= string.utf16.count {
                 x = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: textContainer).maxX + origin.x
@@ -203,29 +280,13 @@ final class SourceTextView: NSTextView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
-        guard let layoutManager, let textContainer, string.utf16.count > 0 else { return }
-        let origin = textContainerOrigin
-        let attributes: [NSAttributedString.Key: Any] = [
-            .font: font ?? NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular),
-            .foregroundColor: NSColor.systemGreen,
-        ]
-        for suggestion in suggestions where suggestion.at <= string.utf16.count {
-            let text = suggestion.text.replacingOccurrences(of: "\n", with: " ")
-            let index = min(suggestion.at, string.utf16.count - 1)
-            let glyph = layoutManager.glyphIndexForCharacter(at: index)
-            let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
-            var x = layoutManager.location(forGlyphAt: glyph).x + line.minX + origin.x
-            if suggestion.at >= string.utf16.count {
-                x = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: textContainer).maxX + origin.x
-            }
-            let size = (text as NSString).size(withAttributes: attributes)
-            let box = NSRect(x: x, y: line.minY + origin.y, width: size.width + 4, height: line.height)
-            guard box.intersects(dirtyRect) else { continue }
+        for suggestion in suggestions {
+            guard let laid = laid(suggestion), laid.lines.contains(where: { $0.intersects(dirtyRect) }) else { continue }
             NSColor.textBackgroundColor.setFill()
-            box.fill()
+            laid.lines.forEach { $0.fill() }
             NSColor.systemGreen.withAlphaComponent(suggestion.strong ? 0.3 : 0.15).setFill()
-            box.fill()
-            (text as NSString).draw(at: NSPoint(x: x + 2, y: box.minY + (box.height - size.height) / 2), withAttributes: attributes)
+            laid.lines.forEach { $0.fill() }
+            laid.layoutManager.drawGlyphs(forGlyphRange: NSRange(location: 0, length: laid.layoutManager.numberOfGlyphs), at: laid.origin)
         }
     }
 

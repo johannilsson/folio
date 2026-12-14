@@ -61,6 +61,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         textView.textStorage?.delegate = self
         textView.textContainerInset = Self.insets
         textView.layoutManager?.delegate = room
+        textView.room = room
         marks.redraw = { [weak self] in self?.applyMarks(changedOnly: true) }
         lineNumbers.textView = textView
         textView.onPointer = { [weak self] in self?.onPointer?() }
@@ -230,6 +231,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         lastLayoutWidth = width
         let textWidth = max(100, width - Self.gutterWidth)
         textView.frame = NSRect(x: Self.gutterWidth, y: 0, width: textWidth, height: max(textView.frame.height, 1))
+        // The width moves where a suggestion's text wraps.
+        _ = room.setDrawn(textView.suggestionRoom(), in: textView)
         let height = contentHeight(minHeight: minHeight)
         textView.frame.size.height = height
         lineNumbers.frame = NSRect(x: 0, y: 0, width: Self.gutterWidth, height: height)
@@ -294,6 +297,12 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
             default: return nil
             }
         }
+        fitSuggestions()
+    }
+
+    /// Leaves room under the lines a suggestion's text wraps past, and the frame follows.
+    private func fitSuggestions() {
+        if room.setDrawn(textView.suggestionRoom(), in: textView) { relayout() }
     }
 
     private func reportAnchors() {
