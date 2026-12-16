@@ -363,6 +363,18 @@ pub unsafe extern "C" fn folio_scan_folder(path: *const c_char) -> *mut c_char {
     finish((|| Ok(json!({ "files": set::scan_folder(Path::new(arg(path)?)) }).to_string()))())
 }
 
+/// Whether a set's `folder` lists the file at `path` (`set::listed`), or, when `is_folder`, whether its walk
+/// reaches the folder at `path` (`set::walked`). False for a null or invalid argument.
+///
+/// # Safety
+/// `folder` and `path` must be valid NUL-terminated UTF-8 strings.
+#[no_mangle]
+pub unsafe extern "C" fn folio_set_listed(folder: *const c_char, path: *const c_char, is_folder: bool) -> bool {
+    let (Ok(folder), Ok(path)) = (arg(folder), arg(path)) else { return false };
+    let (folder, path) = (Path::new(folder), Path::new(path));
+    if is_folder { set::walked(folder, path) } else { set::listed(folder, path) }
+}
+
 /// Adds the files in `files_json` (an array of paths) to the set, creating it if needed.
 /// `root` may be null. Returns `{"added": [...], "already": [...]}`. Free with `folio_free`.
 ///
