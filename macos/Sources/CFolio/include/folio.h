@@ -56,6 +56,10 @@ char *folio_set_load_known(const char *name, const char *known_json);
 /* {"files": [...]}: the markdown files under path, found and ordered as a set folder's are. */
 char *folio_scan_folder(const char *path);
 
+/* Whether a set's folder lists the file at path (set::listed), or, when is_folder, whether its walk
+   reaches the folder at path (set::walked). */
+bool folio_set_listed(const char *folder, const char *path, bool is_folder);
+
 /* files_json is an array of paths; root may be NULL. Creates the set if needed.
    {"added": [...], "already": [...]} */
 char *folio_set_add(const char *name, const char *files_json, const char *root);

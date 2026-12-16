@@ -260,7 +260,7 @@ fn scan_into(dir: &Path, wanted: &dyn Fn(&Path) -> bool, found: &mut Vec<PathBuf
     let mut dirs = Vec::new();
     for entry in entries.filter_map(|e| e.ok()) {
         let name = entry.file_name().to_string_lossy().to_string();
-        if name.starts_with('.') || name == "node_modules" {
+        if skipped(&name) {
             continue;
         }
         let Ok(kind) = entry.file_type() else { continue };
@@ -277,6 +277,24 @@ fn scan_into(dir: &Path, wanted: &dyn Fn(&Path) -> bool, found: &mut Vec<PathBuf
     for (_, sub) in dirs {
         scan_into(&sub, wanted, found);
     }
+}
+
+/// A file or folder a set folder's walk passes over, by its name: hidden (`.git`, `.obsidian`, `.folio`) or
+/// `node_modules`.
+fn skipped(name: &str) -> bool {
+    name.starts_with('.') || name == "node_modules"
+}
+
+/// Whether the walk of `folder` reaches `path`: it is `folder` or in it, and neither it nor a folder between is
+/// skipped. For a folder, whether its files can be listed.
+pub fn walked(folder: &Path, path: &Path) -> bool {
+    path.strip_prefix(folder).is_ok_and(|relative| !relative.iter().any(|name| skipped(&name.to_string_lossy())))
+}
+
+/// Whether `folder` lists the file at `path` (`scan_folder`'s rules, by its path alone): a markdown file the
+/// walk reaches.
+pub fn listed(folder: &Path, path: &Path) -> bool {
+    path != folder && walked(folder, path) && is_markdown(path)
 }
 
 fn is_markdown(path: &Path) -> bool {
@@ -296,18 +314,18 @@ pub struct FolderFile {
 }
 
 /// The markdown files of `folder` among `paths` (those the app knows are there, from watching the folder), in
-/// the order `scan_folder` lists them, so the folder is not walked again. Only paths in the folder count, by the
-/// scan's rules (markdown, nothing under a hidden folder or `node_modules`), each once.
+/// the order `scan_folder` lists them, so the folder is not walked again. Only the paths it lists count (`listed`),
+/// each once.
 pub fn known_files(folder: &Path, paths: &[PathBuf]) -> Vec<PathBuf> {
     // In each folder its files before its subfolders, each by name: a file's place is the names of the folders
     // down to it, then its own, a file before any folder at the same level.
     let mut known: Vec<(Vec<(bool, String)>, PathBuf)> = paths
         .iter()
         .filter_map(|path| {
-            let names: Vec<String> = path.strip_prefix(folder).ok()?.iter().map(|n| n.to_string_lossy().to_string()).collect();
-            if names.is_empty() || names.iter().any(|n| n.starts_with('.') || n == "node_modules") || !is_markdown(path) {
+            if !listed(folder, path) {
                 return None;
             }
+            let names: Vec<String> = path.strip_prefix(folder).ok()?.iter().map(|n| n.to_string_lossy().to_string()).collect();
             let place = names.iter().enumerate().map(|(i, name)| (i + 1 < names.len(), name.to_lowercase())).collect();
             Some((place, path.clone()))
         })
@@ -740,6 +758,26 @@ mod tests {
             .map(|p| p.strip_prefix(&tmp).unwrap().to_string_lossy().replace('\\', "/"))
             .collect();
         assert_eq!(names, ["A.md", "b.md", "c.markdown", "archive/x.md", "research/z.md", "research/deep/y.md"]);
+    }
+
+    #[test]
+    fn a_folder_lists_markdown_files_its_walk_reaches() {
+        let folder = Path::new("/w/wiki");
+        for path in ["/w/wiki/a.md", "/w/wiki/area/b.MARKDOWN"] {
+            assert!(listed(folder, Path::new(path)), "{path}");
+        }
+        let not_listed = [
+            "/w/wiki", "/w/wiki/notes.txt", "/w/wiki/.obsidian/w.md", "/w/wiki/.a.md",
+            "/w/wiki/node_modules/pkg/readme.md", "/w/wikis/a.md", "/elsewhere/a.md",
+        ];
+        for path in not_listed {
+            assert!(!listed(folder, Path::new(path)), "{path}");
+        }
+        // Folders: the walk goes into the folder itself and those under it, not into skipped ones.
+        assert!(walked(folder, folder) && walked(folder, Path::new("/w/wiki/area")));
+        for path in ["/w/wiki/.git", "/w/wiki/app/node_modules/pkg", "/w/wikis"] {
+            assert!(!walked(folder, Path::new(path)), "{path}");
+        }
     }
 
     #[test]

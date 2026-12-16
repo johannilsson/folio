@@ -229,6 +229,12 @@ public enum Rust {
         try object(folio_scan_folder(folder))["files"] as? [String] ?? []
     }
 
+    /// Whether a set's `folder` lists the file at `path`, or, when `isFolder`, whether its walk reaches the folder
+    /// at `path` (`set::listed`, `set::walked`): by the path alone, as `scanFolder` would find it.
+    public static func setListed(_ path: String, in folder: String, isFolder: Bool) -> Bool {
+        folio_set_listed(folder, path, isFolder)
+    }
+
     private static func setInfo(_ name: String, _ obj: [String: Any]) throws -> SetInfo {
         guard let manifest = obj["manifest"] as? String, let files = obj["files"] as? [[String: Any]] else {
             throw RustError(description: "unexpected set result")
