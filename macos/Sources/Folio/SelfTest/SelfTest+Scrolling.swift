@@ -25,12 +25,51 @@ extension SelfTest {
         }
         if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] { await snapshot("\(base)-wide-table.png") }
         send("toggleSource:")
-        await check("a wide table in the source view wraps and does not push the comments pane off screen") {
+        await check("a wide table in the source view does not push the comments pane off screen") {
             let shown = await self.until(seconds: 8) { self.controller.sourceOn && self.visibleCards().count == 1 }
             let fits = (host.documentView?.frame.width ?? 9999) <= host.contentSize.width + 1
                 && self.sourceView.frame.maxX <= host.contentSize.width - host.paneWidth + 1
             return shown && fits
         }
+
+        // In the source a table is not wrapped: it scrolls sideways, on its own.
+        let textView = sourceView.textView
+        let text = textView.string as NSString
+        let rowStart = text.range(of: "| WWW").location
+        let rowEnd = text.lineRange(for: NSRange(location: rowStart, length: 0)).upperBound - 1
+        guard let layout = textView.layoutManager, let container = textView.textContainer,
+              let table = textView.tables?.table(at: rowStart) else {
+            return await check("the source finds the wide table") { false }
+        }
+        func fragment(at index: Int) -> NSRect { layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: index), effectiveRange: nil) }
+        await check("each row of a wide table in the source is one line, cut at the edge") {
+            fragment(at: rowStart).minY == fragment(at: rowEnd - 1).minY
+        }
+        let scrolledBefore = host.scrollOffset
+        let point = textView.convert(NSPoint(x: textView.textContainerOrigin.x + 40, y: fragment(at: rowStart).midY + textView.textContainerOrigin.y), to: nil)
+        if let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: -120, wheel3: 0) {
+            // An event made here has no window: its place in the window is where it is on the screen.
+            cg.location = CGPoint(x: point.x, y: (NSScreen.screens.first?.frame.height ?? 0) - point.y)
+            if let wheel = NSEvent(cgEvent: cg) { textView.scrollWheel(with: wheel) }
+        }
+        await check("a sideways scroll over a wide table in the source scrolls the table, not the window") {
+            await self.until { (textView.tables?.offset(of: table) ?? 0) > 50 && fragment(at: rowStart).minX < -50 }
+                && host.scrollOffset == scrolledBefore
+                // The rest of the text stays where it is.
+                && textView.textContainerOrigin.x == textView.textContainerInset.width
+                && fragment(at: text.range(of: "Final line").location).minX == 0
+        }
+        textView.setSelectedRange(NSRange(location: rowEnd, length: 0))
+        await check("the caret at the end of a wide row scrolls the table to show it") {
+            await self.until {
+                // Where the row ends is well past the edge, and the table is scrolled to show it.
+                let end = layout.location(forGlyphAt: layout.glyphIndexForCharacter(at: rowEnd)).x
+                let caret = end + fragment(at: rowEnd).minX
+                return end > 2 * container.size.width && caret > 0 && caret <= container.size.width
+            }
+        }
+        if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] { await snapshot("\(base)-source-wide-table.png") }
+        textView.setSelectedRange(NSRange(location: 0, length: 0))
         send("toggleSource:")
         _ = await until(seconds: 8) { !self.controller.sourceOn }
         replaceSidecar([])

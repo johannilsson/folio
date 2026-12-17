@@ -50,6 +50,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     private var lastLayoutWidth: CGFloat = 0
     /// Room after lines for the cards under them, when the cards are inline.
     private let room = InlineRoom()
+    private let tables = TableScroller()
     /// New marks lighting up and gone ones fading out.
     private let marks = MarkMotion()
     /// What the marks drew last, so that their motion draws again only what changed.
@@ -62,6 +63,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         textView.textContainerInset = Self.insets
         textView.layoutManager?.delegate = room
         textView.room = room
+        textView.tables = tables
         marks.redraw = { [weak self] in self?.applyMarks(changedOnly: true) }
         lineNumbers.textView = textView
         textView.onPointer = { [weak self] in self?.onPointer?() }
@@ -110,7 +112,10 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         replacingText = true
         // A reload keeps the room for the cards: dropping it would move the text being read up by the
         // cards above it until they are laid out again. A different file starts without.
-        if !keepingSelection { room.reset() }
+        if !keepingSelection {
+            room.reset()
+            tables.reset()
+        }
         textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: (textView.string as NSString).length), with: text)
         textStyled()
         let length = (text as NSString).length
@@ -193,6 +198,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     /// Highlights, numbers the lines, and draws the annotations again: all that depends on the characters.
     private func textStyled() {
         guard let storage = textView.textStorage else { return }
+        tables.setTables(MarkdownHighlighter.tables(in: storage.string))
         MarkdownHighlighter.apply(to: storage)
         var starts = [0]
         let text = storage.string as NSString
@@ -219,6 +225,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
             }
             ranges = ranges.mapValues { NSRange(location: map($0.location), length: max(0, map($0.upperBound) - map($0.location))) }
             room.shift(map)
+            tables.shift(map)
             if let pendingRange { self.pendingRange = (map(pendingRange.from), map(pendingRange.to)) }
         }
     }

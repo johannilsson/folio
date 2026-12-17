@@ -2,7 +2,8 @@ import AppKit
 
 /// Colours the markdown source: headings, emphasis, code, links, quotes, list markers, fences, tables.
 /// The text is in the preview's font; code and tables are monospaced.
-/// Line by line, with two pieces of state (inside a fenced block, inside a table), which is all the editor needs.
+/// Line by line, with one piece of state (inside a fenced block) and the tables found first (`tables(in:)`),
+/// which is all the editor needs.
 /// It sets attributes on the text storage and never touches the characters.
 public enum MarkdownHighlighter {
     // The preview's sizes: its body text, and its code a little smaller.
@@ -53,6 +54,43 @@ public enum MarkdownHighlighter {
     private static let delimiter = try! NSRegularExpression(pattern: "^\\s{0,3}\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?\\s*$")
     private static let rule = try! NSRegularExpression(pattern: "^\\s{0,3}([-*_])(\\s*\\1){2,}\\s*$")
 
+    /// Each line of `text`, without its line break, and where it is.
+    private static func lines(of text: NSString) -> [(text: String, range: NSRange)] {
+        var lines: [(text: String, range: NSRange)] = []
+        text.enumerateSubstrings(in: NSRange(location: 0, length: text.length), options: [.byLines, .substringNotRequired]) { _, range, _, _ in
+            lines.append((text.substring(with: range), range))
+        }
+        return lines
+    }
+
+    private static func isDelimiter(_ line: String) -> Bool {
+        line.contains("|") && delimiter.firstMatch(in: line, range: NSRange(location: 0, length: (line as NSString).length)) != nil
+    }
+
+    /// The tables of `text`, outside fenced blocks, as GitHub reads them: a row with a bar, then a `---|---`
+    /// row, then the rows up to a blank line or a line without a bar. Each from the start of its first row
+    /// to the end of its last (without the line break).
+    public static func tables(in text: String) -> [NSRange] {
+        let lines = lines(of: text as NSString)
+        var tables: [NSRange] = []
+        var inFence = false
+        var index = 0
+        while index < lines.count {
+            let line = lines[index].text
+            if fence.firstMatch(in: line, range: NSRange(location: 0, length: (line as NSString).length)) != nil { inFence.toggle() }
+            guard !inFence, line.contains("|"), index + 1 < lines.count, isDelimiter(lines[index + 1].text) else {
+                index += 1
+                continue
+            }
+            var last = index + 1
+            while last + 1 < lines.count, lines[last + 1].text.contains("|"),
+                  !lines[last + 1].text.trimmingCharacters(in: .whitespaces).isEmpty { last += 1 }
+            tables.append(NSRange(location: lines[index].range.location, length: lines[last].range.upperBound - lines[index].range.location))
+            index = last + 1
+        }
+        return tables
+    }
+
     /// Gives all of `storage` its look.
     public static func apply(to storage: NSTextStorage) {
         let whole = NSRange(location: 0, length: storage.length)
@@ -60,18 +98,9 @@ public enum MarkdownHighlighter {
         storage.beginEditing()
         storage.setAttributes([.font: regular, .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph], range: whole)
 
-        var lines: [(text: String, range: NSRange)] = []
-        text.enumerateSubstrings(in: whole, options: [.byLines, .substringNotRequired]) { _, lineRange, _, _ in
-            lines.append((text.substring(with: lineRange), lineRange))
-        }
-        func isDelimiter(_ index: Int) -> Bool {
-            guard index < lines.count, lines[index].text.contains("|") else { return false }
-            return delimiter.firstMatch(in: lines[index].text, range: NSRange(location: 0, length: (lines[index].text as NSString).length)) != nil
-        }
-
+        let tables = tables(in: storage.string)
         var inFence = false
-        var inTable = false
-        for (index, (line, lineRange)) in lines.enumerated() {
+        for (line, lineRange) in lines(of: text) {
             let local = NSRange(location: 0, length: (line as NSString).length)
 
             func styleInline() {
@@ -92,14 +121,12 @@ public enum MarkdownHighlighter {
                 storage.addAttributes([.foregroundColor: code, .font: mono], range: lineRange)
                 continue
             }
-            // A table (GitHub's: a row, then a `---|---` row, then rows up to a blank line) stays
-            // monospaced so that its columns line up, and its lines run past the edge rather than wrap.
-            if inTable, !line.contains("|") || line.trimmingCharacters(in: .whitespaces).isEmpty { inTable = false }
-            if !inTable, line.contains("|"), isDelimiter(index + 1) { inTable = true }
-            if inTable {
+            // A table stays monospaced so that its columns line up, and its lines run past the edge
+            // rather than wrap: the editor scrolls it sideways.
+            if tables.contains(where: { NSLocationInRange(lineRange.location, $0) }) {
                 styleInline()
                 storage.addAttributes([.font: mono, .paragraphStyle: table], range: lineRange)
-                if isDelimiter(index) { storage.addAttribute(.foregroundColor, value: marker, range: lineRange) }
+                if isDelimiter(line) { storage.addAttribute(.foregroundColor, value: marker, range: lineRange) }
                 continue
             }
             if rule.firstMatch(in: line, range: local) != nil {

@@ -85,6 +85,12 @@ import Testing
         #expect(storage.attribute(.font, at: at("After", storage), effectiveRange: nil) as? NSFont == MarkdownHighlighter.regular)
     }
 
+    @Test func tablesAreFoundRowToRowAndNotInAFence() {
+        let text = "Text\nA | B\n---|---\n1 | 2\n\n```\nC | D\n---|---\n```\n"
+        let found = MarkdownHighlighter.tables(in: text)
+        #expect(found.map { (text as NSString).substring(with: $0) } == ["A | B\n---|---\n1 | 2"])
+    }
+
     @Test func aLongTableLineStaysOneLine() {
         let storage = NSTextStorage(string: "| a | b |\n|---|---|\n| " + String(repeating: "wide cell ", count: 40) + "| x |\nText " + String(repeating: "that wraps ", count: 40))
         MarkdownHighlighter.apply(to: storage)
