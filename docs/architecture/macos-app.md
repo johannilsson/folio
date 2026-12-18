@@ -71,6 +71,10 @@ See [the native preview](preview.md).
 
 - `SourceEditorView` is a TextKit 1 `NSTextView`, laid out at full height inside `EditorScrollView` (it does not scroll itself).
 - It comes with `MarkdownHighlighter` (line-based, in FolioKit), `LineNumberView`, and annotation marks drawn as temporary attributes.
+- The text is in the preview's font; code and tables are monospaced. A table's rows are not wrapped, so its columns stay lined up: a table wider than the text scrolls sideways on its own, with a thin bar under it.
+  - `MarkdownHighlighter.tables` finds the tables; `TableScroll` (FolioKit) is how far one may scroll and where it goes to show the caret.
+  - `TableScroller` keeps how far each table is scrolled. `TableContainer` gives a table's row room past the edge, moved left by that much, and `SourceLayoutManager` clips what it draws to the text.
+  - `SourceTextView` scrolls a table on a sideways scroll over it, and to the caret when it moves past the edge.
 - It writes the file itself (debounced, `Document.writeFile`).
 - It reloads on outside changes unless there are unsaved edits. Then the save asks whether to keep the typing or the file.
 - It anchors with `Rust.anchor(raw: true)` against its own text.
@@ -152,5 +156,6 @@ Chrome follows the system: system toolbar items, Finder-style sidebar selection.
   - Do not give that window an intermediate `contentView` first. The replacement ends up above the title bar and hides the traffic lights and the toolbar.
   - No check notices this by itself, so the self-test asserts the order.
 - **Choose a symbol, not a size.** Toolbar glyphs are drawn at a fixed size, whatever symbol configuration you give them.
+- **A table's row is placed by the text container, before it is laid out.** Moved and widened afterwards (the layout manager's delegate), a row cut at the edge keeps its end at that edge, and the caret at the end of the row is drawn there. And since its rows start left of the container, `SourceTextView` pins `textContainerOrigin` to the inset: `NSTextView` would move the whole text right to bring them back, out of the window.
 - **Resizing a text view must not scroll the window.** AppKit scrolls a text view's selection into view when it is resized, and overriding `scrollToVisible` does not catch it. So `PreviewTextView` and `SourceTextView` put the clip view back where it was in `setFrameSize`.
 - **Watch what is visible.** Source-mode typing "worked" while the editor was hidden. A sidebar refresh bounced the page to the first file with every check green. See [development](../development.md#look-at-the-result).

@@ -8,6 +8,23 @@ final class SourceLayoutManager: NSLayoutManager {
         color.setFill()
         super.fillBackgroundRectArray(rectArray, count: rectCount, forCharacterRange: charRange, color: color)
     }
+
+    // What is drawn keeps to the text: a table scrolled sideways (`TableScroller`) is cut at its edges.
+    override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
+        clipped(at: origin) { super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin) }
+    }
+
+    override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
+        clipped(at: origin) { super.drawBackground(forGlyphRange: glyphsToShow, at: origin) }
+    }
+
+    private func clipped(at origin: NSPoint, _ draw: () -> Void) {
+        guard let container = textContainers.first else { return draw() }
+        NSGraphicsContext.saveGraphicsState()
+        NSRect(x: origin.x, y: -.greatestFiniteMagnitude / 2, width: container.size.width, height: .greatestFiniteMagnitude).clip()
+        draw()
+        NSGraphicsContext.restoreGraphicsState()
+    }
 }
 
 /// The markdown source as an `NSTextView`. It is not in a scroll view of its own: the window's
@@ -46,9 +63,15 @@ final class SourceTextView: NSTextView {
 
     /// The room after lines for inline cards (`SourceEditorView`'s): what is drawn for a line stays out of it.
     var room: InlineRoom?
+    /// The tables, scrolled sideways (`SourceEditorView`'s).
+    var tables: TableScroller? {
+        didSet { (textContainer as? TableContainer)?.tables = tables }
+    }
+    /// The table a sideways scroll is moving: a gesture keeps the direction it started in.
+    private var scrollingTable: NSRange?
 
     init() {
-        let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        let container = TableContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
         container.widthTracksTextView = true
         container.lineFragmentPadding = 0
         let storage = NSTextStorage()
@@ -80,6 +103,12 @@ final class SourceTextView: NSTextView {
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
+
+    /// The text starts at the inset, always. A table scrolled sideways has rows that start left of the
+    /// container (`TableContainer`), and the text view would move the whole text right to bring them back.
+    override var textContainerOrigin: NSPoint {
+        NSPoint(x: textContainerInset.width, y: textContainerInset.height)
+    }
 
     /// AppKit scrolls a text view's selection into view whenever the view is resized. This one is resized
     /// by the window (the pane sliding, room for inline cards), which must not scroll the window to the
@@ -194,6 +223,55 @@ final class SourceTextView: NSTextView {
         onClick?(selection.length == 0 ? selection.location : nil)
     }
 
+    // MARK: tables
+
+    /// A sideways scroll over a table wider than the text scrolls the table; any other goes to the window.
+    override func scrollWheel(with event: NSEvent) {
+        // A gesture's direction is chosen when it starts, and its momentum follows it; a mouse wheel's each time.
+        if event.phase == .began || (event.phase == [] && event.momentumPhase == []) {
+            scrollingTable = nil
+            if abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) {
+                let index = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
+                scrollingTable = tables?.table(at: index)
+            }
+        }
+        guard let tables, let table = scrollingTable else { return super.scrollWheel(with: event) }
+        let delta = event.hasPreciseScrollingDeltas ? event.scrollingDeltaX : event.scrollingDeltaX * 10
+        tables.scroll(table, to: tables.offset(of: table) - delta, in: self)
+    }
+
+    /// The caret moved into a table past its edge: the table scrolls to show it.
+    private func revealCaretInTable() {
+        let selection = selectedRange()
+        guard selection.length == 0, let tables, let layoutManager, let storage = textStorage, let container = textContainer,
+              selection.location < storage.length, let table = tables.table(at: selection.location) else { return }
+        // The caret's place in its row, as if unscrolled: the row's fragment is what is moved.
+        let x = layoutManager.location(forGlyphAt: layoutManager.glyphIndexForCharacter(at: selection.location)).x
+        let offset = TableScroll.revealing(x, from: tables.offset(of: table), natural: tables.naturalWidth(of: table, in: storage),
+                                           visible: container.size.width)
+        tables.scroll(table, to: offset, in: self)
+    }
+
+    /// A thin bar under each table wider than the text, showing which part of it is in view.
+    private func drawTableBars(in dirtyRect: NSRect) {
+        guard let tables, let layoutManager, let storage = textStorage, let container = textContainer else { return }
+        let origin = textContainerOrigin
+        for table in tables.tables {
+            let last = layoutManager.glyphIndexForCharacter(at: max(table.location, table.upperBound - 1))
+            let row = layoutManager.lineFragmentUsedRect(forGlyphAt: last, effectiveRange: nil)
+            let y = row.maxY + origin.y + 2
+            guard y > dirtyRect.minY - 4, y < dirtyRect.maxY + 4,
+                  let thumb = TableScroll.thumb(offset: tables.offset(of: table), natural: tables.naturalWidth(of: table, in: storage),
+                                                visible: container.size.width) else { continue }
+            let width = container.size.width
+            NSColor.quaternaryLabelColor.setFill()
+            NSBezierPath(roundedRect: NSRect(x: origin.x, y: y, width: width, height: 3), xRadius: 1.5, yRadius: 1.5).fill()
+            NSColor.tertiaryLabelColor.setFill()
+            NSBezierPath(roundedRect: NSRect(x: origin.x + thumb.start * width, y: y, width: thumb.width * width, height: 3),
+                         xRadius: 1.5, yRadius: 1.5).fill()
+        }
+    }
+
     // MARK: drawing
 
     /// The line holding `glyph`, without the room left after it for inline cards: what is drawn for the
@@ -302,6 +380,7 @@ final class SourceTextView: NSTextView {
 
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
+        drawTableBars(in: dirtyRect)
         for suggestion in suggestions {
             guard let laid = laid(suggestion), laid.lines.contains(where: { $0.intersects(dirtyRect) }) else { continue }
             NSColor.textBackgroundColor.setFill()
@@ -314,7 +393,8 @@ final class SourceTextView: NSTextView {
 
     override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting: Bool) {
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelecting)
-        // The band follows the caret.
+        // The band follows the caret, and a table scrolls to it.
         needsDisplay = true
+        if !stillSelecting { revealCaretInTable() }
     }
 }
