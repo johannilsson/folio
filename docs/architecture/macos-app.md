@@ -102,6 +102,18 @@ Tapping a change bar beside the preview (the tap area reaches well past the bar,
 - `ChangeCardView` is the card in the comments pane, at the height of its run and stacked with the annotations' cards in order (`AnnotationController`). It is compact until clicked, then shows Revert and Comment…, as an annotation's card does when focused. There is no card with the pane closed. It highlights with its run's text on hover, and moves with `CardMotion` on the window's clock (comes in, grows, closes up).
 - Revert writes the run's committed lines back to the file (`Document.writeFile`) and opens what takes its place. It has no undo of its own yet.
 
+#### What explains a change (preview)
+
+A run is `unreviewed` (changed on disk, nothing says why), `accepted` (every word it took out and every new word is the text of a suggestion accepted in the app or by `folio accept`, which the sidecar keeps as `resolved_as: "accepted"`) or `reviewed` (the reader pressed Keep: an entry of kind `reviewed` in the sidecar is on its text, see [the sidecar format](../reference/sidecar-format.md#reviewed)). The bar of an explained run is faded until it is opened, and its card says who wrote the suggestion, or "Reviewed". The toolbar counts only the unreviewed runs ("N unreviewed"), and Next and Previous Change pass over the others while any run is unreviewed.
+
+- **Keep** (on the card of an unreviewed run, once it is clicked) writes the mark (`AnnotationStore.markReviewed`, the `mark_reviewed` edit of libfolio) and opens the next unreviewed run, closing the one kept. It is one undoable action like the others, so ⌘Z in the preview takes the mark off. **Unreview**, on a reviewed run's card, deletes the entry (`unmarkReviewed`).
+- What the entry holds is the rendered words of the run and the words before them (`PreviewView.reviewMark`, from `Rust.renderedSelection`, as a comment's selection is), or only the words before the gap for text taken out. It is found again with `Rust.anchor` like any annotation, so it follows edits above it and lapses on its own when its text changes: a run is `reviewed` when a mark found in the file touches its words (`PreviewChanges.Run.isMarked`). An accepted suggestion that explains a run wins over a mark.
+
+- Finding the accepted text is anchoring, so it runs in libfolio: `PreviewView.anchorAccepted` gives each accepted suggestion (`Annotation.acceptedEdit`: its rendered words before it, and the text it put in, or a point for a deletion) to `TextSurface.anchor` (`Rust.anchor`). `AnnotationController` hands the accepted annotations to the preview whenever the store changes.
+- The rule is `PreviewChanges.Run.explainer` in FolioKit: every changed or removed word of the run has to lie inside one of those ranges (blank space beside a range counts as part of it). A run with one hand edit among them is unreviewed.
+- States are worked out per change before neighbours are merged, and only runs in the same state merge (`PreviewChanges.init`; `LineChanges(merging: false)`). Otherwise an accepted edit a blank line away from an unexplained one would be lost in it. The source's gutter has no states and still merges in `LineChanges`.
+- Not built yet: tidying away marks and accepted entries for text that has been committed, a check mark on the bar, and states in the source.
+
 ## Scrolling
 
 The preview and the source have no scroll view of their own. Each is laid out at its full height (`layoutContent`), and `EditorScrollView` scrolls it together with the comments pane. Scroll positions are kept as a fraction, per file and across the source/preview toggle.

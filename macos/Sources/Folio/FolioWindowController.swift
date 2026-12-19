@@ -564,7 +564,8 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     }
 
     private func syncChangesPill() {
-        changesPill.count = sourceOn ? scrollHost.source.changes.changes.count : scrollHost.preview.changes.runs.count
+        // The preview knows which are explained; it keeps working them out behind the source.
+        changesPill.count = scrollHost.preview.changes.unreviewed
     }
 
     /// The comments bubble; with pending annotations, a plain bubble with their number inside

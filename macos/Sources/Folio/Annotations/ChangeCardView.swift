@@ -16,24 +16,39 @@ struct ChangeAnchor: Equatable {
     let number: Int
     let total: Int
     let summary: String
+    let state: State
+
+    /// Whether and how the run is explained.
+    enum State: Equatable {
+        case unreviewed
+        /// By the suggestion of this author, accepted.
+        case accepted(by: String)
+        /// The reader kept it; `mark` is the sidecar entry that says so.
+        case reviewed(mark: String?)
+    }
 }
 
-/// A small outlined button for a change card.
+/// A small button for a change card: filled for the main action, outlined for the others.
 private final class ChangeButton: NSButton {
     var onClick: (() -> Void)?
 
-    init(_ title: String) {
+    init(_ title: String, filled: Bool = false) {
         super.init(frame: .zero)
         isBordered = false
         wantsLayer = true
         layer?.cornerRadius = 6
-        layer?.borderWidth = 1
-        layer?.borderColor = NSColor.separatorColor.cgColor
         target = self
         action = #selector(fire)
         attributedTitle = NSAttributedString(string: title, attributes: [
-            .font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.labelColor,
+            .font: NSFont.systemFont(ofSize: 12, weight: filled ? .semibold : .regular),
+            .foregroundColor: filled ? NSColor.white : NSColor.labelColor,
         ])
+        if filled {
+            layer?.backgroundColor = AnnotationStyle.accent.cgColor
+        } else {
+            layer?.borderWidth = 1
+            layer?.borderColor = NSColor.separatorColor.cgColor
+        }
         sizeToFit()
         frame.size = NSSize(width: frame.width + 18, height: 24)
         setAccessibilityIdentifier("change-" + title.lowercased().replacingOccurrences(of: "…", with: ""))
@@ -46,9 +61,11 @@ private final class ChangeButton: NSButton {
 }
 
 /// The card of an open change in the comments pane, at the height of its run, as plain as the cards of the
-/// annotations around it: what changed, and Revert and Comment.
+/// annotations around it: what changed, and Keep (or Unreview), Revert and Comment.
 final class ChangeCardView: NSView {
     private(set) var change: ChangeAnchor
+    var onKeep: (() -> Void)?
+    var onUnreview: (() -> Void)?
     var onRevert: (() -> Void)?
     var onComment: (() -> Void)?
 
@@ -58,6 +75,10 @@ final class ChangeCardView: NSView {
     ]))
     private let place = PassthroughLabel(NSAttributedString(string: ""))
     private let summary = PassthroughLabel(NSAttributedString(string: ""))
+    /// Where the change came from, when something explains it.
+    private let provenance = PassthroughLabel(NSAttributedString(string: ""))
+    private let keep = ChangeButton("Keep", filled: true)
+    private let unreview = ChangeButton("Unreview")
     private let revert = ChangeButton("Revert")
     private let comment = ChangeButton("Comment…")
 
@@ -67,7 +88,9 @@ final class ChangeCardView: NSView {
         wantsLayer = true
         dot.wantsLayer = true
         dot.layer?.cornerRadius = 4
-        for view in [dot, title, place, summary, revert, comment] { addSubview(view) }
+        for view in [dot, title, place, summary, provenance, keep, unreview, revert, comment] { addSubview(view) }
+        keep.onClick = { [weak self] in self?.onKeep?() }
+        unreview.onClick = { [weak self] in self?.onUnreview?() }
         revert.onClick = { [weak self] in self?.onRevert?() }
         comment.onClick = { [weak self] in self?.onComment?() }
         setAccessibilityIdentifier("change-card")
@@ -92,6 +115,8 @@ final class ChangeCardView: NSView {
     func detach() {
         onHover = nil
         onFocus = nil
+        onKeep = nil
+        onUnreview = nil
         onRevert = nil
         onComment = nil
         isHovered = false
@@ -119,6 +144,14 @@ final class ChangeCardView: NSView {
         summary.attributedStringValue = NSAttributedString(
             string: change.summary.prefix(1).uppercased() + change.summary.dropFirst() + " · line \(change.line)",
             attributes: [.font: AnnotationStyle.bodyFont, .foregroundColor: NSColor.secondaryLabelColor])
+        let says: String? = switch change.state {
+        case .unreviewed: nil
+        case .accepted(let author): "Accepted suggestion by \(author)"
+        case .reviewed: "Reviewed"
+        }
+        provenance.isHidden = says == nil
+        provenance.attributedStringValue = NSAttributedString(
+            string: says ?? "", attributes: [.font: AnnotationStyle.bodyFont, .foregroundColor: NSColor.secondaryLabelColor])
         // A deletion has no text now to comment on.
         comment.isEnabled = change.kind != .deleted
         comment.alphaValue = comment.isEnabled ? 1 : 0.4
@@ -136,13 +169,25 @@ final class ChangeCardView: NSView {
         place.frame.origin = NSPoint(x: width - pad - place.frame.width, y: pad + 1)
         summary.sizeToFit()
         summary.frame.origin = NSPoint(x: pad, y: title.frame.maxY + 6)
-        revert.isHidden = !isFocused
-        comment.isHidden = !isFocused
-        var height = summary.frame.maxY + pad
+        var bottom = summary.frame.maxY
+        if !provenance.isHidden {
+            provenance.sizeToFit()
+            provenance.frame.origin = NSPoint(x: pad, y: bottom + 2)
+            bottom = provenance.frame.maxY
+        }
+        // Keep for a change nothing explains, Unreview for one the reader kept, neither for one a suggestion explains.
+        var actions: [ChangeButton] = [revert, comment]
+        switch change.state {
+        case .unreviewed: actions.insert(keep, at: 0)
+        case .reviewed: actions.insert(unreview, at: 0)
+        case .accepted: break
+        }
+        for button in [keep, unreview, revert, comment] { button.isHidden = !isFocused || !actions.contains { $0 === button } }
+        var height = bottom + pad
         if isFocused {
             var x = pad
-            let y = summary.frame.maxY + 10
-            for button in [revert, comment] {
+            let y = bottom + 10
+            for button in actions {
                 button.frame.origin = NSPoint(x: x, y: y)
                 x = button.frame.maxX + 8
             }

@@ -224,6 +224,7 @@ final class AnnotationController {
             return source.textView.undoManager
         }
         surface.annotationsChanged(store.pending)
+        preview.explanations = (store.annotations.filter { $0.acceptedEdit != nil }, store.annotations.filter { $0.reviewMark != nil })
     }
 
     // MARK: from the page
@@ -407,6 +408,7 @@ final class AnnotationController {
         seen = store.annotations
         if !changes.isEmpty { begin(changes) }
         surface.annotationsChanged(store.pending)
+        preview.explanations = (store.annotations.filter { $0.acceptedEdit != nil }, store.annotations.filter { $0.reviewMark != nil })
         refresh()
         onPendingChange?()
     }
@@ -626,11 +628,26 @@ final class AnnotationController {
         }
     }
 
+    /// Keep: the change is marked reviewed in the sidecar, and the next one nothing explains opens.
+    private func keep(_ id: Int) {
+        guard let mark = preview.reviewMark(for: id), let here = preview.shownLocation(ofChange: id) else { return }
+        do { try store.markReviewed(contextBefore: mark.contextBefore, target: mark.target) } catch {
+            fail(error)
+            return
+        }
+        if let spot = preview.openNextUnreviewed(after: here) { host.reveal(top: CGFloat(spot.top), bottom: CGFloat(spot.bottom)) }
+    }
+
     private func makeChangeCard(_ anchor: ChangeAnchor) -> ChangeCardView {
         let card = ChangeCardView(anchor)
         let id = anchor.id
         card.onHover = { [weak self] inside in self?.hoveredChange = inside ? id : nil }
         card.onFocus = { [weak self] in self?.focusChange(id) }
+        card.onKeep = { [weak self] in self?.keep(id) }
+        card.onUnreview = { [weak self] in
+            guard let self, case .reviewed(let mark?)? = changeAnchors.first(where: { $0.id == id })?.state else { return }
+            do { try store.unmarkReviewed(mark) } catch { fail(error) }
+        }
         card.onRevert = { [weak self] in self?.preview.revertChange(id) }
         card.onComment = { [weak self] in
             guard let self, preview.selectChange(id) else { return }

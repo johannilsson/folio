@@ -1,7 +1,7 @@
 import AppKit
 
-/// The toolbar's count of the changes since the last commit, with the shortcut that goes to the next. It takes
-/// no room with none.
+/// The toolbar's count of the changes since the last commit that nothing explains yet; clicking it goes to the
+/// next. It takes no room with none.
 final class ChangesPill: NSButton {
     var count = 0 {
         didSet {
@@ -26,7 +26,7 @@ final class ChangesPill: NSButton {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     private static func title(_ count: Int) -> NSAttributedString {
-        NSAttributedString(string: count == 1 ? "1 change" : "\(count) changes", attributes: [
+        NSAttributedString(string: "\(count) unreviewed", attributes: [
             .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.systemOrange.blended(withFraction: 0.35, of: .labelColor) ?? .systemOrange,
         ])
     }

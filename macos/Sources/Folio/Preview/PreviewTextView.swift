@@ -219,7 +219,9 @@ final class PreviewTextView: NSTextView {
     /// The bars and wedges of `changes`, a little left of the column. An open run's bar is wider and outlined.
     private func drawChanges(in rect: NSRect, left: CGFloat) {
         for (run, found) in changeBars() where found.insetBy(dx: -4, dy: -4).intersects(rect) {
-            let color = color(of: run)
+            var color = color(of: run)
+            // Explained (an accepted suggestion, or kept by the reader): the bar is faded until the run is opened.
+            if run.state != .unreviewed, !openChanges.contains(run.id) { color = color.withAlphaComponent(0.35) }
             if openChanges.contains(run.id) {
                 // Solid and wider, in a soft ring of the same colour.
                 let drawn = found.insetBy(dx: -2, dy: 0).offsetBy(dx: -1, dy: 0)

@@ -152,7 +152,8 @@ final class PreviewView: NSView, AnnotationSurface {
     /// Where the file differs from the committed one, as `preview` shows it.
     private func makeChanges(in preview: PreviewText) -> PreviewChanges {
         guard let text = committed.text else { return .none }
-        return PreviewChanges(LineChanges(committed: text, now: markdown), committed: text, markdown: markdown, preview: preview)
+        return PreviewChanges(LineChanges(committed: text, now: markdown, merging: false), committed: text, markdown: markdown, preview: preview,
+                              accepted: acceptedEdits.map(\.range), reviewed: reviewedMarks.map(\.range))
     }
 
     /// A change bar was tapped: its run opens in place, or closes.
@@ -209,6 +210,11 @@ final class PreviewView: NSView, AnnotationSurface {
     func goToChange(forward: Bool) -> (top: Double, bottom: Double)? {
         let caret = textView.selectedRange().location
         guard let run = changes.step(from: forward ? openChanges.max() : openChanges.min(), caret: caret, forward: forward) else { return nil }
+        return open(run)
+    }
+
+    /// Opens `run` and closes the others; returns where it is.
+    private func open(_ run: PreviewChanges.Run) -> (top: Double, bottom: Double)? {
         openChanges = [run.id]
         rebuild()
         // Opening puts the removed words in the text: the run is where it is now.
@@ -217,6 +223,22 @@ final class PreviewView: NSView, AnnotationSurface {
         window?.makeFirstResponder(textView)
         textView.setSelectedRange(NSRange(location: shown.range.location, length: 0))
         return (spot.top, spot.bottom)
+    }
+
+    /// After a change was kept: the next run nothing explains opens, from the one kept (at the displayed `location`) on,
+    /// and the one kept closes. With none left they all close.
+    func openNextUnreviewed(after location: Int) -> (top: Double, bottom: Double)? {
+        guard changes.unreviewed > 0, let run = changes.step(from: nil, caret: location, forward: true) else {
+            openChanges = []
+            rebuild()
+            return nil
+        }
+        return open(run)
+    }
+
+    /// Where the run `id` is shown (its first character), or nil when it is not there.
+    func shownLocation(ofChange id: Int) -> Int? {
+        changes.runs.first { $0.id == id }?.range.location
     }
 
     /// Puts the lines of the run back as committed, and opens what takes its place.
@@ -241,8 +263,14 @@ final class PreviewView: NSView, AnnotationSurface {
         let open: [ChangeAnchor] = changes.runs.enumerated().compactMap { index, run in
             guard openChanges.contains(run.id), let first = TextSurface.position(of: run.range.location, in: textView),
                   let last = TextSurface.position(of: max(run.range.location, run.range.upperBound - 1), in: textView) else { return nil }
+            var state = ChangeAnchor.State.unreviewed
+            switch run.state {
+            case .accepted(let edit): state = .accepted(by: edit < acceptedEdits.count ? acceptedEdits[edit].annotation.author : "an agent")
+            case .reviewed: state = .reviewed(mark: markID(of: run))
+            case .unreviewed: break
+            }
             return ChangeAnchor(id: run.id, kind: run.kind, top: first.top, bottom: last.bottom, left: first.left, from: run.source.location,
-                                line: run.line, number: index + 1, total: total, summary: run.summary)
+                                line: run.line, number: index + 1, total: total, summary: run.summary, state: state)
         }
         onChanges?(open)
     }
@@ -268,8 +296,66 @@ final class PreviewView: NSView, AnnotationSurface {
         rebuild()
     }
 
+    /// What the sidecar says about the changes since the last commit: the suggestions accepted in this file, whose text
+    /// explains the runs it is all of, and the marks the reader made on changes (Keep). Set by `AnnotationController`
+    /// from the store.
+    var explanations: (accepted: [Annotation], reviewed: [Annotation]) = ([], []) {
+        didSet {
+            guard explanations.accepted != oldValue.accepted || explanations.reviewed != oldValue.reviewed else { return }
+            anchorExplanations()
+            rebuild()
+        }
+    }
+    /// Where the accepted suggestions put their text in the file now, in the order `PreviewChanges.Run.state` counts.
+    private var acceptedEdits: [(annotation: Annotation, range: NSRange)] = []
+    /// Where the marks of changes as reviewed are in the file now: their text, or the point for text taken out.
+    private var reviewedMarks: [(annotation: Annotation, range: NSRange)] = []
+
+    /// Finds the text of each accepted suggestion and each mark in the file, the way annotations are anchored (libfolio).
+    private func anchorExplanations() {
+        let edits: [Annotation] = explanations.accepted.compactMap { annotation in
+            guard let edit = annotation.acceptedEdit else { return nil }
+            var item = annotation
+            item.target = edit.text
+            return item
+        }
+        let foundEdits = TextSurface.anchor(edits, in: markdown)
+        acceptedEdits = edits.compactMap { edit in foundEdits[edit.id].map { (edit, $0) } }
+        let marks = explanations.reviewed.filter { $0.reviewMark != nil }
+        let foundMarks = TextSurface.anchor(marks, in: markdown)
+        reviewedMarks = marks.compactMap { mark in foundMarks[mark.id].map { (mark, $0) } }
+    }
+
+    /// The sidecar entry that marks the run `id` as reviewed, to take the mark off.
+    private func markID(of run: PreviewChanges.Run) -> String? {
+        reviewedMarks.first { run.isMarked(by: [$0.range], in: markdown) }?.annotation.id
+    }
+
+    /// What to write down to mark the run `id` as reviewed: the run's rendered words and the words before them, the way
+    /// annotations are written; no words for text taken out, only what comes before the gap. Nil when nothing of it shows.
+    func reviewMark(for id: Int) -> (contextBefore: String, target: String?)? {
+        guard let run = changes.runs.first(where: { $0.id == id }) else { return nil }
+        let text = markdown as NSString
+        var from = run.source.location, to = run.source.upperBound
+        func blank(_ index: Int) -> Bool {
+            guard let scalar = Unicode.Scalar(text.character(at: index)) else { return false }
+            return CharacterSet.whitespacesAndNewlines.contains(scalar)
+        }
+        while from < to, blank(from) { from += 1 }
+        while to > from, blank(to - 1) { to -= 1 }
+        if to > from, let found = try? Rust.renderedSelection(doc: markdown, range: NSRange(location: from, length: to - from)) {
+            return (found.contextBefore, found.target)
+        }
+        // Text taken out: the words just before the gap are all there is to find it by.
+        let start = max(0, run.source.location - 120)
+        guard run.source.location > start,
+              let before = try? Rust.renderedSelection(doc: markdown, range: NSRange(location: start, length: run.source.location - start)) else { return nil }
+        return (String((before.contextBefore + before.target).suffix(30)), nil)
+    }
+
     private func setMarkdown(_ text: String) {
         markdown = text
+        anchorExplanations()
         base = PreviewBuilder.build(text, base: document?.file.deletingLastPathComponent(), plantUML: AppConfig.renderPlantUML,
                                     zoom: AppConfig.textZoom, linkState: linkState)
         linkSignature = currentLinkSignature()

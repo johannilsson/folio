@@ -51,8 +51,10 @@ public struct LineChanges: Equatable, Sendable {
         text.split(separator: "\n", omittingEmptySubsequences: false)
     }
 
-    /// The runs of lines that differ between `committed` and `now`.
-    public init(committed: String, now: String) {
+    /// The runs of lines that differ between `committed` and `now`. With `merging`, runs with only blank lines
+    /// between them are one (an edit over several paragraphs); the preview works that out itself, after it knows
+    /// what explains each.
+    public init(committed: String, now: String, merging: Bool = true) {
         let old = Self.lines(committed), new = Self.lines(now)
         // Each distinct line is a number, so the diff compares numbers.
         var ids: [Substring: Int] = [:]
@@ -83,7 +85,7 @@ public struct LineChanges: Equatable, Sendable {
         // not one for each paragraph with the unchanged blank lines left between.
         var merged: [LineChange] = []
         for change in changes {
-            if let last = merged.last, new[last.lines.upperBound..<change.lines.lowerBound].allSatisfy({ $0.allSatisfy(\.isWhitespace) }) {
+            if merging, let last = merged.last, new[last.lines.upperBound..<change.lines.lowerBound].allSatisfy({ $0.allSatisfy(\.isWhitespace) }) {
                 merged[merged.count - 1] = LineChange(lines: last.lines.lowerBound..<change.lines.upperBound,
                                                       committed: last.committed.lowerBound..<change.committed.upperBound)
             } else {
