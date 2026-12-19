@@ -71,6 +71,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         textView.tables = tables
         marks.redraw = { [weak self] in self?.applyMarks(changedOnly: true) }
         lineNumbers.textView = textView
+        lineNumbers.onToggleChange = { [weak self] id in self?.toggleChange(id) }
+        textView.onToggleChange = { [weak self] id in self?.toggleChange(id) }
         textView.onPointer = { [weak self] in self?.onPointer?() }
         textView.onClick = { [weak self] index in self?.clicked(at: index) }
         textView.onHover = { [weak self] index in self?.onHover?(self?.annotation(hovering: index)) }
@@ -231,7 +233,76 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     private func updateChanges() {
         changes = committed.text.map { LineChanges(committed: $0, now: textView.string) } ?? .none
         lineNumbers.changes = changes
+        showOpenChanges()
         onChangesChanged?()
+    }
+
+    /// The runs of changes (`LineChanges.changes`, by index) opened in place: HEAD's lines are drawn between the file's.
+    private(set) var openChanges: Set<Int> = []
+
+    /// A change's bar in the gutter was tapped: it opens, or closes.
+    func toggleChange(_ id: Int) {
+        if openChanges.contains(id) { openChanges.remove(id) } else { openChanges.insert(id) }
+        showOpenChanges()
+    }
+
+    /// The space left after a character for HEAD's words that were taken out just after it, by the character's offset:
+    /// what the text view was given last.
+    private var gaps: [Int: CGFloat] = [:]
+
+    /// Shows what HEAD had where each open change is (`SourceDiff`): words taken out inside a line are drawn struck
+    /// through just where they were, in space left after the character before them; whole lines taken out are drawn
+    /// above the line that follows them, in room left after the line before. The words that are new are the file's
+    /// own text, underlined, and edited as any other. The gutter marks them.
+    private func showOpenChanges() {
+        let open = openChanges.filter { $0 < changes.changes.count }
+        lineNumbers.openChanges = open
+        var blocks: [SourceTextView.RemovedBlock] = []
+        var words: [SourceTextView.RemovedWords] = []
+        var added: [NSRange] = []
+        if let committedText = committed.text {
+            let old = LineChanges.lines(committedText)
+            let starts = lineNumbers.lineStarts
+            let text = textView.string as NSString
+            func offset(ofLine line: Int) -> Int { line < starts.count ? starts[line] : text.length }
+            for id in open.sorted() {
+                let change = changes.changes[id]
+                let start = offset(ofLine: change.lines.lowerBound), end = offset(ofLine: change.lines.upperBound)
+                let was = change.committed.isEmpty ? "" : old[change.committed].joined(separator: "\n") + "\n"
+                let diff = SourceDiff(committed: was, now: end > start ? text.substring(with: NSRange(location: start, length: end - start)) : "",
+                                      at: start, in: textView.string)
+                added += diff.added
+                words += diff.inline.map { .init(at: $0.at, text: $0.text) }
+                for lines in diff.whole {
+                    // Above the first line there is no line to leave room after: not shown yet.
+                    let before = offset(ofLine: lines.line)
+                    if before > 0 { blocks.append(.init(id: id, kind: change.kind, after: before - 1, lines: lines.lines)) }
+                }
+            }
+        }
+        textView.removedBlocks = blocks
+        textView.removedWords = words
+        textView.addedWords = added
+        fitGaps(for: words)
+        fitSuggestions()
+        lineNumbers.needsDisplay = true
+    }
+
+    /// Leaves the space for the words in `words` after the character before each: an extra advance (`kern`) on it,
+    /// which is a look of the text, not text. The text is styled again at every edit, which takes it away: this runs
+    /// after that.
+    private func fitGaps(for words: [SourceTextView.RemovedWords]) {
+        guard let storage = textView.textStorage else { return }
+        var new: [Int: CGFloat] = [:]
+        for word in words where word.at > 0 && word.at <= storage.length { new[word.at - 1, default: 0] += textView.ghostWidth(word.text) }
+        guard !new.isEmpty || !gaps.isEmpty else { return }
+        storage.beginEditing()
+        storage.removeAttribute(.kern, range: NSRange(location: 0, length: storage.length))
+        for (index, width) in new { storage.addAttribute(.kern, value: width, range: NSRange(location: index, length: 1)) }
+        storage.endEditing()
+        let moved = new != gaps
+        gaps = new
+        if moved { relayout() }
     }
 
     /// The runs of changes were worked out again: the toolbar counts them.
@@ -288,7 +359,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         let textWidth = max(100, width - Self.gutterWidth)
         textView.frame = NSRect(x: Self.gutterWidth, y: 0, width: textWidth, height: max(textView.frame.height, 1))
         // The width moves where a suggestion's text wraps.
-        _ = room.setDrawn(textView.suggestionRoom(), in: textView)
+        _ = room.setDrawn(textView.drawnRoom(), in: textView)
         let height = contentHeight(minHeight: minHeight)
         textView.frame.size.height = height
         lineNumbers.frame = NSRect(x: 0, y: 0, width: Self.gutterWidth, height: height)
@@ -358,7 +429,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
 
     /// Leaves room under the lines a suggestion's text wraps past, and the frame follows.
     private func fitSuggestions() {
-        if room.setDrawn(textView.suggestionRoom(), in: textView) { relayout() }
+        if room.setDrawn(textView.drawnRoom(), in: textView) { relayout() }
     }
 
     private func reportAnchors() {

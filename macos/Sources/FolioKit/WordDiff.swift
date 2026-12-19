@@ -8,11 +8,16 @@ public struct WordDiff: Equatable, Sendable {
     public struct Removed: Equatable, Sendable {
         public let text: String
         public let at: Int
+        /// Where the words are in the committed text.
+        public let was: Int
 
-        public init(text: String, at: Int) {
+        public init(text: String, at: Int, was: Int = 0) {
             self.text = text
             self.at = at
+            self.was = was
         }
+
+        public static func == (a: Removed, b: Removed) -> Bool { a.text == b.text && a.at == b.at }
     }
 
     /// The words taken out, in the order of the text.
@@ -59,7 +64,7 @@ public struct WordDiff: Equatable, Sendable {
             ids[token.text] = ids.count
             return ids.count - 1
         }
-        let alike = LineChanges.matches(old.map(id), new.map(id))
+        let alike = Self.cleaned(LineChanges.matches(old.map(id), new.map(id)), old: old.map(\.text), new: new.map(\.text))
         var removed: [Removed] = []
         var added: [NSRange] = []
         let end = now.utf16.count
@@ -67,7 +72,7 @@ public struct WordDiff: Equatable, Sendable {
         var (fromA, fromB) = (0, 0)
         for (a, b) in alike + [(old.count, new.count)] {
             if a > fromA {
-                removed.append(Removed(text: old[fromA..<a].map(\.text).joined(), at: fromB < new.count ? new[fromB].at : end))
+                removed.append(Removed(text: old[fromA..<a].map(\.text).joined(), at: fromB < new.count ? new[fromB].at : end, was: old[fromA].at))
             }
             if b > fromB {
                 let from = new[fromB].at
@@ -83,6 +88,65 @@ public struct WordDiff: Equatable, Sendable {
             fromB = b + 1
         }
         self.init(removed: removed, added: added)
+    }
+
+    /// Drops the words alike that are no longer than the edits on both sides of them: a rewritten sentence that
+    /// happens to share "the" and "after" with the one it replaces is one edit, not a scatter of struck and
+    /// underlined words. A match with no edit on one side (at the start or the end of the text) stays.
+    static func cleaned(_ pairs: [(Int, Int)], old: [String], new: [String]) -> [(Int, Int)] {
+        var pairs = pairs
+        func length(_ tokens: ArraySlice<String>) -> Int { tokens.reduce(0) { $0 + $1.utf16.count } }
+        while !pairs.isEmpty {
+            // Runs of words that are alike one after the other, as ranges of `pairs`.
+            var runs: [Range<Int>] = []
+            var start = 0
+            for index in 1...pairs.count where index == pairs.count || pairs[index].0 != pairs[index - 1].0 + 1 || pairs[index].1 != pairs[index - 1].1 + 1 {
+                runs.append(start..<index)
+                start = index
+            }
+            var drop: Range<Int>?
+            for (number, run) in runs.enumerated() {
+                let first = pairs[run.lowerBound], last = pairs[run.upperBound - 1]
+                let before = number > 0 ? (pairs[runs[number - 1].upperBound - 1].0 + 1, pairs[runs[number - 1].upperBound - 1].1 + 1) : (0, 0)
+                let after = number + 1 < runs.count ? pairs[runs[number + 1].lowerBound] : (old.count, new.count)
+                let deletedBefore = length(old[before.0..<first.0]), insertedBefore = length(new[before.1..<first.1])
+                let deletedAfter = length(old[(last.0 + 1)..<after.0]), insertedAfter = length(new[(last.1 + 1)..<after.1])
+                guard deletedBefore + insertedBefore > 0, deletedAfter + insertedAfter > 0 else { continue }
+                let alike = length(old[first.0...last.0])
+                if alike <= max(deletedBefore, insertedBefore), alike <= max(deletedAfter, insertedAfter) {
+                    drop = run
+                    break
+                }
+            }
+            guard let drop else { break }
+            pairs.removeSubrange(drop)
+        }
+        return pairs
+    }
+
+    /// `ranges` of `text` without the blank space at their ends and cut at line breaks: what an underline is drawn
+    /// under, which should not run along a line break to the edge of the text.
+    public static func words(in ranges: [NSRange], of text: String) -> [NSRange] {
+        let string = text as NSString
+        func blank(_ index: Int) -> Bool {
+            guard let scalar = Unicode.Scalar(string.character(at: index)) else { return false }
+            return CharacterSet.whitespacesAndNewlines.contains(scalar)
+        }
+        var result: [NSRange] = []
+        for range in ranges where range.upperBound <= string.length {
+            var from = range.location
+            while from < range.upperBound {
+                // One line of the range.
+                var to = from
+                while to < range.upperBound, string.character(at: to) != 0x0A { to += 1 }
+                var low = from, high = to
+                while low < high, blank(low) { low += 1 }
+                while high > low, blank(high - 1) { high -= 1 }
+                if high > low { result.append(NSRange(location: low, length: high - low)) }
+                from = to + 1
+            }
+        }
+        return result
     }
 
     /// Taken-out markdown as the preview would show it: without the markers of headings, list items and

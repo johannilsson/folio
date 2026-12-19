@@ -102,6 +102,16 @@ Tapping a change bar beside the preview (the tap area reaches well past the bar,
 - `ChangeCardView` is the card in the comments pane, at the height of its run and stacked with the annotations' cards in order (`AnnotationController`). It is compact until clicked, then shows Revert and Comment…, as an annotation's card does when focused. There is no card with the pane closed. It highlights with its run's text on hover, and moves with `CardMotion` on the window's clock (comes in, grows, closes up).
 - Revert writes the run's committed lines back to the file (`Document.writeFile`) and opens what takes its place. It has no undo of its own yet.
 
+#### A change opened in place (source)
+
+Tapping a change's bar in the gutter opens it in the source too (the bar is wider, and the tap area reaches into the gutter); tapping the bar again, or HEAD's struck lines, closes it. The source shows the file itself, so what is new is the file's own text, underlined in green and edited as any other; what HEAD had is drawn from outside it:
+
+- Words taken out of a line are struck through in red just where they were, inside the line. `SourceEditorView.fitGaps` leaves the space for them as an extra advance (`kern`) on the character before them, and `SourceTextView.drawRemoved` draws them into it. It is a look of the text, not text, and the highlighter's restyle (every edit) takes it away, so `showOpenChanges` runs after it.
+- Whole lines taken out, and words taken out at the start of a line (no character before them to leave space after), are shown above the line that follows, struck through in a red band, in room left after the line before. That uses the `drawn` table of `InlineRoom`, the one the suggestions' wrapped text uses (`SourceTextView.drawnRoom`). The gutter has a red "−" for each of them, and the bar through them is red for a removal and orange for a change.
+- `SourceDiff` in FolioKit is the rule that sorts the words HEAD had into those two, and finds the new words (`WordDiff.words`: no blank space, none across a line break). `LineChanges` still gives the runs here, merged by blank lines only: the source has no states.
+- Not built yet: a change that starts on the first line (there is no line before it to leave room after), a card in the pane, Next Change opening runs, and sharing the open runs with the preview. Which runs are open is kept per surface (by index).
+- `WordDiff` drops a match that is no longer than the edits on both sides of it (`WordDiff.cleaned`), so a rewritten sentence is one edit, not a scatter of the words it shares with the old one.
+
 #### What explains a change (preview)
 
 A run is `unreviewed` (changed on disk, nothing says why), `accepted` (every word it took out and every new word is the text of a suggestion accepted in the app or by `folio accept`, which the sidecar keeps as `resolved_as: "accepted"`) or `reviewed` (the reader pressed Keep: an entry of kind `reviewed` in the sidecar is on its text, see [the sidecar format](../reference/sidecar-format.md#reviewed)). The bar of an explained run is faded until it is opened, and its card says who wrote the suggestion, or "Reviewed". The toolbar counts only the unreviewed runs ("N unreviewed"), and Next and Previous Change pass over the others while any run is unreviewed.

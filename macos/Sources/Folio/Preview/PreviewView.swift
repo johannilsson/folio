@@ -177,7 +177,7 @@ final class PreviewView: NSView, AnnotationSurface {
                 marks.append((shown, [.backgroundColor: color.withAlphaComponent(0.08)]))
             }
             let diff = run.wordDiff(in: markdown)
-            for added in diff.added {
+            for added in WordDiff.words(in: diff.added, of: markdown) {
                 guard let shown = base.displayRange(forSource: added) else { continue }
                 marks.append((shown, [.underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: NSColor.systemGreen]))
             }

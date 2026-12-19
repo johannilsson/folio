@@ -61,6 +61,49 @@ final class SourceTextView: NSTextView {
         didSet { needsDisplay = true }
     }
 
+    /// What HEAD had where an open change is (`SourceEditorView.openChanges`): its lines, drawn struck through between
+    /// the lines of the file, in room left for them. They are not part of the file: nothing selects or edits them.
+    struct RemovedBlock: Equatable {
+        /// Which change it is (`LineChanges.changes`, by index), and whether its lines were only taken out.
+        let id: Int
+        let kind: LineChange.Kind
+        /// The last character of the line before them: the room is left after that line.
+        let after: Int
+        /// HEAD's lines of the change that have text.
+        let lines: [String]
+    }
+
+    /// HEAD's words taken out inside a line of an open change: drawn struck through just before character `at`, in
+    /// the space `SourceEditorView` leaves there (extra advance after the character before them).
+    struct RemovedWords: Equatable {
+        let at: Int
+        let text: String
+    }
+
+    var removedWords: [RemovedWords] = [] {
+        didSet { if removedWords != oldValue { needsDisplay = true } }
+    }
+
+    /// The words an open change has that are new, in the file's UTF-16 offsets: underlined in green.
+    var addedWords: [NSRange] = [] {
+        didSet { if addedWords != oldValue { needsDisplay = true } }
+    }
+
+    /// A little room between HEAD's struck words and what follows them.
+    private static let ghostPadding: CGFloat = 4
+
+    /// The space to leave for `text` drawn as HEAD's struck words, with a little room after it.
+    func ghostWidth(_ text: String) -> CGFloat {
+        ceil(removedText(text).size().width) + Self.ghostPadding
+    }
+
+    /// HEAD's lines of an open change were clicked: the change's index, to close it.
+    var onToggleChange: ((Int) -> Void)?
+
+    var removedBlocks: [RemovedBlock] = [] {
+        didSet { if removedBlocks != oldValue { needsDisplay = true } }
+    }
+
     /// The room after lines for inline cards (`SourceEditorView`'s): what is drawn for a line stays out of it.
     var room: InlineRoom?
     /// The tables, scrolled sideways (`SourceEditorView`'s).
@@ -215,6 +258,12 @@ final class SourceTextView: NSTextView {
             onLink?(url)
             return
         }
+        // A click on HEAD's lines of an open change closes it: they are not text to put the caret in.
+        let point = convert(event.locationInWindow, from: nil)
+        if let frame = removedFrames().first(where: { point.y >= $0.top && point.y < $0.top + $0.height }) {
+            onToggleChange?(frame.block.id)
+            return
+        }
         onPointer?()
         super.mouseDown(with: event)
         // super tracked the drag to its end: a click that selected nothing is a click on a character.
@@ -335,21 +384,109 @@ final class SourceTextView: NSTextView {
         laid(suggestion)?.lines.reduce(NSRect.null) { $0.union($1) }
     }
 
-    /// The room each source line needs under it for the suggestion text that wraps past it, by the line's
-    /// last character.
-    func suggestionRoom() -> [Int: CGFloat] {
+    /// The room each source line needs under it, by the line's last character: for the suggestion text that wraps
+    /// past it, and for HEAD's lines of a change that is open, which are drawn between it and the next.
+    func drawnRoom() -> [Int: CGFloat] {
         var room: [Int: CGFloat] = [:]
         for suggestion in suggestions {
             // Less than half a point is rounding, not a line of its own.
             guard let laid = laid(suggestion), laid.past > 0.5 else { continue }
             room[laid.end] = max(room[laid.end] ?? 0, laid.past)
         }
+        for block in removedBlocks {
+            room[block.after, default: 0] += removedHeights(of: block).reduce(0, +)
+        }
         return room
+    }
+
+    // MARK: HEAD's lines of an open change
+
+    private func removedText(_ line: String) -> NSAttributedString {
+        let paragraph = TextZoom.scaled(MarkdownHighlighter.paragraph, by: AppConfig.textZoom)
+        return NSAttributedString(string: line, attributes: [
+            .font: font ?? NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular),
+            .foregroundColor: NSColor.systemRed,
+            .strikethroughStyle: NSUnderlineStyle.single.rawValue,
+            .strikethroughColor: NSColor.systemRed.withAlphaComponent(0.7),
+            .paragraphStyle: paragraph,
+        ])
+    }
+
+    /// How tall each of the block's lines is, wrapped at the width of the text.
+    private func removedHeights(of block: RemovedBlock) -> [CGFloat] {
+        let width = max(100, textContainer?.size.width ?? 600)
+        return block.lines.map { line in
+            ceil(removedText(line).boundingRect(with: NSSize(width: width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin]).height)
+        }
+    }
+
+    /// Where each block is, in the text view's coordinates: the room after its line, and each of HEAD's lines in it.
+    func removedFrames() -> [(block: RemovedBlock, top: CGFloat, height: CGFloat, lines: [(text: NSAttributedString, y: CGFloat, height: CGFloat)])] {
+        guard let layoutManager, string.utf16.count > 0 else { return [] }
+        let origin = textContainerOrigin
+        return removedBlocks.compactMap { block in
+            guard block.after < string.utf16.count else { return nil }
+            let heights = removedHeights(of: block)
+            let total = heights.reduce(0, +)
+            let glyph = layoutManager.glyphIndexForCharacter(at: block.after)
+            // The room is at the end of the line's fragment: after any room for a suggestion's text.
+            let bottom = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).maxY + origin.y
+            var y = bottom - total
+            var lines: [(text: NSAttributedString, y: CGFloat, height: CGFloat)] = []
+            for (line, height) in zip(block.lines, heights) {
+                lines.append((removedText(line), y, height))
+                y += height
+            }
+            return (block, bottom - total, total, lines)
+        }
+    }
+
+    /// The tint and the struck lines of each block, and a green underline under the words that are new.
+    private func drawRemoved(in rect: NSRect) {
+        guard let layoutManager, let container = textContainer else { return }
+        let origin = textContainerOrigin
+        for frame in removedFrames() where NSRect(x: 0, y: frame.top, width: bounds.width, height: frame.height).intersects(rect) {
+            NSColor.systemRed.withAlphaComponent(0.07).setFill()
+            NSBezierPath(roundedRect: NSRect(x: origin.x - 4, y: frame.top, width: container.size.width + 8, height: frame.height), xRadius: 4, yRadius: 4).fill()
+            for line in frame.lines {
+                line.text.draw(with: NSRect(x: origin.x + container.lineFragmentPadding, y: line.y, width: container.size.width, height: line.height),
+                               options: [.usesLineFragmentOrigin])
+            }
+        }
+        for added in addedWords where added.upperBound <= string.utf16.count && added.length > 0 {
+            let glyphs = layoutManager.glyphRange(forCharacterRange: added, actualCharacterRange: nil)
+            NSColor.systemGreen.setFill()
+            layoutManager.enumerateEnclosingRects(forGlyphRange: glyphs, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: container) { box, _ in
+                NSRect(x: box.minX + origin.x, y: box.maxY + origin.y - 3, width: box.width, height: 2).fill()
+            }
+        }
+        // HEAD's words inside a line, in the space left after the character before them.
+        for words in removedWords where words.at > 0 && words.at <= string.utf16.count {
+            let before = layoutManager.glyphIndexForCharacter(at: words.at - 1)
+            let line = layoutManager.lineFragmentRect(forGlyphAt: before, effectiveRange: nil)
+            let gap = ghostWidth(words.text)
+            let width = gap - Self.ghostPadding
+            // The gap ends where the next character starts; at the end of the text, where the last one does.
+            var end = layoutManager.boundingRect(forGlyphRange: NSRange(location: before, length: 1), in: container).maxX
+            if words.at < string.utf16.count {
+                let next = layoutManager.glyphIndexForCharacter(at: words.at)
+                if layoutManager.lineFragmentRect(forGlyphAt: next, effectiveRange: nil) == line { end = layoutManager.location(forGlyphAt: next).x + line.minX }
+            }
+            let text = removedText(words.text)
+            let font = text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
+            let top = line.minY + origin.y
+            let band = NSRect(x: origin.x + end - gap - 1, y: top, width: width + 2, height: line.height - (room?.drawn[layoutManager.characterRange(forGlyphRange: NSRange(location: before, length: 1), actualGlyphRange: nil).upperBound - 1] ?? 0))
+            guard band.intersects(rect) else { continue }
+            NSColor.systemRed.withAlphaComponent(0.1).setFill()
+            band.fill()
+            text.draw(at: NSPoint(x: origin.x + end - gap, y: top + layoutManager.location(forGlyphAt: before).y - (font?.ascender ?? 0)))
+        }
     }
 
     /// A soft band behind the line the caret is on, and a marker where a suggestion would insert text.
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
+        drawRemoved(in: rect)
         guard let layoutManager, let textContainer else { return }
         let origin = textContainerOrigin
         let selection = selectedRange()

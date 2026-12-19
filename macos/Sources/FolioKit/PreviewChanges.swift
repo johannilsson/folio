@@ -128,7 +128,7 @@ public struct PreviewChanges: Equatable {
         public func wordDiff(in markdown: String) -> WordDiff {
             let now = (markdown as NSString).substring(with: source)
             let diff = WordDiff(committed: committed, now: now)
-            return WordDiff(removed: diff.removed.map { .init(text: $0.text, at: $0.at + source.location) },
+            return WordDiff(removed: diff.removed.map { .init(text: $0.text, at: $0.at + source.location, was: $0.was) },
                             added: diff.added.map { NSRange(location: $0.location + source.location, length: $0.length) })
         }
     }

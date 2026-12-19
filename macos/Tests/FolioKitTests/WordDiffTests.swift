@@ -50,6 +50,36 @@ import Testing
         #expect(added(diff, in: now) == ["slow"])
     }
 
+    @Test func aRewrittenSentenceIsOneEditNotAScatterOfSharedWords() {
+        // Two unrelated texts that share "Tokens", "expire", "after" and "Refresh them".
+        let old = "Tokens expire after one hour. Refresh them when a request returns 401. Old tokens can be reused for five minutes after a refresh.\n"
+        let now = "4. Store it in your secrets manager, never in the repository.\n\nTokens expire after 15 minutes. Refresh them with `POST /auth/refresh` before they run out.\n"
+        let diff = WordDiff(committed: old, now: now)
+        #expect(diff.removed.count <= 2, "\(diff.removed)")
+        #expect(diff.added.count <= 2, "\(diff.added.map { (now as NSString).substring(with: $0) })")
+    }
+
+    @Test func aSmallEditInALongSentenceKeepsTheWordsAroundIt() {
+        let now = "The quick brown fox jumps over the sleepy dog near the river.\n"
+        let diff = WordDiff(committed: "The quick brown fox jumps over the lazy dog near the river.\n", now: now)
+        #expect(diff.removed == [.init(text: "lazy", at: 35)])
+        #expect(diff.added.map { (now as NSString).substring(with: $0) } == ["sleepy"])
+    }
+
+    @Test func aShortWordAlikeBetweenTwoLargeEditsIsPartOfThem() {
+        // "the" alone between two rewritten halves is not a landmark.
+        let diff = WordDiff(committed: "alpha beta gamma the delta epsilon zeta\n", now: "one two three the four five six\n")
+        #expect(diff.removed.count == 1 && diff.added.count == 1)
+    }
+
+    @Test func wordsAreCutAtLineBreaksAndTrimmed() {
+        let text = "one two\n\nthree four\n"
+        // From the space before "two" to the end of "three".
+        let ranges = WordDiff.words(in: [NSRange(location: 3, length: 11)], of: text)
+        #expect(ranges.map { (text as NSString).substring(with: $0) } == ["two", "three"])
+        #expect(WordDiff.words(in: [NSRange(location: 7, length: 2)], of: text).isEmpty)
+    }
+
     @Test func shownLeavesOutMarkersAndBlankLines() {
         #expect(WordDiff.shown("## A **bold** title\n\n- item\n") == "A bold title\nitem\n")
         #expect(WordDiff.shown("some `code` here") == "some code here")

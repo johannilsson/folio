@@ -16,13 +16,44 @@ final class LineNumberView: NSView {
         didSet { if changes != oldValue { needsDisplay = true } }
     }
 
+    /// The changes (`LineChanges.changes`, by index) that are open: their bars are wider, and HEAD's lines have a "−".
+    var openChanges: Set<Int> = [] {
+        didSet { if openChanges != oldValue { needsDisplay = true } }
+    }
+    /// A change's bar was tapped: its index.
+    var onToggleChange: ((Int) -> Void)?
+
     private static let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
     /// The marks' width, and how far they are from the gutter's right edge (the text's inset is beyond it).
     private static let markWidth: CGFloat = 3
     private static let markInset: CGFloat = 2
 
     override var isFlipped: Bool { true }
-    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    /// Only the marks take the mouse: a tap on one opens its change. The numbers belong to nobody.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let local = convert(point, from: superview)
+        return changes.changes.isEmpty || local.x < bounds.width - 22 ? nil : self
+    }
+
+    /// A tap on a mark acts at once, even when the window is behind.
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    override func mouseDown(with event: NSEvent) {
+        guard let textView, let layoutManager = textView.layoutManager, let container = textView.textContainer, textView.string.utf16.count > 0 else { return }
+        let pointY = convert(event.locationInWindow, from: nil).y
+        // HEAD's lines of an open change are not text: a tap on them closes their change.
+        if let frame = textView.removedFrames().first(where: { pointY >= $0.top && pointY < $0.top + $0.height }) {
+            onToggleChange?(frame.block.id)
+            return
+        }
+        let y = pointY - textView.textContainerOrigin.y
+        let index = layoutManager.characterIndex(for: NSPoint(x: 1, y: y), in: container, fractionOfDistanceBetweenInsertionPoints: nil)
+        let line = line(at: index)
+        // The change on the line, or the one taken out just above it: a wedge is a thin target.
+        let hit = changes.change(onLine: line) ?? changes.changes.first { $0.kind == .deleted && $0.lines.lowerBound == line }
+        if let hit, let id = changes.changes.firstIndex(of: hit) { onToggleChange?(id) }
+    }
 
     /// The line that holds character `index`, counted from 0.
     func line(at index: Int) -> Int { number(at: index) - 1 }
@@ -58,10 +89,26 @@ final class LineNumberView: NSView {
                 || (textView.string as NSString).character(at: characters.location - 1) == 0x0A
             // The text's own lines, not the room under them for inline cards.
             let used = NSRect(x: 0, y: usedRect.minY + origin.y, width: 0, height: usedRect.height)
-            if marks { self.drawMarks(line: self.line(at: characters.location), startsLine: startsLine, top: used.minY, bottom: used.maxY) }
+            // What is drawn under the line (a suggestion's text that wraps past it) is part of the change's bar.
+            let drawn = textView.room?.drawn[characters.upperBound - 1] ?? 0
+            if marks {
+                self.drawMarks(line: self.line(at: characters.location), startsLine: startsLine, top: used.minY, bottom: used.maxY, barBottom: used.maxY + drawn)
+            }
             guard startsLine else { return }
             let baseline = lineRect.minY + origin.y + layoutManager.location(forGlyphAt: glyphRange.location).y
             draw(self.number(at: characters.location), baseline: baseline)
+        }
+        // HEAD's lines of the changes that are open: a "−" for each, in a red band, with the change's bar through them.
+        for frame in textView.removedFrames() where frame.top < dirtyRect.maxY && frame.top + frame.height > dirtyRect.minY {
+            NSColor.systemRed.withAlphaComponent(0.07).setFill()
+            NSRect(x: 0, y: frame.top, width: bounds.width, height: frame.height).fill()
+            let minus = NSAttributedString(string: "−", attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .bold), .foregroundColor: NSColor.systemRed])
+            for line in frame.lines {
+                minus.draw(at: NSPoint(x: bounds.width - 8 - minus.size().width, y: line.y + (Self.font.ascender - 12 + 3)))
+            }
+            // Lines that were only taken out are a removal, red; lines that were changed, orange, as the change's bar.
+            (frame.block.kind == .deleted ? NSColor.systemRed : NSColor.systemOrange).setFill()
+            NSRect(x: bounds.width - Self.markInset - 7, y: frame.top, width: 7, height: frame.height).fill()
         }
         // After a final newline there is one more, empty, line.
         let extra = layoutManager.extraLineFragmentRect
@@ -73,11 +120,13 @@ final class LineNumberView: NSView {
 
     /// The marks of one line fragment of `line`, from `top` to `bottom`: its bar, and on its first fragment
     /// the wedge of lines taken out just before it. The last line also shows lines taken out after it.
-    private func drawMarks(line: Int, startsLine: Bool, top: CGFloat, bottom: CGFloat) {
+    private func drawMarks(line: Int, startsLine: Bool, top: CGFloat, bottom: CGFloat, barBottom: CGFloat? = nil) {
         let x = bounds.width - Self.markInset - Self.markWidth
         if let change = changes.change(onLine: line) {
             (change.kind == .added ? NSColor.systemGreen : NSColor.systemOrange).setFill()
-            NSRect(x: x, y: top, width: Self.markWidth, height: bottom - top).fill()
+            // An open change's bar is wider.
+            let open = changes.changes.firstIndex(of: change).map(openChanges.contains) ?? false
+            NSRect(x: open ? bounds.width - Self.markInset - 7 : x, y: top, width: open ? 7 : Self.markWidth, height: (barBottom ?? bottom) - top).fill()
         }
         func wedge(at y: CGFloat) {
             let size: CGFloat = 4
@@ -89,7 +138,12 @@ final class LineNumberView: NSView {
             NSColor.systemRed.setFill()
             path.fill()
         }
-        if startsLine, changes.deleted(before: line) { wedge(at: top) }
-        if line == changes.lineCount - 1, changes.deleted(before: changes.lineCount) { wedge(at: bottom) }
+        // The wedge is where lines were taken out; once they are open, their red bar says it.
+        func shown(before line: Int) -> Bool {
+            changes.deleted(before: line)
+                && !changes.changes.indices.contains { changes.changes[$0].kind == .deleted && changes.changes[$0].lines.lowerBound == line && openChanges.contains($0) }
+        }
+        if startsLine, shown(before: line) { wedge(at: top) }
+        if line == changes.lineCount - 1, shown(before: changes.lineCount) { wedge(at: bottom) }
     }
 }
