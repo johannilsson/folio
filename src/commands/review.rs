@@ -84,7 +84,7 @@ pub fn run(
                     println!("  + {}", r);
                 }
             }
-            AnnotationKind::Comment | AnnotationKind::Highlight => {
+            AnnotationKind::Comment | AnnotationKind::Highlight | AnnotationKind::Reviewed => {
                 println!(
                     "  ❝ {}…❞",
                     ann.context_before

@@ -70,7 +70,7 @@ Every annotation, regardless of kind or source, shares a common envelope:
 | Field            | Type    | Required | Description |
 |------------------|---------|----------|-------------|
 | `id`             | string  | yes      | Unique identifier. Prefix `ann_` followed by a random alphanumeric string. |
-| `kind`           | string  | yes      | One of `replace`, `delete`, `insert`, `comment`, `highlight`. See below. |
+| `kind`           | string  | yes      | One of `replace`, `delete`, `insert`, `comment`, `highlight`, `reviewed`. See below. `reviewed` is written by the app, never by an agent. |
 | `source`         | string  | yes      | Origin of the annotation. One of `local`, `agent`, `github`, `gitlab`. |
 | `author`         | string  | yes      | Display name of the author. `"me"` for local annotations. |
 | `context_before` | string  | yes      | The verbatim text immediately preceding the target in the source. Used for anchoring. Minimum 20 characters where possible. |
@@ -202,6 +202,30 @@ Flags a specific span of text for attention. `target` is required. `replacement`
 ```
 
 Rendered as a purple highlight in the preview. Accept/reject behaviour same as `comment`.
+
+---
+
+### `reviewed`
+
+The reader looked at a change in the file since its last commit (the app compares the file with git's HEAD) and kept it. Written by the app when a change is marked reviewed, already resolved: it is nobody's to deal with, so it is never pending, shows no card, and `folio review` does not list it. Agents do not write it, and the CLI refuses it.
+
+```json
+{
+  "kind":           "reviewed",
+  "source":         "local",
+  "author":         "me",
+  "context_before": "The default limit is ",
+  "target":         "600 req/min per API key",
+  "resolved":       true,
+  "resolved_as":    "accepted"
+}
+```
+
+- `target` is the rendered text of the changed lines, like any target. It is absent for a change that only took text out: the mark is then the point after `context_before`.
+- A mark belongs to the text it was made on. It is anchored like any annotation, so it follows edits above it, and once its text is changed again it is no longer found, so that change is unreviewed again. Nothing removes it then.
+- It is a note about what the reader saw, not a change to apply: `folio accept` and `folio reject` do not touch it, and `folio changes` leaves it out, so an agent's feed does not fill with the reader's marks.
+- Taking the mark off (Unreview, or Undo) deletes the entry.
+- Compatibility: a Folio from before this kind existed does not know it and cannot read a sidecar that has one. The CLI and the app read the whole file or fail, so update them together.
 
 ---
 
