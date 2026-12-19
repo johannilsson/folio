@@ -90,7 +90,10 @@ final class SelfTest {
         }
 
         if runs(.preview) { await previewChecks() }
-        if runs(.source) { await sourceEditingChecks() }
+        if runs(.source) {
+            await sourceEditingChecks()
+            await changeMarkChecks()
+        }
         if runs(.scrolling) {
             await wideTableChecks()
             await anchoringChecks()

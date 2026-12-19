@@ -80,6 +80,17 @@ See [the native preview](preview.md).
 - It anchors with `Rust.anchor(raw: true)` against its own text.
 - ⌘-click on a link follows it as a click in the preview would (`FolioWindowController.follow(source:)`). `SourceLinks` in FolioKit finds the link under the character: `[text](target)`, `[[page]]`, a web address. While ⌘ is held, the pointer is a hand over a link (`SourceTextView.mouseMoved`, `flagsChanged`).
 
+### Change marks
+
+In a file in a git repository, the gutter marks the lines that differ from the last commit, right of the line numbers: a green bar for lines added, an orange one for lines changed, and a red wedge between two lines where lines were taken out. The marks follow the typing. Go ▸ Next Change and Previous Change (⌃⌥↓, ⌃⌥↑) move the caret to them, round from the last to the first. Only the source has them.
+
+- `LineChanges` in FolioKit is the rule: a line diff (Myers) of the committed text against the text now, which line a run shows on, where a deletion's wedge goes, and the next and previous run. `GitBinary` is where git is.
+- `CommittedText` (`Source/`) asks git for the file at HEAD (`git show HEAD:./<name>`) and for HEAD itself, off the main thread, and stops a git that hangs. A file outside a repository or not committed yet has no marks, nor does a Mac without git.
+  - It never runs `/usr/bin/git`: without Apple's developer tools, that stand-in asks to install them. So Homebrew's git and the developer tools' or Xcode's own are used, and with none there are no marks.
+- `SourceEditorView` keeps the committed text and the commit it was read at, and works the changes out again each time the text is styled. It reads the committed text again when HEAD has moved (`refreshCommitted`): when a file is loaded, on a change on disk, and when the window comes forward.
+- `LineNumberView` draws the marks.
+- Self-test: `changeMarkChecks` in `SelfTest+Source.swift`, in a repository of its own; skipped without git.
+
 ## Scrolling
 
 The preview and the source have no scroll view of their own. Each is laid out at its full height (`layoutContent`), and `EditorScrollView` scrolls it together with the comments pane. Scroll positions are kept as a fraction, per file and across the source/preview toggle.

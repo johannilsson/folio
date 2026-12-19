@@ -48,6 +48,13 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     private var pendingRange: (from: Int, to: Int)?
     private var flash: String?
     private var lastLayoutWidth: CGFloat = 0
+    /// The file as last committed (`CommittedText`), nil outside git or before it is read, and the commit it
+    /// was read at: the change marks compare the text with it.
+    private var committed: String?
+    private var committedHead: String?
+    private var committedTask: Task<Void, Never>?
+    /// How the text differs from `committed`, worked out again as it is typed.
+    private(set) var changes = LineChanges.none
     /// Room after lines for the cards under them, when the cards are inline.
     private let room = InlineRoom()
     private let tables = TableScroller()
@@ -87,7 +94,11 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         pending = []
         pendingRange = nil
         marks.reset()
+        // The marks of the last file do not belong to this one.
+        committed = nil
+        committedHead = nil
         replace(with: (try? document.readFile()) ?? "", keepingSelection: false)
+        refreshCommitted()
         // Undo never reaches into the previous file.
         textView.history.removeAllActions()
         annotationsChanged([])
@@ -208,7 +219,49 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         // A final newline starts one more (empty) line.
         if text.length > 0, text.character(at: text.length - 1) == 0x0A, starts.last != text.length { starts.append(text.length) }
         lineNumbers.lineStarts = starts
+        updateChanges()
         applyMarks()
+    }
+
+    // MARK: change marks
+
+    /// Reads the file as committed again if HEAD has moved since it was read (a commit, a checkout): on
+    /// loading the file, on a change on disk, and when the window comes forward.
+    func refreshCommitted() {
+        guard let document else { return }
+        let file = document.file
+        committedTask?.cancel()
+        committedTask = Task { [weak self] in
+            let head = await CommittedText.head(of: file)
+            guard let self, !Task.isCancelled, self.document?.file == file else { return }
+            guard head == nil || head != self.committedHead else { return }
+            let text = head == nil ? nil : await CommittedText.text(of: file)
+            guard !Task.isCancelled, self.document?.file == file else { return }
+            self.committedHead = head
+            self.committed = text
+            self.updateChanges()
+        }
+    }
+
+    /// Compares the text with the committed one, for the marks and Go ▸ Next Change.
+    private func updateChanges() {
+        changes = committed.map { LineChanges(committed: $0, now: textView.string) } ?? .none
+        lineNumbers.changes = changes
+    }
+
+    /// Go ▸ Next Change and Previous Change: the caret goes to the start of the next (or previous) run of
+    /// changed lines, round from the last to the first, and the window shows it. Returns whether there is one.
+    @discardableResult
+    func goToChange(forward: Bool) -> Bool {
+        let caret = lineNumbers.line(at: textView.selectedRange().location)
+        guard let change = forward ? changes.next(after: caret) : changes.previous(before: caret) else { return false }
+        let line = changes.line(of: change)
+        let starts = lineNumbers.lineStarts
+        let location = line < starts.count ? starts[line] : (textView.string as NSString).length
+        window?.makeFirstResponder(textView)
+        textView.setSelectedRange(NSRange(location: location, length: 0))
+        textView.scrollRangeToVisible(textView.selectedRange())
+        return true
     }
 
     /// Edits move the annotations with the text they are about, as a text editor does.

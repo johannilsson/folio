@@ -212,7 +212,11 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     func workspaceEvent(_ type: String, _ id: String) {
         if type == "folio:changed", let document = workspace.document(id: id) { store(for: document).reload() }
         // The source follows the file it is showing, unless typing is waiting to be saved.
-        if type == "md:changed", mode == .source, workspace.document(id: id) === currentDocument { scrollHost.source.reloadFromDisk() }
+        if type == "md:changed", mode == .source, workspace.document(id: id) === currentDocument {
+            scrollHost.source.reloadFromDisk()
+            // A checkout changes the file and moves HEAD: the change marks compare with the new commit.
+            scrollHost.source.refreshCommitted()
+        }
         if type == "md:changed", workspace.document(id: id) === currentDocument { scrollHost.preview.reloadFromDisk() }
         // An annotation or a passage a link points at may have gone, or come back.
         if type == "md:changed" || type == "folio:changed" { AppServer.refreshLinks() }
@@ -246,6 +250,13 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
             (window.windowController as? EditorWindowController)?.annotations.refreshMode()
         }
     }
+
+    // MARK: change marks
+
+    /// Go ▸ Next Change and Previous Change: the source's caret goes to the next run of lines changed since
+    /// the last commit (`SourceEditorView.goToChange`).
+    @objc func nextChange(_ sender: Any?) { scrollHost.source.goToChange(forward: true) }
+    @objc func previousChange(_ sender: Any?) { scrollHost.source.goToChange(forward: false) }
 
     // MARK: text zoom
 
@@ -301,6 +312,8 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         case #selector(toggleCommentsInline(_:)):
             item.state = commentsInline ? .on : .off
             return !commentsOn
+        case #selector(nextChange(_:)), #selector(previousChange(_:)):
+            return mode == .source && !scrollHost.source.changes.changes.isEmpty
         case #selector(biggerText(_:)):
             return TextZoom.bigger(AppConfig.textZoom) != nil
         case #selector(smallerText(_:)):

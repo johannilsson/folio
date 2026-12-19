@@ -157,6 +157,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let center = NotificationCenter.default
         // A document or set window coming forward puts the welcome window away.
         center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] note in
+            // A commit made elsewhere while the window was behind: the change marks compare with it.
+            (note.object as? NSWindow).flatMap { $0.windowController as? EditorWindowController }?.scrollHost.source.refreshCommitted()
             guard (note.object as? NSWindow)?.windowController is EditorWindowController,
                   self?.welcome.window?.isVisible == true else { return }
             self?.welcome.close()
@@ -441,6 +443,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         _ = add("Go") { m in
             m.addItem(withTitle: "Back", action: #selector(SetWindowController.goBack(_:)), keyEquivalent: "[")
             m.addItem(withTitle: "Forward", action: #selector(SetWindowController.goForward(_:)), keyEquivalent: "]")
+            // Only the source marks what changed since the last commit, so these are dimmed in the preview.
+            m.addItem(.separator())
+            let down = String(Character(UnicodeScalar(NSDownArrowFunctionKey)!))
+            let up = String(Character(UnicodeScalar(NSUpArrowFunctionKey)!))
+            let next = m.addItem(withTitle: "Next Change", action: #selector(EditorWindowController.nextChange(_:)), keyEquivalent: down)
+            next.keyEquivalentModifierMask = [.control, .option]
+            let previous = m.addItem(withTitle: "Previous Change", action: #selector(EditorWindowController.previousChange(_:)), keyEquivalent: up)
+            previous.keyEquivalentModifierMask = [.control, .option]
         }
 
         let window = add("Window") { m in
