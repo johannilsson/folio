@@ -84,6 +84,15 @@ See [the native preview](preview.md).
 
 The preview and the source have no scroll view of their own. Each is laid out at its full height (`layoutContent`), and `EditorScrollView` scrolls it together with the comments pane. Scroll positions are kept as a fraction, per file and across the source/preview toggle.
 
+## Text zoom
+
+View ▸ Bigger Text (⌘+, and ⌘= unseen), Smaller Text (⌘−) and Actual Size (⌘0), or a pinch on the trackpad, change the size of the document's text in every window, from 50% to 300%. The cards, the sidebar and the line numbers keep their size.
+
+- `TextZoom` in FolioKit holds the rules: the levels the keys step through, how far a pinch goes for one step (`pinch`), and `apply`, which scales the fonts and paragraph styles of a built text. The builders stay at actual size: `PreviewBuilder.build(zoom:)` and `MarkdownHighlighter.apply(to:zoom:)` scale what they built. The characters do not change, so the preview's map to the file still holds.
+- `AppConfig.textZoom` keeps the choice in the defaults (`TextZoom`), always as one of the levels.
+- `EditorWindowController.setTextZoom` lays out every window again at the new size (`PreviewView.zoomChanged`, `SourceEditorView.zoomChanged`), each one staying about as far into its document. The pinch is `EditorWindowController.magnify(with:)`.
+- In the preview, the text column (`PreviewView.column`) and the pictures grow with the text. A picture is still never wider than the window.
+
 ## Annotations
 
 See [the annotation UI](annotation-ui.md).

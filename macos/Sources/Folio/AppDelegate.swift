@@ -425,6 +425,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 item.isAlternate = all
             }
             m.addItem(.separator())
+            // The text's size, with the keys of Safari and TextEdit. ⌘= is ⌘+ without ⇧, so it works too, unseen.
+            m.addItem(withTitle: "Actual Size", action: #selector(EditorWindowController.actualSizeText(_:)), keyEquivalent: "0")
+            m.addItem(withTitle: "Bigger Text", action: #selector(EditorWindowController.biggerText(_:)), keyEquivalent: "+")
+            let equals = m.addItem(withTitle: "Bigger Text", action: #selector(EditorWindowController.biggerText(_:)), keyEquivalent: "=")
+            equals.isHidden = true
+            equals.allowsKeyEquivalentWhenHidden = true
+            m.addItem(withTitle: "Smaller Text", action: #selector(EditorWindowController.smallerText(_:)), keyEquivalent: "-")
+            m.addItem(.separator())
             let full = m.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
             full.keyEquivalentModifierMask = [.command, .control]
         }

@@ -81,6 +81,25 @@ extension SelfTest {
             return tops.count == 3 && tops == tops.sorted() && tops[0] > 0
         }
 
+        // View ▸ Bigger Text: the text grows, the cards stay with it, and Actual Size takes it back.
+        func bodySize() -> CGFloat {
+            let at = (self.previewText as NSString).range(of: "The last paragraph.").location
+            return (textView.textStorage?.attribute(.font, at: at, effectiveRange: nil) as? NSFont)?.pointSize ?? 0
+        }
+        let actual = bodySize()
+        let replaceTop = pane.anchors[pendingID(.replace)]?.top ?? 0
+        send("biggerText:")
+        await check("Bigger Text makes the preview's text bigger, and the cards move down with it") {
+            let grown = await self.until { bodySize() > actual }
+            let top = self.pane.anchors[pendingID(.replace)]?.top ?? 0
+            return grown && AppConfig.textZoom == TextZoom.bigger(1) && top > replaceTop
+                && self.previewText.contains("cave") && self.pane.anchors.count == 3
+        }
+        send("actualSizeText:")
+        await check("Actual Size puts the text back at its size") {
+            await self.until { bodySize() == actual && AppConfig.textZoom == 1 }
+        }
+
         // Selecting text offers the Comment button, and the words are the rendered ones.
         controller.window?.makeFirstResponder(textView)
         let natural = (previewText as NSString).range(of: "Natural wine")

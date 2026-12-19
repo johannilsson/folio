@@ -52,6 +52,12 @@ enum AppConfig {
         get { Theme.named(UserDefaults.standard.string(forKey: "Theme")) }
         set { UserDefaults.standard.set(newValue.id, forKey: "Theme") }
     }
+    /// How large the document's text is drawn (View ▸ Bigger Text…), kept in the defaults as `TextZoom`:
+    /// one for every window, kept across launches. Always one of `TextZoom.levels`.
+    static var textZoom: CGFloat {
+        get { TextZoom.level(CGFloat(UserDefaults.standard.double(forKey: "TextZoom"))) }
+        set { UserDefaults.standard.set(Double(TextZoom.level(newValue)), forKey: "TextZoom") }
+    }
     /// `shade` of the theme, for the look it is drawn in, and of the new theme when drawn again after it changes.
     static func color(_ shade: KeyPath<Theme, Theme.Shade>) -> NSColor { Theme.color(shade) { AppConfig.theme } }
     /// `--set <name>`, `--screenshot <png>` and `--appearance light|dark`: see Screenshot.swift.

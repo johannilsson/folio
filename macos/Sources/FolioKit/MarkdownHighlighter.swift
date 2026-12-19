@@ -91,8 +91,8 @@ public enum MarkdownHighlighter {
         return tables
     }
 
-    /// Gives all of `storage` its look.
-    public static func apply(to storage: NSTextStorage) {
+    /// Gives all of `storage` its look, its text at `zoom` (`TextZoom`).
+    public static func apply(to storage: NSTextStorage, zoom: CGFloat = 1) {
         let whole = NSRange(location: 0, length: storage.length)
         let text = storage.string as NSString
         storage.beginEditing()
@@ -148,7 +148,14 @@ public enum MarkdownHighlighter {
             }
             styleInline()
         }
+        TextZoom.apply(zoom, to: storage)
         storage.endEditing()
+    }
+
+    /// What typing starts with, before the line is styled: the plain text's look at `zoom`.
+    public static func typingAttributes(zoom: CGFloat) -> [NSAttributedString.Key: Any] {
+        [.font: TextZoom.scaled(regular, by: zoom), .foregroundColor: NSColor.labelColor,
+         .paragraphStyle: TextZoom.scaled(paragraph, by: zoom)]
     }
 
     /// The paragraph style the whole text uses: room between lines.

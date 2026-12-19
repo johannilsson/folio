@@ -247,6 +247,41 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         }
     }
 
+    // MARK: text zoom
+
+    /// View ▸ Bigger Text, Smaller Text and Actual Size: the text of every window, one step (`TextZoom.levels`).
+    @objc func biggerText(_ sender: Any?) {
+        if let scale = TextZoom.bigger(AppConfig.textZoom) { Self.setTextZoom(scale) }
+    }
+    @objc func smallerText(_ sender: Any?) {
+        if let scale = TextZoom.smaller(AppConfig.textZoom) { Self.setTextZoom(scale) }
+    }
+    @objc func actualSizeText(_ sender: Any?) { Self.setTextZoom(1) }
+
+    /// What a pinch has gathered towards the next step (`TextZoom.pinch`).
+    private var pinchGathered: CGFloat = 0
+
+    /// A pinch on the trackpad steps the text bigger or smaller, as the keys do.
+    override func magnify(with event: NSEvent) {
+        if event.phase == .began { pinchGathered = 0 }
+        let (scale, left) = TextZoom.pinch(AppConfig.textZoom, gathered: pinchGathered + event.magnification)
+        pinchGathered = event.phase == .ended || event.phase == .cancelled ? 0 : left
+        Self.setTextZoom(scale)
+    }
+
+    /// Keeps the text's zoom and lays out every window again at it, each staying about as far into its document.
+    static func setTextZoom(_ scale: CGFloat) {
+        guard TextZoom.level(scale) != AppConfig.textZoom else { return }
+        AppConfig.textZoom = scale
+        for window in NSApp.windows {
+            guard let editor = window.windowController as? EditorWindowController else { continue }
+            let fraction = editor.scrollHost.scrollFraction
+            editor.scrollHost.preview.zoomChanged()
+            editor.scrollHost.source.zoomChanged()
+            editor.scrollHost.scroll(toFraction: fraction)
+        }
+    }
+
     @objc func collapseComment(_ sender: Any?) { annotations.collapseFocused() }
     @objc func expandComment(_ sender: Any?) { annotations.expandFocused() }
     @objc func collapseAllComments(_ sender: Any?) { annotations.setAllCollapsed(true) }
@@ -266,6 +301,12 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         case #selector(toggleCommentsInline(_:)):
             item.state = commentsInline ? .on : .off
             return !commentsOn
+        case #selector(biggerText(_:)):
+            return TextZoom.bigger(AppConfig.textZoom) != nil
+        case #selector(smallerText(_:)):
+            return TextZoom.smaller(AppConfig.textZoom) != nil
+        case #selector(actualSizeText(_:)):
+            return AppConfig.textZoom != 1
         case #selector(collapseComment(_:)), #selector(expandComment(_:)):
             return annotations.canFoldFocused
         case #selector(collapseAllComments(_:)), #selector(expandAllComments(_:)):

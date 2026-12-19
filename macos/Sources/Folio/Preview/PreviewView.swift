@@ -11,6 +11,8 @@ final class PreviewView: NSView, AnnotationSurface {
     /// The text column. A window wider than it leaves the rest at the sides, which only tables and
     /// pictures use.
     static let column: CGFloat = 760
+    /// The column at the text's zoom (`AppConfig.textZoom`): bigger text keeps as many words on a line.
+    private var column: CGFloat { Self.column * AppConfig.textZoom }
 
     let textView = PreviewTextView()
     private(set) var document: Document?
@@ -131,7 +133,7 @@ final class PreviewView: NSView, AnnotationSurface {
     private func setMarkdown(_ text: String) {
         markdown = text
         base = PreviewBuilder.build(text, base: document?.file.deletingLastPathComponent(), plantUML: AppConfig.renderPlantUML,
-                                    linkState: linkState)
+                                    zoom: AppConfig.textZoom, linkState: linkState)
         linkSignature = currentLinkSignature()
         ghosts = []
         ghostRanges = [:]
@@ -161,7 +163,7 @@ final class PreviewView: NSView, AnnotationSurface {
         let inset = Self.insets
         if textView.textContainerInset != inset { textView.textContainerInset = inset }
         containerWidth = max(100, width - 2 * inset.width)
-        side = max(0, (containerWidth - Self.column) / 2)
+        side = max(0, (containerWidth - column) / 2)
         textView.columnInset = side
         textView.frame = NSRect(x: 0, y: 0, width: width, height: max(textView.frame.height, 1))
         applyColumn()
@@ -210,7 +212,7 @@ final class PreviewView: NSView, AnnotationSurface {
         }
         // A table is at least as wide as the text (edge to edge with it), and as wide as its content
         // needs up to the window; a table wider than the text is centred in the window.
-        let column = min(containerWidth, Self.column)
+        let column = min(containerWidth, self.column)
         for table in model.tables {
             let wanted = min(max(table.natural, column), containerWidth)
             // Never 0: a spacer of no width is left to the table's automatic layout, which gives it some.
@@ -288,11 +290,13 @@ final class PreviewView: NSView, AnnotationSurface {
             // A picture in a block of its own may be wider than the text; one in a sentence is not.
             let wide = storage.attribute(.folioWide, at: range.location, effectiveRange: nil) != nil
             let centered = storage.attribute(.folioCentered, at: range.location, effectiveRange: nil) != nil
-            let available = centered ? whole : (wide ? whole - side : min(whole, Self.column))
+            let available = centered ? whole : (wide ? whole - side : min(whole, column))
             // A diagram fills the window: up to twice its size and 800 points tall
-            // when it is smaller, and the width of the window when it is larger. Images are never enlarged.
+            // when it is smaller, and the width of the window when it is larger. Images are only enlarged
+            // with the text (`AppConfig.textZoom`).
+            let zoom = AppConfig.textZoom
             let grow = centered && !asset.key.hasPrefix("image:") ? max(1, min(2, 800 / max(1, image.size.height))) : 1
-            let scale = asset.width.map { $0 / image.size.width } ?? min(grow, available / image.size.width)
+            let scale = asset.width.map { $0 * zoom / image.size.width } ?? min(grow * zoom, available / image.size.width)
             let size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
             if attachment.image !== image {
                 attachment.image = image
@@ -332,6 +336,16 @@ final class PreviewView: NSView, AnnotationSurface {
     func themeChanged() {
         textView.needsDisplay = true
         drawDiagramsAgain()
+    }
+
+    /// The text's zoom changed (View ▸ Bigger Text…): the text is built again at the new size, and the cards follow it.
+    func zoomChanged() {
+        guard document != nil else { return }
+        // The column is wider or narrower now, so the text is that much further in from the sides.
+        side = max(0, (containerWidth - column) / 2)
+        textView.columnInset = side
+        setMarkdown(markdown)
+        rebuild()
     }
 
     private func drawDiagramsAgain() {
@@ -400,7 +414,7 @@ final class PreviewView: NSView, AnnotationSurface {
             guard let range = sourceRanges[annotation.id], let replacement = annotation.replacement, !replacement.isEmpty else { continue }
             let green = NSColor.systemGreen
             var attributes: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: PreviewBuilder.bodySize),
+                .font: NSFont.systemFont(ofSize: PreviewBuilder.bodySize * AppConfig.textZoom),
                 .foregroundColor: green,
                 .backgroundColor: green.withAlphaComponent(0.12),
                 .folioGhost: annotation.id,

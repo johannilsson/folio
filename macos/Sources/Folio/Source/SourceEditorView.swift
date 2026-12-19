@@ -199,7 +199,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     private func textStyled() {
         guard let storage = textView.textStorage else { return }
         tables.setTables(MarkdownHighlighter.tables(in: storage.string))
-        MarkdownHighlighter.apply(to: storage)
+        MarkdownHighlighter.apply(to: storage, zoom: AppConfig.textZoom)
         var starts = [0]
         let text = storage.string as NSString
         text.enumerateSubstrings(in: NSRange(location: 0, length: text.length), options: [.byLines, .substringNotRequired]) { _, _, enclosing, _ in
@@ -228,6 +228,14 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
             tables.shift(map)
             if let pendingRange { self.pendingRange = (map(pendingRange.from), map(pendingRange.to)) }
         }
+    }
+
+    /// The text's zoom changed (View ▸ Bigger Text…): the text is styled again at the new size, and the cards follow it.
+    func zoomChanged() {
+        textView.typingAttributes = MarkdownHighlighter.typingAttributes(zoom: AppConfig.textZoom)
+        textStyled()
+        relayout()
+        reportAnchors()
     }
 
     // MARK: layout

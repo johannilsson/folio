@@ -84,7 +84,7 @@ final class SourceTextView: NSTextView {
         drawsBackground = false
         isVerticallyResizable = false
         isHorizontallyResizable = false
-        font = MarkdownHighlighter.regular
+        font = TextZoom.scaled(MarkdownHighlighter.regular, by: AppConfig.textZoom)
         textColor = .labelColor
         insertionPointColor = .labelColor
         selectedTextAttributes = [.backgroundColor: AnnotationStyle.selection]
@@ -98,8 +98,7 @@ final class SourceTextView: NSTextView {
         isGrammarCheckingEnabled = false
         usesFindBar = false
         setAccessibilityIdentifier("source-editor")
-        typingAttributes = [.font: MarkdownHighlighter.regular, .foregroundColor: NSColor.labelColor,
-                            .paragraphStyle: MarkdownHighlighter.paragraph]
+        typingAttributes = MarkdownHighlighter.typingAttributes(zoom: AppConfig.textZoom)
     }
 
     required init?(coder: NSCoder) { fatalError("not used") }
@@ -303,7 +302,7 @@ final class SourceTextView: NSTextView {
         if suggestion.at >= string.utf16.count {
             x = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: textContainer).maxX - line.minX
         }
-        let paragraph = MarkdownHighlighter.paragraph.mutableCopy() as! NSMutableParagraphStyle
+        let paragraph = TextZoom.scaled(MarkdownHighlighter.paragraph, by: AppConfig.textZoom).mutableCopy() as! NSMutableParagraphStyle
         paragraph.firstLineHeadIndent = x
         let storage = NSTextStorage(string: suggestion.text.replacingOccurrences(of: "\n", with: " "), attributes: [
             .font: font ?? NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular),
