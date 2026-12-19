@@ -214,10 +214,12 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         // The source follows the file it is showing, unless typing is waiting to be saved.
         if type == "md:changed", mode == .source, workspace.document(id: id) === currentDocument {
             scrollHost.source.reloadFromDisk()
-            // A checkout changes the file and moves HEAD: the change marks compare with the new commit.
-            scrollHost.source.refreshCommitted()
         }
-        if type == "md:changed", workspace.document(id: id) === currentDocument { scrollHost.preview.reloadFromDisk() }
+        if type == "md:changed", workspace.document(id: id) === currentDocument {
+            scrollHost.preview.reloadFromDisk()
+            // A checkout changes the file and moves HEAD: the change marks compare with the new commit.
+            refreshCommitted()
+        }
         // An annotation or a passage a link points at may have gone, or come back.
         if type == "md:changed" || type == "folio:changed" { AppServer.refreshLinks() }
     }
@@ -253,10 +255,24 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
 
     // MARK: change marks
 
-    /// Go ▸ Next Change and Previous Change: the source's caret goes to the next run of lines changed since
-    /// the last commit (`SourceEditorView.goToChange`).
-    @objc func nextChange(_ sender: Any?) { scrollHost.source.goToChange(forward: true) }
-    @objc func previousChange(_ sender: Any?) { scrollHost.source.goToChange(forward: false) }
+    /// Go ▸ Next Change and Previous Change: the caret goes to the next run of lines changed since the last
+    /// commit (`SourceEditorView.goToChange`, `PreviewView.goToChange`).
+    @objc func nextChange(_ sender: Any?) { goToChange(forward: true) }
+    @objc func previousChange(_ sender: Any?) { goToChange(forward: false) }
+
+    private func goToChange(forward: Bool) {
+        guard mode == .preview else {
+            scrollHost.source.goToChange(forward: forward)
+            return
+        }
+        if let spot = scrollHost.preview.goToChange(forward: forward) { scrollHost.reveal(top: CGFloat(spot.top), bottom: CGFloat(spot.bottom)) }
+    }
+
+    /// Reads the committed file again for the change marks of the source and the preview, if HEAD moved.
+    func refreshCommitted() {
+        scrollHost.source.refreshCommitted()
+        scrollHost.preview.refreshCommitted()
+    }
 
     // MARK: command palette
 
@@ -420,7 +436,7 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
             item.state = commentsInline ? .on : .off
             return !commentsOn
         case #selector(nextChange(_:)), #selector(previousChange(_:)):
-            return mode == .source && !scrollHost.source.changes.changes.isEmpty
+            return mode == .source ? !scrollHost.source.changes.changes.isEmpty : !scrollHost.preview.changes.runs.isEmpty
         case #selector(biggerText(_:)):
             return TextZoom.bigger(AppConfig.textZoom) != nil
         case #selector(smallerText(_:)):

@@ -1,4 +1,5 @@
 import AppKit
+import FolioKit
 
 /// A layout manager whose text backgrounds (inline code, marks, suggestions) stay where the text is:
 /// the stock ones run to the edge of the line at a line break and a wrap, outside the text column.
@@ -47,6 +48,12 @@ final class PreviewTextView: NSTextView {
     /// follow the column.
     var columnInset: CGFloat = 0 {
         didSet { if columnInset != oldValue { needsDisplay = true } }
+    }
+
+    /// The text changed since the last commit (`PreviewChanges`): left of the column, a green bar beside text
+    /// added, an orange one beside text changed, and a red wedge where text was taken out, as in the source.
+    var changes = PreviewChanges.none {
+        didSet { if changes != oldValue { needsDisplay = true } }
     }
 
     init() {
@@ -130,6 +137,54 @@ final class PreviewTextView: NSTextView {
             for level in 0..<depth {
                 NSRect(x: left + CGFloat(level) * 18 + 4, y: found.minY, width: 3, height: found.height).fill()
             }
+        }
+        drawChanges(in: rect, left: left)
+    }
+
+    /// The bars and wedges of `changes`, a little left of the column that starts at `left`.
+    private func drawChanges(in rect: NSRect, left: CGFloat) {
+        guard let storage = textStorage, let layoutManager, !changes.runs.isEmpty else { return }
+        let origin = textContainerOrigin
+        let width: CGFloat = 3, x = left - 14
+        guard rect.minX <= x + width + 4, rect.maxX >= x - 4 else { return }
+        for run in changes.runs where run.range.upperBound <= storage.length {
+            if run.kind == .deleted {
+                // At the top of the line the text after the gap starts on, or below the last one.
+                let atEnd = run.range.location >= storage.length
+                let glyph = layoutManager.glyphIndexForCharacter(at: atEnd ? storage.length - 1 : run.range.location)
+                let line = layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
+                let y = (atEnd ? line.maxY : line.minY) + origin.y
+                guard y + 6 > rect.minY, y - 6 < rect.maxY else { continue }
+                let size: CGFloat = 4
+                let path = NSBezierPath()
+                path.move(to: NSPoint(x: x, y: y - size))
+                path.line(to: NSPoint(x: x + width + size / 2, y: y))
+                path.line(to: NSPoint(x: x, y: y + size))
+                path.close()
+                NSColor.systemRed.setFill()
+                path.fill()
+                continue
+            }
+            (run.kind == .added ? NSColor.systemGreen : NSColor.systemOrange).setFill()
+            // One bar down the lines of the run: their text, not the room under them for inline cards. Lines
+            // side by side (a table's cells) and close together join up.
+            var bar: (top: CGFloat, bottom: CGFloat)?
+            func flush() {
+                guard let found = bar else { return }
+                let drawn = NSRect(x: x, y: found.top + origin.y, width: width, height: found.bottom - found.top)
+                if drawn.intersects(rect) { drawn.fill() }
+            }
+            let glyphs = layoutManager.glyphRange(forCharacterRange: run.range, actualCharacterRange: nil)
+            layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { _, used, _, _, _ in
+                guard used.height > 0 else { return }
+                if let found = bar, used.minY <= found.bottom + 8 {
+                    bar = (min(found.top, used.minY), max(found.bottom, used.maxY))
+                } else {
+                    flush()
+                    bar = (used.minY, used.maxY)
+                }
+            }
+            flush()
         }
     }
 

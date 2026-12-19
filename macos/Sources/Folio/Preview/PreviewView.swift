@@ -79,9 +79,14 @@ final class PreviewView: NSView, AnnotationSurface {
     private let marks = MarkMotion()
     /// What the marks drew last, so that their motion draws again only what changed.
     private let painter = MarkPainter()
+    /// The file as last committed: the bars beside the text compare the file with it.
+    private let committed = CommittedCopy()
+    /// Where the lines changed since the last commit are shown, for the bars and Go ▸ Next Change.
+    private(set) var changes = PreviewChanges.none
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        committed.onChange = { [weak self] in self?.updateChanges() }
         textView.delegate = self
         textView.layoutManager?.delegate = room
         marks.redraw = { [weak self] in self?.applyMarks(changedOnly: true) }
@@ -107,6 +112,33 @@ final class PreviewView: NSView, AnnotationSurface {
         room.reset()
         setMarkdown((try? document.readFile()) ?? "")
         annotationsChanged([])
+        refreshCommitted()
+    }
+
+    // MARK: change marks
+
+    /// Reads the file as committed again if HEAD has moved since it was read: on loading the file, on a
+    /// change on disk, and when the window comes forward.
+    func refreshCommitted() {
+        guard let document else { return }
+        committed.refresh(document.file)
+    }
+
+    /// Where the file differs from the committed one in the text shown, for the bars and Go ▸ Next Change.
+    private func updateChanges() {
+        changes = committed.text.map { PreviewChanges(LineChanges(committed: $0, now: markdown), markdown: markdown, preview: model) } ?? .none
+        textView.changes = changes
+    }
+
+    /// Go ▸ Next Change and Previous Change: the caret goes to the next (or previous) run of text changed since
+    /// the last commit, round from the last to the first, and says where that is.
+    func goToChange(forward: Bool) -> (top: Double, bottom: Double)? {
+        let caret = textView.selectedRange().location
+        guard let run = forward ? changes.next(after: caret) : changes.previous(before: caret),
+              let spot = TextSurface.position(of: run.range.location, in: textView) else { return nil }
+        window?.makeFirstResponder(textView)
+        textView.setSelectedRange(NSRange(location: run.range.location, length: 0))
+        return (spot.top, spot.bottom)
     }
 
     /// The file changed (an agent, an accept, the source editor): take the new text. Returns whether it changed.
@@ -482,6 +514,7 @@ final class PreviewView: NSView, AnnotationSurface {
                 ranges[annotation.id] = shown
             }
         }
+        updateChanges()
         applyMarks()
         reportAnchors()
         reportSelection()

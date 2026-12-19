@@ -159,7 +159,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] note in
             // A commit made elsewhere while the window was behind: the change marks compare with it.
             MainActor.assumeIsolated {
-                (note.object as? NSWindow).flatMap { $0.windowController as? EditorWindowController }?.scrollHost.source.refreshCommitted()
+                (note.object as? NSWindow).flatMap { $0.windowController as? EditorWindowController }?.refreshCommitted()
             }
             guard (note.object as? NSWindow)?.windowController is EditorWindowController,
                   self?.welcome.window?.isVisible == true else { return }
@@ -447,14 +447,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         _ = add("Go") { m in
             m.addItem(withTitle: "Back", action: #selector(SetWindowController.goBack(_:)), keyEquivalent: "[")
             m.addItem(withTitle: "Forward", action: #selector(SetWindowController.goForward(_:)), keyEquivalent: "]")
-            // Only the source marks what changed since the last commit, so these are dimmed in the preview.
+            // What changed since the last commit, in the source and in the preview.
             m.addItem(.separator())
             let down = String(Character(UnicodeScalar(NSDownArrowFunctionKey)!))
             let up = String(Character(UnicodeScalar(NSUpArrowFunctionKey)!))
             let next = m.addItem(withTitle: "Next Change", action: #selector(EditorWindowController.nextChange(_:)), keyEquivalent: down)
-            next.keyEquivalentModifierMask = [.control, .option]
+            next.keyEquivalentModifierMask = [.option, .command]
             let previous = m.addItem(withTitle: "Previous Change", action: #selector(EditorWindowController.previousChange(_:)), keyEquivalent: up)
-            previous.keyEquivalentModifierMask = [.control, .option]
+            previous.keyEquivalentModifierMask = [.option, .command]
             m.addItem(.separator())
             m.addItem(withTitle: "Go to Line…", action: #selector(EditorWindowController.goToLine(_:)), keyEquivalent: "l")
         }

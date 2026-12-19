@@ -48,11 +48,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     private var pendingRange: (from: Int, to: Int)?
     private var flash: String?
     private var lastLayoutWidth: CGFloat = 0
-    /// The file as last committed (`CommittedText`), nil outside git or before it is read, and the commit it
-    /// was read at: the change marks compare the text with it.
-    private var committed: String?
-    private var committedHead: String?
-    private var committedTask: Task<Void, Never>?
+    /// The file as last committed: the change marks compare the text with it.
+    private let committed = CommittedCopy()
     /// How the text differs from `committed`, worked out again as it is typed.
     private(set) var changes = LineChanges.none
     /// Room after lines for the cards under them, when the cards are inline.
@@ -65,6 +62,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        committed.onChange = { [weak self] in self?.updateChanges() }
         textView.delegate = self
         textView.textStorage?.delegate = self
         textView.textContainerInset = Self.insets
@@ -94,9 +92,6 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         pending = []
         pendingRange = nil
         marks.reset()
-        // The marks of the last file do not belong to this one.
-        committed = nil
-        committedHead = nil
         replace(with: (try? document.readFile()) ?? "", keepingSelection: false)
         refreshCommitted()
         // Undo never reaches into the previous file.
@@ -229,23 +224,12 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     /// loading the file, on a change on disk, and when the window comes forward.
     func refreshCommitted() {
         guard let document else { return }
-        let file = document.file
-        committedTask?.cancel()
-        committedTask = Task { [weak self] in
-            let head = await CommittedText.head(of: file)
-            guard let self, !Task.isCancelled, self.document?.file == file else { return }
-            guard head == nil || head != self.committedHead else { return }
-            let text = head == nil ? nil : await CommittedText.text(of: file)
-            guard !Task.isCancelled, self.document?.file == file else { return }
-            self.committedHead = head
-            self.committed = text
-            self.updateChanges()
-        }
+        committed.refresh(document.file)
     }
 
     /// Compares the text with the committed one, for the marks and Go ▸ Next Change.
     private func updateChanges() {
-        changes = committed.map { LineChanges(committed: $0, now: textView.string) } ?? .none
+        changes = committed.text.map { LineChanges(committed: $0, now: textView.string) } ?? .none
         lineNumbers.changes = changes
     }
 
