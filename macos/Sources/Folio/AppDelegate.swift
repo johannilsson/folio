@@ -360,6 +360,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             recentMenu.delegate = self
             recent.submenu = recentMenu
             m.addItem(recent)
+            // The command palette: a file, an annotation or a command by a few of its letters.
+            m.addItem(withTitle: "Open Quickly…", action: #selector(EditorWindowController.showPalette(_:)), keyEquivalent: "p")
             m.addItem(.separator())
 
             // Sets: these two act on the app, the group after them on the set window in front.
@@ -451,6 +453,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             next.keyEquivalentModifierMask = [.control, .option]
             let previous = m.addItem(withTitle: "Previous Change", action: #selector(EditorWindowController.previousChange(_:)), keyEquivalent: up)
             previous.keyEquivalentModifierMask = [.control, .option]
+            m.addItem(.separator())
+            m.addItem(withTitle: "Go to Line…", action: #selector(EditorWindowController.goToLine(_:)), keyEquivalent: "l")
         }
 
         let window = add("Window") { m in

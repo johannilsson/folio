@@ -258,6 +258,113 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     @objc func nextChange(_ sender: Any?) { scrollHost.source.goToChange(forward: true) }
     @objc func previousChange(_ sender: Any?) { scrollHost.source.goToChange(forward: false) }
 
+    // MARK: command palette
+
+    /// The palette over this window (`PalettePanel`), made the first time it opens.
+    private(set) lazy var palette: PalettePanel = {
+        let palette = PalettePanel()
+        palette.onChoose = { [weak self] item in self?.choose(item) }
+        palette.onLine = { [weak self] line in self?.goTo(line: line) }
+        return palette
+    }()
+    /// The menu items the palette's commands stand for, by `Palette.MenuEntry.path`, read when it opens.
+    private var paletteCommands: [String: NSMenuItem] = [:]
+
+    /// File ▸ Open Quickly…: find a file, an annotation of the file on screen, or a command.
+    @objc func showPalette(_ sender: Any?) { openPalette("") }
+    /// Go ▸ Go to Line…: the palette with a colon typed.
+    @objc func goToLine(_ sender: Any?) { openPalette(":") }
+
+    func openPalette(_ text: String) {
+        guard let window else { return }
+        // The menus are read while this window has the keyboard, so their items say and do what they would here.
+        let commands = Palette.commands(menuEntries(), own: ["showPalette:", "goToLine:"])
+        let items = paletteFiles + paletteAnnotations + commands
+        let area = scrollHost.convert(scrollHost.bounds, to: nil)
+        let top = window.convertPoint(toScreen: NSPoint(x: area.midX, y: window.contentLayoutRect.maxY - 12))
+        palette.show(in: window, top: top, width: area.width, items: items, lines: Palette.lineCount(shownText), text: text)
+    }
+
+    /// The files the palette offers: the recent ones, but the one on screen. A set window offers its own.
+    var paletteFiles: [Palette.Item] {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        let here = currentDocument.file.resolvingSymlinksInPath()
+        return RecentFiles.list().filter { $0.resolvingSymlinksInPath() != here }.map { url in
+            var path = url.path
+            if path.hasPrefix(home + "/") { path = "~" + path.dropFirst(home.count) }
+            return Palette.Item(kind: .file, id: "url:" + url.path, title: url.lastPathComponent, searched: path,
+                                detail: (path as NSString).deletingLastPathComponent)
+        }
+    }
+
+    /// The pending annotations of the file on screen, by the words they are about.
+    private var paletteAnnotations: [Palette.Item] {
+        currentStore.pending.map { annotation in
+            let words = (annotation.target ?? annotation.replacement ?? "").replacingOccurrences(of: "\n", with: " ")
+            let title = words.count > 80 ? String(words.prefix(80)) + "…" : words
+            var detail = annotation.kind.name + " · " + annotation.author
+            if let comment = annotation.comment, !comment.isEmpty { detail += ": " + comment.replacingOccurrences(of: "\n", with: " ") }
+            return Palette.Item(kind: .annotation, id: annotation.id, title: title.isEmpty ? annotation.summary : title, detail: detail)
+        }
+    }
+
+    /// The text of the file on screen as it is shown: what is typed in the source, else the file.
+    private var shownText: String {
+        mode == .source ? scrollHost.source.textView.string : ((try? currentDocument.readFile()) ?? "")
+    }
+
+    /// Every item of the menu bar, each menu brought up to date first (`validateMenuItem` sets titles and
+    /// dims items), and the items kept to run a command by.
+    private func menuEntries() -> [Palette.MenuEntry] {
+        paletteCommands = [:]
+        var entries: [Palette.MenuEntry] = []
+        func walk(_ menu: NSMenu, menus: [String], path: [Int]) {
+            menu.delegate?.menuNeedsUpdate?(menu)
+            menu.update()
+            for (index, item) in menu.items.enumerated() {
+                let place = path + [index]
+                entries.append(Palette.MenuEntry(
+                    title: item.title, menus: menus, path: place, action: item.action.map { NSStringFromSelector($0) },
+                    keyEquivalent: item.keyEquivalent, modifiers: item.keyEquivalentModifierMask, enabled: item.isEnabled,
+                    hidden: item.isHidden, separator: item.isSeparatorItem, submenu: item.hasSubmenu))
+                paletteCommands[place.map(String.init).joined(separator: ".")] = item
+                if let submenu = item.submenu { walk(submenu, menus: menus + [submenu.title], path: place) }
+            }
+        }
+        for (index, item) in (NSApp.mainMenu?.items ?? []).enumerated() {
+            if let submenu = item.submenu { walk(submenu, menus: [submenu.title], path: [index]) }
+        }
+        return entries
+    }
+
+    /// What a chosen row does: opens the file, focuses the annotation, or runs the command, as its menu would.
+    private func choose(_ item: Palette.Item) {
+        switch item.kind {
+        case .file:
+            openPaletteFile(item.id)
+        case .annotation:
+            annotations.reveal(annotation: item.id)
+        case .command:
+            guard let menuItem = paletteCommands[item.id], let menu = menuItem.menu else { return }
+            menu.update()
+            guard menuItem.isEnabled else { return }
+            menu.performActionForItem(at: menu.index(of: menuItem))
+        }
+    }
+
+    /// Opens a file the palette offered (`paletteFiles`).
+    func openPaletteFile(_ id: String) {
+        guard id.hasPrefix("url:") else { return }
+        (NSApp.delegate as? AppDelegate)?.open(URL(fileURLWithPath: String(id.dropFirst(4))))
+    }
+
+    /// Puts the caret at the start of line `line` (from 1) of the file on screen, and brings it into view.
+    func goTo(line: Int) {
+        guard let offset = Palette.lineStart(line, in: shownText) else { return }
+        let spot = mode == .source ? scrollHost.source.select(offset: offset) : scrollHost.preview.select(offset: offset)
+        if let spot { scrollHost.reveal(top: CGFloat(spot.top), bottom: CGFloat(spot.bottom)) }
+    }
+
     // MARK: text zoom
 
     /// View ▸ Bigger Text, Smaller Text and Actual Size: the text of every window, one step (`TextZoom.levels`).

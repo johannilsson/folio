@@ -104,6 +104,17 @@ View ▸ Bigger Text (⌘+, and ⌘= unseen), Smaller Text (⌘−) and Actual S
 - `EditorWindowController.setTextZoom` lays out every window again at the new size (`PreviewView.zoomChanged`, `SourceEditorView.zoomChanged`), each one staying about as far into its document. The pinch is `EditorWindowController.magnify(with:)`.
 - In the preview, the text column (`PreviewView.column`) and the pictures grow with the text. A picture is still never wider than the window.
 
+## Command palette
+
+File ▸ Open Quickly… (⌘P) finds a file, an annotation of the file on screen, or a menu command by a few of its letters; Go ▸ Go to Line… (⌘L) is the same palette with a colon typed (`:42`). `>` keeps to commands.
+
+- `FuzzyMatch` in FolioKit finds the letters typed, in order, and scores where they are: together, at the start of a word or a path component, in a file's name rather than its folders. It gives the offsets, which the row marks in bold.
+- `Palette` in FolioKit is the rest of the rule: what the field means (`query`), which rows show in what order (`rows`: nothing typed lists files, then annotations, then commands; typed, the best match first, a file ahead of a command that matches as well), going to a line (`lineRow`, `lineStart`), and which menu items are commands (`commands`, over plain `MenuEntry` values).
+- The commands are the menu bar's, read when the palette opens (`EditorWindowController.menuEntries`), each menu brought up to date first so its titles and dimmed items are this window's. There is no list of commands beside the menus. A chosen command runs through its menu (`performActionForItem`), validated again first.
+- The files: a set window offers the set's files and wiki pages (`SetWindowController.paletteFiles`), opened as a click in the sidebar opens them; a single-file window offers the recent files.
+- `PalettePanel` is the panel: a borderless child window over the top of the editor, with the field and a table. The keyboard stays in the field (`perform`: ↑, ↓, Return, Esc), and a click elsewhere closes it. It tells VoiceOver how many rows match.
+- Self-tests: `paletteChecks` in `SelfTest+Preview.swift`.
+
 ## Annotations
 
 See [the annotation UI](annotation-ui.md).
@@ -144,7 +155,7 @@ Recent files are kept in `<config>/recents.json`, beside the sets (`RecentFiles`
 ## Menus and Settings
 
 - **The Folio menu** has only About, Settings… (⌘,), Hide and Quit. Nothing else goes there: a setting goes into the Settings window, an action on a document into File, Edit, View or Go.
-- **File** groups what opens (Open…, Open Recent), the sets (New Set…, Open Set), what changes the set in front (Add Files to Set…, Remove from Set, Delete Set…), and Close.
+- **File** groups what opens (Open…, Open Recent, Open Quickly…), the sets (New Set…, Open Set), what changes the set in front (Add Files to Set…, Remove from Set, Delete Set…), and Close.
 - **View** items for a pane or mode say what choosing them does: Show Comments or Hide Comments, Show Markdown Source or Show Preview (`MenuTitles`, set in the window controllers' `validateMenuItem`). The split view names Show/Hide Sidebar itself. The All forms of Collapse and Expand Comment are alternates, shown while ⇧ is held.
 - **Settings** (`SettingsWindowController`, `macos/Sources/Folio/Settings/`) is one window with a tab per topic, picked in its toolbar. Each tab is a view controller that reads what is kept when it is shown (`refresh()`) and keeps a change as it is made, with no Apply:
   - General (`GeneralSettingsPane`): the theme ([preview](preview.md)), and Show comments inline, the same choice as View ▸ Comments Inline (`EditorWindowController.setCommentsInline`).

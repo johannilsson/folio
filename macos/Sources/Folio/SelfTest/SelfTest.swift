@@ -89,7 +89,10 @@ final class SelfTest {
             return ids.last == "find" && folded
         }
 
-        if runs(.preview) { await previewChecks() }
+        if runs(.preview) {
+            await previewChecks()
+            await paletteChecks()
+        }
         if runs(.source) {
             await sourceEditingChecks()
             await changeMarkChecks()
