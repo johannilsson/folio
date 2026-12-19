@@ -82,13 +82,14 @@ See [the native preview](preview.md).
 
 ### Change marks
 
-In a file in a git repository, the gutter marks the lines that differ from the last commit, right of the line numbers: a green bar for lines added, an orange one for lines changed, and a red wedge between two lines where lines were taken out. The marks follow the typing. Go ▸ Next Change and Previous Change (⌃⌥↓, ⌃⌥↑) move the caret to them, round from the last to the first. Only the source has them.
+In a file in a git repository, the gutter marks the lines that differ from the last commit, right of the line numbers: a green bar for lines added, an orange one for lines changed, and a red wedge between two lines where lines were taken out. The marks follow the typing. Go ▸ Next Change and Previous Change (⌥⌘↓, ⌥⌘↑) move the caret to them, round from the last to the first. The preview marks the same runs left of the text column, beside the rendered text of those lines, and Next and Previous Change work there too.
 
 - `LineChanges` in FolioKit is the rule: a line diff (Myers) of the committed text against the text now, which line a run shows on, where a deletion's wedge goes, and the next and previous run. `GitBinary` is where git is.
 - `CommittedText` (`Source/`) asks git for the file at HEAD (`git show HEAD:./<name>`) and for HEAD itself, off the main thread, and stops a git that hangs. A file outside a repository or not committed yet has no marks, nor does a Mac without git.
   - It never runs `/usr/bin/git`: without Apple's developer tools, that stand-in asks to install them. So Homebrew's git and the developer tools' or Xcode's own are used, and with none there are no marks.
-- `SourceEditorView` keeps the committed text and the commit it was read at, and works the changes out again each time the text is styled. It reads the committed text again when HEAD has moved (`refreshCommitted`): when a file is loaded, on a change on disk, and when the window comes forward.
-- `LineNumberView` draws the marks.
+- `CommittedCopy` keeps the committed text and the commit it was read at, and reads it again only when HEAD has moved. The source and the preview each have one, as each loads its file on its own (`refreshCommitted`): when a file is loaded, on a change on disk, and when the window comes forward (`EditorWindowController.refreshCommitted`).
+- `SourceEditorView` works the changes out again each time the text is styled; `LineNumberView` draws the marks.
+- `PreviewChanges` in FolioKit turns the runs into displayed ranges through the preview's map (`PreviewText`): a changed heading is its text without the `#`, a deletion is the point where the text after the gap starts, and a run with nothing shown (a blank line) has no mark. `PreviewView` works them out again each time the text is built or a suggestion's preview goes in; `PreviewTextView.drawChanges` draws them, joining the lines of a run, and table cells side by side, into one bar.
 - Self-test: `changeMarkChecks` in `SelfTest+Source.swift`, in a repository of its own; skipped without git.
 
 ## Scrolling
