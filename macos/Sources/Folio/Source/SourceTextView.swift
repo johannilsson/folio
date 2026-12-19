@@ -453,10 +453,22 @@ final class SourceTextView: NSTextView {
                                options: [.usesLineFragmentOrigin])
             }
         }
+        let characters = string as NSString
+        func blank(_ index: Int) -> Bool {
+            guard let scalar = Unicode.Scalar(characters.character(at: index)) else { return false }
+            return CharacterSet.whitespacesAndNewlines.contains(scalar)
+        }
+        NSColor.systemGreen.setFill()
         for added in addedWords where added.upperBound <= string.utf16.count && added.length > 0 {
             let glyphs = layoutManager.glyphRange(forCharacterRange: added, actualCharacterRange: nil)
-            NSColor.systemGreen.setFill()
-            layoutManager.enumerateEnclosingRects(forGlyphRange: glyphs, withinSelectedGlyphRange: NSRange(location: NSNotFound, length: 0), in: container) { box, _ in
+            // One underline for each line the words are on, from the first of them to the last, not under the blank
+            // space where a line wraps.
+            layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { _, _, _, fragment, _ in
+                var part = layoutManager.characterRange(forGlyphRange: NSIntersectionRange(fragment, glyphs), actualGlyphRange: nil)
+                while part.length > 0, blank(part.location) { part = NSRange(location: part.location + 1, length: part.length - 1) }
+                while part.length > 0, blank(part.upperBound - 1) { part.length -= 1 }
+                guard part.length > 0 else { return }
+                let box = layoutManager.boundingRect(forGlyphRange: layoutManager.glyphRange(forCharacterRange: part, actualCharacterRange: nil), in: container)
                 NSRect(x: box.minX + origin.x, y: box.maxY + origin.y - 3, width: box.width, height: 2).fill()
             }
         }
