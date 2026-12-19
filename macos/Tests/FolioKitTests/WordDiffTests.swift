@@ -66,6 +66,14 @@ import Testing
         #expect(diff.added.map { (now as NSString).substring(with: $0) } == ["sleepy"])
     }
 
+    @Test func aLineBreakBetweenTwoEditsKeepsThemOnTheirOwnLines() {
+        // Both lines are rewritten and share only the line break and a full stop: still two edits, one per line.
+        let now = "Alpha beta gamma delta epsilon.\nOne two three four five.\n"
+        let diff = WordDiff(committed: "Zeta eta theta iota kappa.\nSix seven eight nine ten.\n", now: now)
+        #expect(diff.removed.count == 2)
+        #expect(!diff.removed.contains { $0.text.contains("\n") })
+    }
+
     @Test func aShortWordAlikeBetweenTwoLargeEditsIsPartOfThem() {
         // "the" alone between two rewritten halves is not a landmark.
         let diff = WordDiff(committed: "alpha beta gamma the delta epsilon zeta\n", now: "one two three the four five six\n")

@@ -112,6 +112,8 @@ public struct WordDiff: Equatable, Sendable {
                 let deletedBefore = length(old[before.0..<first.0]), insertedBefore = length(new[before.1..<first.1])
                 let deletedAfter = length(old[(last.0 + 1)..<after.0]), insertedAfter = length(new[(last.1 + 1)..<after.1])
                 guard deletedBefore + insertedBefore > 0, deletedAfter + insertedAfter > 0 else { continue }
+                // A line break that both have stays: the edits on either side of it are on different lines.
+                guard !old[first.0...last.0].contains(where: { $0.contains("\n") }) else { continue }
                 let alike = length(old[first.0...last.0])
                 if alike <= max(deletedBefore, insertedBefore), alike <= max(deletedAfter, insertedAfter) {
                     drop = run

@@ -50,6 +50,24 @@ import Testing
         #expect(result.whole == [.init(line: 0, lines: ["foo bar baz"])])
     }
 
+    @Test func aLongStretchTakenOutIsNotMadeInlineAndTheWholeOldLineIsShownAbove() {
+        // The paragraph from a real review: one short edit and one long removal on the same line of HEAD.
+        let was = "Tokens expire after one hour. Refresh them when a request returns 401. Old tokens can be reused for five minutes after a refresh."
+        let now = "Tokens expire after 15 minutes. Refresh them with `POST /auth/refresh` before they run out.\n"
+        let result = SourceDiff(committed: was + "\n", now: now, at: 0, in: now)
+        // No gap wider than a line, and not the short edit inline either: HEAD's line is shown above, once.
+        #expect(result.inline.isEmpty)
+        #expect(result.whole == [.init(line: 0, lines: [was])])
+    }
+
+    @Test func shortEditsOnOneLineAreInlineAndALongRewriteOnAnotherIsAbove() {
+        let was = "Open **Settings → API access**.\nThis whole sentence is replaced by a completely different sentence."
+        let now = "Open **Settings → Developers**.\nBrand new text goes here.\n"
+        let result = SourceDiff(committed: was + "\n", now: now, at: 0, in: now)
+        #expect(result.inline.map(\.text) == ["API access"])
+        #expect(result.whole == [.init(line: 1, lines: ["This whole sentence is replaced by a completely different sentence."])])
+    }
+
     @Test func blankSpaceTakenOutIsNothingToShow() {
         let result = diff("one  two", "one two\n")
         #expect(result.inline.isEmpty && result.whole.isEmpty)
