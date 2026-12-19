@@ -390,6 +390,15 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         flushSave()
     }
 
+    /// Puts the caret at `offset` in the text, and says where that is.
+    func select(offset: Int) -> (top: Double, bottom: Double)? {
+        let offset = min(offset, (textView.string as NSString).length)
+        window?.makeFirstResponder(textView)
+        textView.setSelectedRange(NSRange(location: offset, length: 0))
+        guard let spot = TextSurface.position(of: offset, in: textView) else { return nil }
+        return (spot.top, spot.bottom)
+    }
+
     func flashAfterReload(_ text: String) {
         flash = text
     }

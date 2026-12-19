@@ -228,6 +228,47 @@ extension SelfTest {
     }
 
     /// Tables, images and diagrams, on a document of their own.
+    /// The command palette (File ▸ Open Quickly…, Go ▸ Go to Line…): opening on its key, running a command, closing.
+    func paletteChecks() async {
+        let palette = controller.palette
+        let command = NSApp.mainMenu?.performKeyEquivalent(with: keyEvent("p", .command, code: 35)) ?? false
+        await check("⌘P opens the palette over the window, with the keyboard in its field") {
+            await self.until { command && palette.isOpen && palette.fieldHasKeyboard }
+        }
+        let wasOn = controller.commentsOn
+        let title = MenuTitles.pane("Comments", shown: wasOn)
+        palette.type(title.lowercased())
+        await check("typing part of a command's name finds it first") { palette.shownTitles.first == title }
+        palette.perform(#selector(NSResponder.insertNewline(_:)))
+        await check("Return runs it, as its menu item would, and the palette closes") {
+            await self.until { self.controller.commentsOn != wasOn && !palette.isOpen }
+        }
+        // Back as it was, through the palette again.
+        controller.openPalette("")
+        palette.type(MenuTitles.pane("Comments", shown: !wasOn).lowercased())
+        palette.perform(#selector(NSResponder.insertNewline(_:)))
+        _ = await until { self.controller.commentsOn == wasOn }
+
+        controller.openPalette("")
+        palette.perform(#selector(NSResponder.cancelOperation(_:)))
+        await check("Esc closes the palette and gives the keyboard back to the window") {
+            await self.until { !palette.isOpen && self.controller.window?.isKeyWindow == true }
+        }
+
+        // Go to Line: the palette with a colon typed, and the caret at that line in the preview.
+        let line = disk().components(separatedBy: "\n").firstIndex { $0.hasPrefix("The last paragraph.") }.map { $0 + 1 } ?? 0
+        _ = NSApp.mainMenu?.performKeyEquivalent(with: keyEvent("l", .command, code: 37))
+        _ = await until { palette.isOpen }
+        await check("⌘L opens the palette with a colon typed, and a line number goes there") {
+            guard palette.field.stringValue == ":" else { return false }
+            palette.type(":\(line)")
+            guard palette.shownTitles == ["Go to line \(line)"] else { return false }
+            palette.perform(#selector(NSResponder.insertNewline(_:)))
+            let at = (self.previewText as NSString).range(of: "The last paragraph.").location
+            return await self.until { !palette.isOpen && self.previewView.textView.selectedRange().location == at }
+        }
+    }
+
     func blockChecks() async {
         let textView = previewView.textView
         replaceSidecar([])

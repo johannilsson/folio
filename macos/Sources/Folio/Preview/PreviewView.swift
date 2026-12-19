@@ -629,6 +629,15 @@ final class PreviewView: NSView, AnnotationSurface {
         return (spot.top, spot.bottom)
     }
 
+    /// Puts the caret where the file's `offset` is shown (or the next shown character), and says where that is.
+    func select(offset: Int) -> (top: Double, bottom: Double)? {
+        guard let shown = model.displayLocation(forSource: offset, end: false),
+              let spot = TextSurface.position(of: shown, in: textView) else { return nil }
+        window?.makeFirstResponder(textView)
+        textView.setSelectedRange(NSRange(location: shown, length: 0))
+        return (spot.top, spot.bottom)
+    }
+
     func flush() async {}
 
     // MARK: inline cards
