@@ -57,7 +57,7 @@ final class SourceTextView: NSTextView {
     /// The text a replace or insert would put in, and where: drawn in green after that point, over
     /// the text that follows on the line, without being part of the file.
     /// `strong` is the annotation in focus or under the mouse: its green is deeper.
-    var suggestions: [(at: Int, text: String, strong: Bool)] = [] {
+    var suggestions: [(at: Int, text: String, strong: Bool, insert: Bool)] = [] {
         didSet { needsDisplay = true }
     }
 
@@ -82,6 +82,11 @@ final class SourceTextView: NSTextView {
 
     var removedWords: [RemovedWords] = [] {
         didSet { if removedWords != oldValue { needsDisplay = true } }
+    }
+
+    /// The lines of the change whose card the mouse is over: tinted.
+    var hoveredRange: NSRange? {
+        didSet { if hoveredRange != oldValue { needsDisplay = true } }
     }
 
     /// The words an open change has that are new, in the file's UTF-16 offsets: underlined in green.
@@ -340,7 +345,7 @@ final class SourceTextView: NSTextView {
         let past: CGFloat        // how far it runs on below that line
     }
 
-    private func laid(_ suggestion: (at: Int, text: String, strong: Bool)) -> Laid? {
+    private func laid(_ suggestion: (at: Int, text: String, strong: Bool, insert: Bool)) -> Laid? {
         guard let layoutManager, let textContainer, string.utf16.count > 0, suggestion.at <= string.utf16.count else { return nil }
         let index = min(suggestion.at, string.utf16.count - 1)
         let glyph = layoutManager.glyphIndexForCharacter(at: index)
@@ -353,10 +358,17 @@ final class SourceTextView: NSTextView {
         }
         let paragraph = TextZoom.scaled(MarkdownHighlighter.paragraph, by: AppConfig.textZoom).mutableCopy() as! NSMutableParagraphStyle
         paragraph.firstLineHeadIndent = x
-        let storage = NSTextStorage(string: suggestion.text.replacingOccurrences(of: "\n", with: " "), attributes: [
-            .font: font ?? NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular),
-            .foregroundColor: NSColor.systemGreen, .paragraphStyle: paragraph,
-        ])
+        // In the suggestion's colour with no tint, slightly heavier than the text; an insert is underlined too.
+        let base = font ?? NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
+        var attributes: [NSAttributedString.Key: Any] = [
+            .font: NSFont(descriptor: base.fontDescriptor.addingAttributes([.traits: [NSFontDescriptor.TraitKey.weight: NSFont.Weight.semibold]]), size: base.pointSize) ?? base,
+            .foregroundColor: AnnotationStyle.suggestion, .paragraphStyle: paragraph,
+        ]
+        if suggestion.insert {
+            attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
+            attributes[.underlineColor] = AnnotationStyle.suggestion
+        }
+        let storage = NSTextStorage(string: suggestion.text.replacingOccurrences(of: "\n", with: " "), attributes: attributes)
         let own = NSLayoutManager()
         let container = NSTextContainer(size: NSSize(width: line.width, height: .greatestFiniteMagnitude))
         container.lineFragmentPadding = 0
@@ -380,7 +392,7 @@ final class SourceTextView: NSTextView {
 
     /// Where a suggestion's text is drawn, in the text view's coordinates: after its point, on its line and
     /// the lines it wraps onto.
-    func box(for suggestion: (at: Int, text: String, strong: Bool)) -> NSRect? {
+    func box(for suggestion: (at: Int, text: String, strong: Bool, insert: Bool)) -> NSRect? {
         laid(suggestion)?.lines.reduce(NSRect.null) { $0.union($1) }
     }
 
@@ -405,9 +417,9 @@ final class SourceTextView: NSTextView {
         let paragraph = TextZoom.scaled(MarkdownHighlighter.paragraph, by: AppConfig.textZoom)
         return NSAttributedString(string: line, attributes: [
             .font: font ?? NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular),
-            .foregroundColor: NSColor.systemRed,
+            .foregroundColor: AnnotationStyle.removed,
             .strikethroughStyle: NSUnderlineStyle.single.rawValue,
-            .strikethroughColor: NSColor.systemRed.withAlphaComponent(0.7),
+            .strikethroughColor: AnnotationStyle.removed.withAlphaComponent(0.7),
             .paragraphStyle: paragraph,
         ])
     }
@@ -445,8 +457,15 @@ final class SourceTextView: NSTextView {
     private func drawRemoved(in rect: NSRect) {
         guard let layoutManager, let container = textContainer else { return }
         let origin = textContainerOrigin
+        if let range = hoveredRange, range.upperBound <= string.utf16.count, range.length > 0 {
+            var box = layoutManager.boundingRect(forGlyphRange: layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil), in: container)
+            box.origin.x += origin.x
+            box.origin.y += origin.y
+            AnnotationStyle.changed.withAlphaComponent(0.14).setFill()
+            NSBezierPath(roundedRect: box.insetBy(dx: -6, dy: -2), xRadius: 4, yRadius: 4).fill()
+        }
         for frame in removedFrames() where NSRect(x: 0, y: frame.top, width: bounds.width, height: frame.height).intersects(rect) {
-            NSColor.systemRed.withAlphaComponent(0.07).setFill()
+            AnnotationStyle.removed.withAlphaComponent(0.07).setFill()
             NSBezierPath(roundedRect: NSRect(x: origin.x - 4, y: frame.top, width: container.size.width + 8, height: frame.height), xRadius: 4, yRadius: 4).fill()
             for line in frame.lines {
                 line.text.draw(with: NSRect(x: origin.x + container.lineFragmentPadding, y: line.y, width: container.size.width, height: line.height),
@@ -458,7 +477,7 @@ final class SourceTextView: NSTextView {
             guard let scalar = Unicode.Scalar(characters.character(at: index)) else { return false }
             return CharacterSet.whitespacesAndNewlines.contains(scalar)
         }
-        NSColor.systemGreen.setFill()
+        AnnotationStyle.added.setFill()
         for added in addedWords where added.upperBound <= string.utf16.count && added.length > 0 {
             let glyphs = layoutManager.glyphRange(forCharacterRange: added, actualCharacterRange: nil)
             // One underline for each line the words are on, from the first of them to the last, not under the blank
@@ -489,11 +508,14 @@ final class SourceTextView: NSTextView {
             let top = line.minY + origin.y
             let band = NSRect(x: origin.x + end - gap - 1, y: top, width: width + 2, height: line.height - (room?.drawn[layoutManager.characterRange(forGlyphRange: NSRange(location: before, length: 1), actualGlyphRange: nil).upperBound - 1] ?? 0))
             guard band.intersects(rect) else { continue }
-            NSColor.systemRed.withAlphaComponent(0.1).setFill()
+            AnnotationStyle.removed.withAlphaComponent(0.1).setFill()
             band.fill()
             text.draw(at: NSPoint(x: origin.x + end - gap, y: top + layoutManager.location(forGlyphAt: before).y - (font?.ascender ?? 0)))
         }
     }
+
+    /// How far the band behind the caret's line stops short of the text view's right edge (which already stops short of the pane).
+    private static let bandGap: CGFloat = 4
 
     /// A soft band behind the line the caret is on, and a marker where a suggestion would insert text.
     override func drawBackground(in rect: NSRect) {
@@ -507,10 +529,20 @@ final class SourceTextView: NSTextView {
             var line = textLine(forGlyphAt: glyph)
             if selection.location >= string.utf16.count, string.hasSuffix("\n") {
                 line = layoutManager.extraLineFragmentRect
+            } else if string.utf16.count > 0 {
+                // A line of the file that wraps is one row: the band covers every row of it, not only the one with the caret.
+                let paragraph = (string as NSString).paragraphRange(for: NSRange(location: min(selection.location, string.utf16.count - 1), length: 0))
+                var span = line
+                layoutManager.enumerateLineFragments(forGlyphRange: layoutManager.glyphRange(forCharacterRange: paragraph, actualCharacterRange: nil)) { _, _, _, glyphs, _ in
+                    span = span.union(self.textLine(forGlyphAt: glyphs.location))
+                }
+                line = span
             }
             if !line.isEmpty {
+                // Short of the right edge, where the comments pane starts: the band and the cards are not to touch.
                 AnnotationStyle.accent.withAlphaComponent(0.08).setFill()
-                NSRect(x: 0, y: line.minY + origin.y, width: bounds.width, height: line.height).intersection(rect).fill()
+                let band = NSRect(x: 0, y: line.minY + origin.y, width: max(0, bounds.width - Self.bandGap), height: line.height)
+                if band.intersects(rect) { NSBezierPath(roundedRect: band, xRadius: 4, yRadius: 4).fill() }
             }
         }
         for point in insertPoints where point <= string.utf16.count && string.utf16.count > 0 {
@@ -521,7 +553,7 @@ final class SourceTextView: NSTextView {
             if point >= string.utf16.count {
                 x = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: textContainer).maxX + origin.x
             }
-            NSColor.systemGreen.setFill()
+            AnnotationStyle.suggestion.setFill()
             NSRect(x: x - 1, y: line.minY + origin.y + 3, width: 2, height: line.height - 6).fill()
         }
     }
@@ -531,9 +563,8 @@ final class SourceTextView: NSTextView {
         drawTableBars(in: dirtyRect)
         for suggestion in suggestions {
             guard let laid = laid(suggestion), laid.lines.contains(where: { $0.intersects(dirtyRect) }) else { continue }
+            // Over the text that follows on the line, which it hides: no tint, as a tint in the accent is the selection.
             NSColor.textBackgroundColor.setFill()
-            laid.lines.forEach { $0.fill() }
-            NSColor.systemGreen.withAlphaComponent(suggestion.strong ? 0.3 : 0.15).setFill()
             laid.lines.forEach { $0.fill() }
             laid.layoutManager.drawGlyphs(forGlyphRange: NSRange(location: 0, length: laid.layoutManager.numberOfGlyphs), at: laid.origin)
         }

@@ -17,6 +17,19 @@ enum AnnotationStyle {
     /// Floating pieces over the text (the open card, the comment button, the toast).
     static let floatFill = AppConfig.color(\.float)
 
+    /// Changed in the file since the last commit (design/tokens.json `diff`): red and green mean only this, in the bars
+    /// beside the text and in what an open change shows.
+    static let added = AppConfig.color(\.diffAdded)
+    static let changed = AppConfig.color(\.diffChanged)
+    static let removed = AppConfig.color(\.diffRemoved)
+
+    /// A suggestion's marks in the text: struck words, the words it would put in, an insert's line. In this colour with
+    /// no tint behind: a tint in the accent is the selection.
+    static let suggestion = AppConfig.color(\.suggestion)
+
+    /// Comments and highlights: a tint of this behind the words.
+    static let comment = AppConfig.color(\.comment)
+
     /// The theme's accent (its diagrams' accent), in place of the system's: a card in focus, a field
     /// being typed in, what is new, the file the sidebar shows, links to pages.
     static let accent = AppConfig.color(\.diagramAccent)

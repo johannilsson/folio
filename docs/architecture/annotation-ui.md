@@ -62,11 +62,13 @@
 
 | Kind | Inline decoration | Card actions |
 |---|---|---|
-| `replace` | Red strikethrough and a green replacement preview | Accept / Reject |
-| `delete` | Red strikethrough and a red bottom border | Accept / Reject |
-| `insert` | Green inline preview and a green bottom border | Accept / Reject |
-| `highlight` | Purple background | Accept / Reject |
-| `comment` | Purple background (same as highlight) | Dismiss |
+| `replace` | A 2 px strike in the suggestion colour, and the replacement previewed in it, slightly heavier | Accept / Reject |
+| `delete` | A 2 px strike and an underline in the suggestion colour | Accept / Reject |
+| `insert` | The inserted words previewed in the suggestion colour, slightly heavier, underlined | Accept / Reject |
+| `highlight` | A tint in the comment colour | Accept / Reject |
+| `comment` | A tint in the comment colour (same as highlight) | Dismiss |
+
+The suggestion has no tint behind it (a tint in the accent is the selection) and no red or green, which mean only what changed in the file since the last commit. Both colours are theme tokens ([design tokens](overview.md#design-tokens-designtokensjson)).
 
 Each annotation can carry a `replies` array. The local user posts replies with `source: local`, `author: me`. The fields are in the [sidecar format](../reference/sidecar-format.md).
 

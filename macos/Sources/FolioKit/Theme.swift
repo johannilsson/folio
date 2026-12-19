@@ -23,6 +23,13 @@ public struct Theme: Equatable {
     public let background: Shade
     public let card: Shade
     public let float: Shade
+    /// Changed in the file since the last commit: red and green mean only this.
+    public let diffAdded: Shade
+    public let diffChanged: Shade
+    public let diffRemoved: Shade
+    /// A suggestion's marks in the text, and comments and highlights.
+    public let suggestion: Shade
+    public let comment: Shade
     public let diagramNode: Shade
     public let diagramBorder: Shade
     public let diagramText: Shade

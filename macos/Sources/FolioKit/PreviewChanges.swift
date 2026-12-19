@@ -20,9 +20,12 @@ public struct PreviewChanges: Equatable {
         public let lines: Int
         /// Whether something explains the run.
         public let state: ChangeState
+        /// The lines of the file the run is (a deletion has none), and the committed lines it replaces.
+        public let lineRange: Range<Int>
+        public let committedRange: Range<Int>
 
         public init(range: NSRange, kind: LineChange.Kind, id: Int = 0, committed: String = "", source: NSRange = NSRange(location: 0, length: 0),
-                    line: Int = 1, lines: Int = 0, state: ChangeState = .unreviewed) {
+                    line: Int = 1, lines: Int = 0, state: ChangeState = .unreviewed, lineRange: Range<Int> = 0..<0, committedRange: Range<Int> = 0..<0) {
             self.range = range
             self.kind = kind
             self.id = id
@@ -31,16 +34,20 @@ public struct PreviewChanges: Equatable {
             self.line = line
             self.lines = lines
             self.state = state
+            self.lineRange = lineRange
+            self.committedRange = committedRange
         }
 
         /// The same run, shown at `range`.
         public func shown(at range: NSRange) -> Run {
-            Run(range: range, kind: kind, id: id, committed: committed, source: source, line: line, lines: lines, state: state)
+            Run(range: range, kind: kind, id: id, committed: committed, source: source, line: line, lines: lines, state: state,
+                lineRange: lineRange, committedRange: committedRange)
         }
 
         /// The same run, in `state`.
         func with(state: ChangeState) -> Run {
-            Run(range: range, kind: kind, id: id, committed: committed, source: source, line: line, lines: lines, state: state)
+            Run(range: range, kind: kind, id: id, committed: committed, source: source, line: line, lines: lines, state: state,
+                lineRange: lineRange, committedRange: committedRange)
         }
 
         /// Whether one of `marks` (where the reader's marks of changes as reviewed are in `markdown`) is on the run:
@@ -146,7 +153,7 @@ public struct PreviewChanges: Equatable {
     /// file as committed, which the changes were made against. `accepted` is where the text of accepted
     /// suggestions is in `markdown` (a point for one that took words out): a run they explain is `accepted`. `reviewed`
     /// is where the reader's marks are: a run one is on is `reviewed`.
-    public init(_ changes: LineChanges, committed: String, markdown: String, preview: PreviewText, accepted: [NSRange] = [],
+    public init(_ changes: LineChanges, committed: String, markdown: String, preview: PreviewText?, accepted: [NSRange] = [],
                 reviewed: [NSRange] = []) {
         guard !changes.changes.isEmpty else {
             self.init(runs: [])
@@ -164,18 +171,21 @@ public struct PreviewChanges: Equatable {
             let was = change.committed.isEmpty ? "" : old[change.committed].joined(separator: "\n") + "\n"
             let from = start(change.lines.lowerBound)
             if change.kind == .deleted {
-                guard let at = preview.displayLocation(forSource: from, end: false) else { return nil }
+                // With no preview (the source) the change is where it is in the file.
+                guard let at = preview.map({ $0.displayLocation(forSource: from, end: false) }) ?? from else { return nil }
                 return Run(range: NSRange(location: at, length: 0), kind: .deleted, id: id, committed: was,
-                           source: NSRange(location: from, length: 0), line: change.lines.lowerBound + 1, lines: 0)
+                           source: NSRange(location: from, length: 0), line: change.lines.lowerBound + 1, lines: 0,
+                           lineRange: change.lines, committedRange: change.committed)
             }
             // To the end of the last line, without its line break.
             let to = max(from, start(change.lines.upperBound) - (change.lines.upperBound < starts.count ? 1 : 0))
-            guard let shown = preview.displayRange(forSource: NSRange(location: from, length: to - from)) else { return nil }
+            let inFile = NSRange(location: from, length: to - from)
+            guard let shown = preview.map({ $0.displayRange(forSource: inFile) }) ?? inFile else { return nil }
             let through = start(change.lines.upperBound)
             let lines = text.substring(with: NSRange(location: from, length: through - from))
             return Run(range: shown, kind: change.kind, id: id, committed: was,
                        source: NSRange(location: from, length: through - from), line: change.lines.lowerBound + 1,
-                       lines: Run.countLines(lines))
+                       lines: Run.countLines(lines), lineRange: change.lines, committedRange: change.committed)
         }
         // What explains each change on its own first, so that an edit the reader accepted is not lost in the
         // unreviewed ones beside it...
@@ -204,6 +214,35 @@ public struct PreviewChanges: Equatable {
 
     /// How many runs nothing explains yet.
     public var unreviewed: Int { runs.filter { $0.state == .unreviewed }.count }
+
+    /// The runs as lines of a file with `lineCount` lines, for the source's gutter: the same runs, merged the same way.
+    public func lineChanges(lineCount: Int) -> LineChanges {
+        LineChanges(changes: runs.map { LineChange(lines: $0.lineRange, committed: $0.committedRange) }, lineCount: lineCount)
+    }
+
+    /// The run `id`.
+    public func run(id: Int) -> Run? { runs.first { $0.id == id } }
+
+    /// What to write down to mark `run` as reviewed: the rendered words of its lines and the words before them, as a
+    /// comment's selection is; no words for text taken out, only the words before the gap. Nil when nothing of it shows.
+    public static func reviewMark(of run: Run, in markdown: String) -> (contextBefore: String, target: String?)? {
+        let text = markdown as NSString
+        var from = run.source.location, to = run.source.upperBound
+        func blank(_ index: Int) -> Bool {
+            guard let scalar = Unicode.Scalar(text.character(at: index)) else { return false }
+            return CharacterSet.whitespacesAndNewlines.contains(scalar)
+        }
+        while from < to, blank(from) { from += 1 }
+        while to > from, blank(to - 1) { to -= 1 }
+        if to > from, let found = try? Rust.renderedSelection(doc: markdown, range: NSRange(location: from, length: to - from)) {
+            return (found.contextBefore, found.target)
+        }
+        // Text taken out: the words just before the gap are all there is to find it by.
+        let start = max(0, run.source.location - 120)
+        guard run.source.location > start,
+              let before = try? Rust.renderedSelection(doc: markdown, range: NSRange(location: start, length: run.source.location - start)) else { return nil }
+        return (String((before.contextBefore + before.target).suffix(30)), nil)
+    }
 
     /// The next (or previous) run to look at after the run `id`, round the ends; with no `id`, after (or before) the
     /// displayed `caret`. Runs that are explained are passed over while any is not. Nil with no runs.

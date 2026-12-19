@@ -87,7 +87,17 @@ final class PreviewView: NSView, AnnotationSurface {
     private(set) var changes = PreviewChanges.none
     /// The runs of changes (`PreviewChanges.Run.id`) opened in place: the words taken out put back, struck
     /// through, and the new words underlined.
-    private var openChanges: Set<Int> = []
+    var openChanges: Set<Int> = [] {
+        didSet {
+            guard openChanges != oldValue else { return }
+            onOpenChanges?(openChanges)
+            rebuild()
+        }
+    }
+
+    /// The open runs changed: `AnnotationController` gives them to the source too, so what is open follows the reader
+    /// from one view to the other.
+    var onOpenChanges: ((Set<Int>) -> Void)?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
@@ -153,7 +163,7 @@ final class PreviewView: NSView, AnnotationSurface {
     private func makeChanges(in preview: PreviewText) -> PreviewChanges {
         guard let text = committed.text else { return .none }
         return PreviewChanges(LineChanges(committed: text, now: markdown, merging: false), committed: text, markdown: markdown, preview: preview,
-                              accepted: acceptedEdits.map(\.range), reviewed: reviewedMarks.map(\.range))
+                              accepted: found.acceptedRanges, reviewed: found.reviewedRanges)
     }
 
     /// A change bar was tapped: its run opens in place, or closes.
@@ -164,22 +174,22 @@ final class PreviewView: NSView, AnnotationSurface {
 
     /// What opening the runs in place changes in the text: the added words underlined and the run tinted
     /// (the file's ranges of `base`), and the words taken out put back, struck through, as ghosts that are
-    /// not in the file. Diff text is not green on green like a suggestion's preview: added words keep the
-    /// text colour, underlined in green.
+    /// not in the file. Diff text is clearly not a suggestion's preview (which is in the suggestion colour): added
+    /// words keep the text colour, underlined in the diff's green, and taken-out words are struck in its red.
     private func openRuns() -> (marks: [(range: NSRange, attributes: [NSAttributedString.Key: Any])], ghosts: [(location: Int, id: String, text: NSAttributedString)]) {
         var marks: [(range: NSRange, attributes: [NSAttributedString.Key: Any])] = []
         var ghosts: [(location: Int, id: String, text: NSAttributedString)] = []
         let all = makeChanges(in: base).runs.filter { openChanges.contains($0.id) }
         let text = markdown as NSString
         for run in all {
-            let color: NSColor = run.kind == .added ? .systemGreen : (run.kind == .deleted ? .systemRed : .systemOrange)
+            let color = run.kind == .added ? AnnotationStyle.added : (run.kind == .deleted ? AnnotationStyle.removed : AnnotationStyle.changed)
             if run.source.length > 0, let shown = base.displayRange(forSource: run.source) {
                 marks.append((shown, [.backgroundColor: color.withAlphaComponent(0.08)]))
             }
             let diff = run.wordDiff(in: markdown)
             for added in WordDiff.words(in: diff.added, of: markdown) {
                 guard let shown = base.displayRange(forSource: added) else { continue }
-                marks.append((shown, [.underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: NSColor.systemGreen]))
+                marks.append((shown, [.underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: AnnotationStyle.added]))
             }
             for (number, removed) in diff.removed.enumerated() {
                 var shownText = WordDiff.shown(removed.text)
@@ -191,10 +201,10 @@ final class PreviewView: NSView, AnnotationSurface {
                 guard !shownText.isEmpty, let at = base.displayLocation(forSource: removed.at, end: !atLineStart) else { continue }
                 var attributes: [NSAttributedString.Key: Any] = [
                     .font: NSFont.systemFont(ofSize: PreviewBuilder.bodySize * AppConfig.textZoom),
-                    .foregroundColor: NSColor.systemRed,
+                    .foregroundColor: AnnotationStyle.removed,
                     .strikethroughStyle: NSUnderlineStyle.single.rawValue,
-                    .strikethroughColor: NSColor.systemRed,
-                    .backgroundColor: NSColor.systemRed.withAlphaComponent(0.08),
+                    .strikethroughColor: AnnotationStyle.removed,
+                    .backgroundColor: AnnotationStyle.removed.withAlphaComponent(0.08),
                     .folioGhost: "change:\(run.id):\(number)",
                 ]
                 if let style = ghostStyle(at: at) { attributes[.paragraphStyle] = style }
@@ -263,14 +273,8 @@ final class PreviewView: NSView, AnnotationSurface {
         let open: [ChangeAnchor] = changes.runs.enumerated().compactMap { index, run in
             guard openChanges.contains(run.id), let first = TextSurface.position(of: run.range.location, in: textView),
                   let last = TextSurface.position(of: max(run.range.location, run.range.upperBound - 1), in: textView) else { return nil }
-            var state = ChangeAnchor.State.unreviewed
-            switch run.state {
-            case .accepted(let edit): state = .accepted(by: edit < acceptedEdits.count ? acceptedEdits[edit].annotation.author : "an agent")
-            case .reviewed: state = .reviewed(mark: markID(of: run))
-            case .unreviewed: break
-            }
             return ChangeAnchor(id: run.id, kind: run.kind, top: first.top, bottom: last.bottom, left: first.left, from: run.source.location,
-                                line: run.line, number: index + 1, total: total, summary: run.summary, state: state)
+                                line: run.line, number: index + 1, total: total, summary: run.summary, state: found.state(of: run, in: markdown))
         }
         onChanges?(open)
     }
@@ -306,51 +310,16 @@ final class PreviewView: NSView, AnnotationSurface {
             rebuild()
         }
     }
-    /// Where the accepted suggestions put their text in the file now, in the order `PreviewChanges.Run.state` counts.
-    private var acceptedEdits: [(annotation: Annotation, range: NSRange)] = []
-    /// Where the marks of changes as reviewed are in the file now: their text, or the point for text taken out.
-    private var reviewedMarks: [(annotation: Annotation, range: NSRange)] = []
+    /// Where the accepted suggestions put their text in the file now, and the marks are (`ChangeExplanations`).
+    private var found = ChangeExplanations()
 
-    /// Finds the text of each accepted suggestion and each mark in the file, the way annotations are anchored (libfolio).
     private func anchorExplanations() {
-        let edits: [Annotation] = explanations.accepted.compactMap { annotation in
-            guard let edit = annotation.acceptedEdit else { return nil }
-            var item = annotation
-            item.target = edit.text
-            return item
-        }
-        let foundEdits = TextSurface.anchor(edits, in: markdown)
-        acceptedEdits = edits.compactMap { edit in foundEdits[edit.id].map { (edit, $0) } }
-        let marks = explanations.reviewed.filter { $0.reviewMark != nil }
-        let foundMarks = TextSurface.anchor(marks, in: markdown)
-        reviewedMarks = marks.compactMap { mark in foundMarks[mark.id].map { (mark, $0) } }
+        found = ChangeExplanations(accepted: explanations.accepted, reviewed: explanations.reviewed, in: markdown)
     }
 
-    /// The sidecar entry that marks the run `id` as reviewed, to take the mark off.
-    private func markID(of run: PreviewChanges.Run) -> String? {
-        reviewedMarks.first { run.isMarked(by: [$0.range], in: markdown) }?.annotation.id
-    }
-
-    /// What to write down to mark the run `id` as reviewed: the run's rendered words and the words before them, the way
-    /// annotations are written; no words for text taken out, only what comes before the gap. Nil when nothing of it shows.
+    /// What to write down to mark the run `id` as reviewed (`PreviewChanges.reviewMark`).
     func reviewMark(for id: Int) -> (contextBefore: String, target: String?)? {
-        guard let run = changes.runs.first(where: { $0.id == id }) else { return nil }
-        let text = markdown as NSString
-        var from = run.source.location, to = run.source.upperBound
-        func blank(_ index: Int) -> Bool {
-            guard let scalar = Unicode.Scalar(text.character(at: index)) else { return false }
-            return CharacterSet.whitespacesAndNewlines.contains(scalar)
-        }
-        while from < to, blank(from) { from += 1 }
-        while to > from, blank(to - 1) { to -= 1 }
-        if to > from, let found = try? Rust.renderedSelection(doc: markdown, range: NSRange(location: from, length: to - from)) {
-            return (found.contextBefore, found.target)
-        }
-        // Text taken out: the words just before the gap are all there is to find it by.
-        let start = max(0, run.source.location - 120)
-        guard run.source.location > start,
-              let before = try? Rust.renderedSelection(doc: markdown, range: NSRange(location: start, length: run.source.location - start)) else { return nil }
-        return (String((before.contextBefore + before.target).suffix(30)), nil)
+        changes.run(id: id).flatMap { PreviewChanges.reviewMark(of: $0, in: markdown) }
     }
 
     private func setMarkdown(_ text: String) {
@@ -636,11 +605,12 @@ final class PreviewView: NSView, AnnotationSurface {
         var inserts: [(location: Int, id: String, text: NSAttributedString)] = []
         for annotation in pending {
             guard let range = sourceRanges[annotation.id], let replacement = annotation.replacement, !replacement.isEmpty else { continue }
-            let green = NSColor.systemGreen
+            // The words a suggestion would put in: in the suggestion's colour, slightly heavier than the text, with no
+            // tint behind (a tint in the accent is the selection).
+            let tint = AnnotationStyle.suggestion
             var attributes: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: PreviewBuilder.bodySize * AppConfig.textZoom),
-                .foregroundColor: green,
-                .backgroundColor: green.withAlphaComponent(0.12),
+                .font: NSFont.systemFont(ofSize: PreviewBuilder.bodySize * AppConfig.textZoom, weight: .medium),
+                .foregroundColor: tint,
                 .folioGhost: annotation.id,
             ]
             switch annotation.kind {
@@ -652,7 +622,7 @@ final class PreviewView: NSView, AnnotationSurface {
                 guard let at = base.displayLocation(forSource: range.location, end: true) else { continue }
                 attributes[.paragraphStyle] = ghostStyle(at: at)
                 attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
-                attributes[.underlineColor] = green
+                attributes[.underlineColor] = tint
                 inserts.append((at, annotation.id, NSAttributedString(string: replacement, attributes: attributes)))
             default: break
             }

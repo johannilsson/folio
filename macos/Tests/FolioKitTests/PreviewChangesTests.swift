@@ -315,6 +315,32 @@ import Testing
         #expect(try annotation(#""kind":"comment","comment":"hm","# + accepted).acceptedEdit == nil)
     }
 
+    @Test func theSourceGetsTheSameRunsWithoutAPreview() {
+        let now = "# New title\n\nFirst paragraph.\n\nSecond paragraph, edited.\n"
+        let (shownRuns, _) = shown(now)
+        let source = PreviewChanges(LineChanges(committed: committed, now: now, merging: false), committed: committed, markdown: now, preview: nil)
+        // The same runs, with the same ids: what is open in one is open in the other.
+        #expect(source.runs.map(\.id) == shownRuns.runs.map(\.id))
+        #expect(source.runs.map(\.state) == shownRuns.runs.map(\.state))
+        // Placed in the file itself: the heading with its marker, the paragraph without its line break.
+        #expect(source.runs.map { (now as NSString).substring(with: $0.range) } == ["# New title", "Second paragraph, edited."])
+        #expect(source.runs.map(\.lineRange) == [0..<1, 4..<5])
+        // And as lines, for the gutter.
+        #expect(source.lineChanges(lineCount: 6) == LineChanges(committed: committed, now: now))
+    }
+
+    @Test func aRunSaysWhatToWriteDownToMarkItReviewed() throws {
+        let now = "# New title\n\nFirst paragraph.\n\nSecond paragraph, edited.\n"
+        let (changes, _) = shown(now)
+        let mark = try #require(PreviewChanges.reviewMark(of: changes.runs[1], in: now))
+        #expect(mark.target == "Second paragraph, edited.")
+        #expect(mark.contextBefore.hasSuffix("First paragraph."))
+        // Text taken out: only the words before the gap.
+        let gone = "# Title\n\nSecond paragraph.\n"
+        let taken = try #require(PreviewChanges.reviewMark(of: shown(gone).0.runs[0], in: gone))
+        #expect(taken.target == nil && taken.contextBefore.hasSuffix("Title"))
+    }
+
     @Test func nextAndPreviousGoRound() {
         let (changes, _) = shown("# New title\n\nFirst paragraph.\n\nSecond paragraph, edited.\n")
         #expect(changes.runs.count == 2)

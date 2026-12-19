@@ -8,6 +8,8 @@ import FolioKit
 @MainActor
 final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NSTextStorageDelegate {
     static let gutterWidth: CGFloat = 44
+    /// Room between the text and the comments pane beside it.
+    static let paneGap: CGFloat = 24
     private static let insets = NSSize(width: 8, height: 16)
     private static let saveDelay: TimeInterval = 0.3
 
@@ -75,7 +77,11 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         textView.onToggleChange = { [weak self] id in self?.toggleChange(id) }
         textView.onPointer = { [weak self] in self?.onPointer?() }
         textView.onClick = { [weak self] index in self?.clicked(at: index) }
-        textView.onHover = { [weak self] index in self?.onHover?(self?.annotation(hovering: index)) }
+        textView.onHover = { [weak self] index in
+            self?.onHover?(self?.annotation(hovering: index))
+            self?.hoverRun(at: index)
+        }
+        lineNumbers.onHoverChange = { [weak self] id in self?.hoveredRun(id) }
         addSubview(lineNumbers)
         addSubview(textView)
     }
@@ -231,17 +237,52 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
 
     /// Compares the text with the committed one, for the marks and Go ▸ Next Change.
     private func updateChanges() {
-        changes = committed.text.map { LineChanges(committed: $0, now: textView.string) } ?? .none
+        let text = textView.string
+        found = ChangeExplanations(accepted: explanations.accepted, reviewed: explanations.reviewed, in: text)
+        if let committedText = committed.text {
+            // The same runs as the preview's, with the same ids and states, placed in the file itself.
+            runs = PreviewChanges(LineChanges(committed: committedText, now: text, merging: false), committed: committedText, markdown: text,
+                                  preview: nil, accepted: found.acceptedRanges, reviewed: found.reviewedRanges)
+            changes = runs.lineChanges(lineCount: LineChanges.lines(text).count)
+        } else {
+            runs = .none
+            changes = .none
+        }
         lineNumbers.changes = changes
+        lineNumbers.states = runs.runs.map(\.state)
         showOpenChanges()
         onChangesChanged?()
     }
 
-    /// The runs of changes (`LineChanges.changes`, by index) opened in place: HEAD's lines are drawn between the file's.
-    private(set) var openChanges: Set<Int> = []
+    /// What the sidecar says about the changes since the last commit (`ChangeExplanations`): the suggestions accepted
+    /// in this file and the reader's marks. Set by `AnnotationController` from the store, as the preview's is.
+    var explanations: (accepted: [Annotation], reviewed: [Annotation]) = ([], []) {
+        didSet {
+            guard explanations.accepted != oldValue.accepted || explanations.reviewed != oldValue.reviewed else { return }
+            updateChanges()
+        }
+    }
+    private var found = ChangeExplanations()
+    /// The runs of changes since the last commit, with what explains each (`PreviewChanges`).
+    private(set) var runs = PreviewChanges.none
 
-    /// A change's bar in the gutter was tapped: it opens, or closes.
-    func toggleChange(_ id: Int) {
+    /// The runs of changes (`PreviewChanges.Run.id`, as the preview's) opened in place: HEAD's lines are drawn between the file's.
+    var openChanges: Set<Int> = [] {
+        didSet {
+            guard openChanges != oldValue else { return }
+            onOpenChanges?(openChanges)
+            showOpenChanges()
+        }
+    }
+
+    /// The open runs changed: `AnnotationController` gives them to the preview too, so what is open follows the reader
+    /// from one view to the other.
+    var onOpenChanges: ((Set<Int>) -> Void)?
+
+    /// A change's bar in the gutter was tapped (the index of its run, as the gutter counts them): it opens, or closes.
+    func toggleChange(_ index: Int) {
+        guard runs.runs.indices.contains(index) else { return }
+        let id = runs.runs[index].id
         if openChanges.contains(id) { openChanges.remove(id) } else { openChanges.insert(id) }
         showOpenChanges()
     }
@@ -255,29 +296,24 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     /// above the line that follows them, in room left after the line before. The words that are new are the file's
     /// own text, underlined, and edited as any other. The gutter marks them.
     private func showOpenChanges() {
-        let open = openChanges.filter { $0 < changes.changes.count }
+        let open = openChanges.filter { runs.run(id: $0) != nil }
         lineNumbers.openChanges = open
         var blocks: [SourceTextView.RemovedBlock] = []
         var words: [SourceTextView.RemovedWords] = []
         var added: [NSRange] = []
-        if let committedText = committed.text {
-            let old = LineChanges.lines(committedText)
-            let starts = lineNumbers.lineStarts
-            let text = textView.string as NSString
-            func offset(ofLine line: Int) -> Int { line < starts.count ? starts[line] : text.length }
-            for id in open.sorted() {
-                let change = changes.changes[id]
-                let start = offset(ofLine: change.lines.lowerBound), end = offset(ofLine: change.lines.upperBound)
-                let was = change.committed.isEmpty ? "" : old[change.committed].joined(separator: "\n") + "\n"
-                let diff = SourceDiff(committed: was, now: end > start ? text.substring(with: NSRange(location: start, length: end - start)) : "",
-                                      at: start, in: textView.string)
-                added += diff.added
-                words += diff.inline.map { .init(at: $0.at, text: $0.text) }
-                for lines in diff.whole {
-                    // Above the first line there is no line to leave room after: not shown yet.
-                    let before = offset(ofLine: lines.line)
-                    if before > 0 { blocks.append(.init(id: id, kind: change.kind, after: before - 1, lines: lines.lines)) }
-                }
+        let starts = lineNumbers.lineStarts
+        let text = textView.string as NSString
+        func offset(ofLine line: Int) -> Int { line < starts.count ? starts[line] : text.length }
+        for id in open.sorted() {
+            guard let run = runs.run(id: id), run.source.upperBound <= text.length else { continue }
+            let diff = SourceDiff(committed: run.committed, now: run.source.length > 0 ? text.substring(with: run.source) : "",
+                                  at: run.source.location, in: textView.string)
+            added += diff.added
+            words += diff.inline.map { .init(at: $0.at, text: $0.text) }
+            for lines in diff.whole {
+                // Above the first line there is no line to leave room after: not shown yet.
+                let before = offset(ofLine: lines.line)
+                if before > 0 { blocks.append(.init(id: id, kind: run.kind, after: before - 1, lines: lines.lines)) }
             }
         }
         textView.removedBlocks = blocks
@@ -286,6 +322,93 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         fitGaps(for: words)
         fitSuggestions()
         lineNumbers.needsDisplay = true
+        reportChanges()
+    }
+
+    // MARK: the cards of open changes
+
+    /// The runs that are open, where they are, for their cards in the comments pane (`AnnotationController`).
+    var onChanges: (([ChangeAnchor]) -> Void)?
+
+    private func reportChanges() {
+        guard !replacingText else { return }
+        let total = runs.runs.count
+        let open: [ChangeAnchor] = runs.runs.enumerated().compactMap { index, run in
+            guard openChanges.contains(run.id), let first = TextSurface.position(of: run.source.location, in: textView),
+                  let last = TextSurface.position(of: max(run.source.location, run.range.upperBound - 1), in: textView) else { return nil }
+            return ChangeAnchor(id: run.id, kind: run.kind, top: first.top, bottom: last.bottom, left: first.left, from: run.source.location,
+                                line: run.line, number: index + 1, total: total, summary: run.summary, state: found.state(of: run, in: textView.string))
+        }
+        onChanges?(open)
+    }
+
+    /// Opens `run` and closes the others, with the caret at its start; returns where it is.
+    private func open(_ run: PreviewChanges.Run) -> (top: Double, bottom: Double)? {
+        openChanges = [run.id]
+        showOpenChanges()
+        let shown = runs.run(id: run.id) ?? run
+        window?.makeFirstResponder(textView)
+        textView.setSelectedRange(NSRange(location: shown.source.location, length: 0))
+        guard let spot = TextSurface.position(of: shown.source.location, in: textView) else { return nil }
+        return (spot.top, spot.bottom)
+    }
+
+    /// After a change was kept: the next run nothing explains opens, from the one kept (at `location`) on, and the
+    /// one kept closes. With none left they all close.
+    func openNextUnreviewed(after location: Int) -> (top: Double, bottom: Double)? {
+        guard runs.unreviewed > 0, let run = runs.step(from: nil, caret: location, forward: true) else {
+            openChanges = []
+            showOpenChanges()
+            return nil
+        }
+        return open(run)
+    }
+
+    /// Where the run `id` starts in the file, or nil when it is not there.
+    func shownLocation(ofChange id: Int) -> Int? { runs.run(id: id)?.source.location }
+
+    /// What to write down to mark the run `id` as reviewed (`PreviewChanges.reviewMark`).
+    func reviewMark(for id: Int) -> (contextBefore: String, target: String?)? {
+        runs.run(id: id).flatMap { PreviewChanges.reviewMark(of: $0, in: textView.string) }
+    }
+
+    /// Puts the run's lines back as committed, as typing would: one step of the text's own history, so Undo puts the
+    /// change back. What takes the run's place opens.
+    func revertChange(_ id: Int) {
+        guard let run = runs.run(id: id), run.source.upperBound <= (textView.string as NSString).length else { return }
+        guard textView.shouldChangeText(in: run.source, replacementString: run.committed) else { return }
+        textView.replaceCharacters(in: run.source, with: run.committed)
+        textView.didChangeText()
+        openChanges = [id]
+        showOpenChanges()
+    }
+
+    /// The run under the mouse, as its bar or (when it is open) its lines: its card and its lines light up together.
+    var onHoverChange: ((Int?) -> Void)?
+    private var overRun: Int?
+
+    /// The mouse is over the character at `index`, or none: the open run it is in is the one under the mouse.
+    private func hoverRun(at index: Int?) {
+        hoveredRun(index.flatMap { index in runs.runs.first { openChanges.contains($0.id) && NSLocationInRange(index, $0.source) }?.id })
+    }
+
+    private func hoveredRun(_ id: Int?) {
+        guard id != overRun else { return }
+        overRun = id
+        onHoverChange?(id)
+    }
+
+    /// The mouse is over the card of the run `id` (or none): its lines are tinted, as the text of an annotation is.
+    func hoverChange(_ id: Int?) {
+        textView.hoveredRange = id.flatMap { runs.run(id: $0)?.range }
+    }
+
+    /// Selects the words of the run, for a comment on them. Returns whether it has any.
+    @discardableResult
+    func selectChange(_ id: Int) -> Bool {
+        guard let run = runs.run(id: id), run.kind != .deleted, run.range.length > 0 else { return false }
+        textView.setSelectedRange(run.range)
+        return true
     }
 
     /// Leaves the space for the words in `words` after the character before each: an extra advance (`kern`) on it,
@@ -312,13 +435,10 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     /// changed lines, round from the last to the first, and the window shows it. Returns whether there is one.
     @discardableResult
     func goToChange(forward: Bool) -> Bool {
-        let caret = lineNumbers.line(at: textView.selectedRange().location)
-        guard let change = forward ? changes.next(after: caret) : changes.previous(before: caret) else { return false }
-        let line = changes.line(of: change)
-        let starts = lineNumbers.lineStarts
-        let location = line < starts.count ? starts[line] : (textView.string as NSString).length
-        window?.makeFirstResponder(textView)
-        textView.setSelectedRange(NSRange(location: location, length: 0))
+        let caret = textView.selectedRange().location
+        // The run it goes to opens in place and the one it leaves closes, as in the preview.
+        guard let run = runs.step(from: forward ? openChanges.max() : openChanges.min(), caret: caret, forward: forward) else { return false }
+        _ = open(run)
         textView.scrollRangeToVisible(textView.selectedRange())
         return true
     }
@@ -356,7 +476,9 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     @discardableResult
     func layoutContent(width: CGFloat, minHeight: CGFloat) -> CGFloat {
         lastLayoutWidth = width
-        let textWidth = max(100, width - Self.gutterWidth)
+        // Short of the right edge, where the comments pane starts, so that what is highlighted in a row (the caret's band,
+        // HEAD's lines, a change under the mouse) and the cards beside it are not too close.
+        let textWidth = max(100, width - Self.gutterWidth - Self.paneGap)
         textView.frame = NSRect(x: Self.gutterWidth, y: 0, width: textWidth, height: max(textView.frame.height, 1))
         // The width moves where a suggestion's text wraps.
         _ = room.setDrawn(textView.drawnRoom(), in: textView)
@@ -419,8 +541,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         textView.suggestions = pending.compactMap { annotation in
             guard let range = ranges[annotation.id], let text = annotation.replacement, !text.isEmpty else { return nil }
             switch annotation.kind {
-            case .replace: return (range.upperBound, text, emphasized.contains(annotation.id))
-            case .insert: return (range.location, text, emphasized.contains(annotation.id))
+            case .replace: return (range.upperBound, text, emphasized.contains(annotation.id), false)
+            case .insert: return (range.location, text, emphasized.contains(annotation.id), true)
             default: return nil
             }
         }
@@ -440,6 +562,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
                               row: row(at: max(range.location, range.upperBound - 1)))
         }
         onAnchors?(anchors)
+        reportChanges()
     }
 
     private func reportSelection() {

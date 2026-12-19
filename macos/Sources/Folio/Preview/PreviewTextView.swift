@@ -210,9 +210,9 @@ final class PreviewTextView: NSTextView {
 
     private func color(of run: PreviewChanges.Run) -> NSColor {
         switch run.kind {
-        case .added: .systemGreen
-        case .changed: .systemOrange
-        case .deleted: .systemRed
+        case .added: AnnotationStyle.added
+        case .changed: AnnotationStyle.changed
+        case .deleted: AnnotationStyle.removed
         }
     }
 

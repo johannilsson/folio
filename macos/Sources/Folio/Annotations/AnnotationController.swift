@@ -92,7 +92,10 @@ final class AnnotationController {
     private var hoveredID: String?
     private(set) var cards: [String: AnnotationCardView] = [:]
     /// The runs of changes open in the preview, where they are, and their cards.
-    private var changeAnchors: [ChangeAnchor] = []
+    private var previewChangeAnchors: [ChangeAnchor] = []
+    private var sourceChangeAnchors: [ChangeAnchor] = []
+    /// The open changes of the view that is showing: each gets a card in the pane, in either mode.
+    private var changeAnchors: [ChangeAnchor] { surface === preview ? previewChangeAnchors : sourceChangeAnchors }
     private var changeCards: [Int: ChangeCardView] = [:]
     /// Change cards moving, on the window's clock like the annotations' (`CardMotion`): one that opens comes in,
     /// one that is clicked grows or shrinks, one whose run closed fades and closes up where it was.
@@ -132,9 +135,26 @@ final class AnnotationController {
         host.onScroll = { [weak self] in self?.refreshHover() }
         listen(to: source)
         listen(to: preview)
+        // Each view reports its open changes; those of the one that is not showing are not about what is on screen.
         preview.onChanges = { [weak self] list in
-            self?.changeAnchors = list
-            self?.layout()
+            guard let self else { return }
+            previewChangeAnchors = list
+            if surface === preview { layout() }
+        }
+        source.onChanges = { [weak self] list in
+            guard let self else { return }
+            sourceChangeAnchors = list
+            if surface === source { layout() }
+        }
+        source.onHoverChange = { [weak self] id in self?.hoveredChange = id }
+        // What is open in one view is open in the other: the runs have the same ids in both.
+        preview.onOpenChanges = { [weak self] open in
+            guard let self, source.openChanges != open else { return }
+            source.openChanges = open
+        }
+        source.onOpenChanges = { [weak self] open in
+            guard let self, preview.openChanges != open else { return }
+            preview.openChanges = open
         }
         preview.textView.onHoverChange = { [weak self] id in self?.hoveredChange = id }
         attach(store)
@@ -224,7 +244,7 @@ final class AnnotationController {
             return source.textView.undoManager
         }
         surface.annotationsChanged(store.pending)
-        preview.explanations = (store.annotations.filter { $0.acceptedEdit != nil }, store.annotations.filter { $0.reviewMark != nil })
+        explain()
     }
 
     // MARK: from the page
@@ -408,7 +428,7 @@ final class AnnotationController {
         seen = store.annotations
         if !changes.isEmpty { begin(changes) }
         surface.annotationsChanged(store.pending)
-        preview.explanations = (store.annotations.filter { $0.acceptedEdit != nil }, store.annotations.filter { $0.reviewMark != nil })
+        explain()
         refresh()
         onPendingChange?()
     }
@@ -559,7 +579,7 @@ final class AnnotationController {
     /// source); returns each with its card, in the order of the text. They live in the pane only: with it
     /// closed the bars and the words in the text are all there is.
     private func syncChangeCards() -> [(ChangeAnchor, ChangeCardView)] {
-        let shown = surface === preview ? changeAnchors : []
+        let shown = changeAnchors
         let ids = Set(shown.map(\.id))
         // Only in the pane does a card come or go: elsewhere there is none to see.
         let animated = paneShown && host.paneWidth > 0 && !reduced
@@ -624,18 +644,39 @@ final class AnnotationController {
         didSet {
             guard hoveredChange != oldValue else { return }
             preview.textView.hoveredChange = hoveredChange
+            source.hoverChange(hoveredChange)
             for (id, card) in changeCards { card.isHovered = id == hoveredChange }
         }
     }
 
+    /// What the sidecar says about the changes since the last commit, for both views to find in their text.
+    private func explain() {
+        let explained = (store.annotations.filter { $0.acceptedEdit != nil }, store.annotations.filter { $0.reviewMark != nil })
+        preview.explanations = explained
+        source.explanations = explained
+    }
+
     /// Keep: the change is marked reviewed in the sidecar, and the next one nothing explains opens.
     private func keep(_ id: Int) {
-        guard let mark = preview.reviewMark(for: id), let here = preview.shownLocation(ofChange: id) else { return }
+        let mark = preview === surface ? preview.reviewMark(for: id) : source.reviewMark(for: id)
+        let here = preview === surface ? preview.shownLocation(ofChange: id) : source.shownLocation(ofChange: id)
+        guard let mark, let here else { return }
         do { try store.markReviewed(contextBefore: mark.contextBefore, target: mark.target) } catch {
             fail(error)
             return
         }
-        if let spot = preview.openNextUnreviewed(after: here) { host.reveal(top: CGFloat(spot.top), bottom: CGFloat(spot.bottom)) }
+        let spot = preview === surface ? preview.openNextUnreviewed(after: here) : source.openNextUnreviewed(after: here)
+        if let spot { host.reveal(top: CGFloat(spot.top), bottom: CGFloat(spot.bottom)) }
+    }
+
+    /// Revert: the change's lines are put back as committed, in the view that is showing.
+    private func revert(_ id: Int) {
+        if preview === surface { preview.revertChange(id) } else { source.revertChange(id) }
+    }
+
+    /// Comment…: the words of the change are selected, to comment on them. Returns whether it has any.
+    private func selectChange(_ id: Int) -> Bool {
+        preview === surface ? preview.selectChange(id) : source.selectChange(id)
     }
 
     private func makeChangeCard(_ anchor: ChangeAnchor) -> ChangeCardView {
@@ -648,9 +689,9 @@ final class AnnotationController {
             guard let self, case .reviewed(let mark?)? = changeAnchors.first(where: { $0.id == id })?.state else { return }
             do { try store.unmarkReviewed(mark) } catch { fail(error) }
         }
-        card.onRevert = { [weak self] in self?.preview.revertChange(id) }
+        card.onRevert = { [weak self] in self?.revert(id) }
         card.onComment = { [weak self] in
-            guard let self, preview.selectChange(id) else { return }
+            guard let self, selectChange(id) else { return }
             startForm()
         }
         changeCards[id] = card

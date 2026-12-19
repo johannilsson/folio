@@ -17,7 +17,7 @@ final class ChangesPill: NSButton {
         isBordered = false
         wantsLayer = true
         layer?.cornerRadius = 11
-        layer?.backgroundColor = NSColor.systemOrange.withAlphaComponent(0.16).cgColor
+        layer?.backgroundColor = AnnotationStyle.changed.withAlphaComponent(0.16).cgColor
         isHidden = true
         setAccessibilityIdentifier("changes-pill")
         toolTip = "Open the next change since the last commit"
@@ -27,7 +27,7 @@ final class ChangesPill: NSButton {
 
     private static func title(_ count: Int) -> NSAttributedString {
         NSAttributedString(string: "\(count) unreviewed", attributes: [
-            .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.systemOrange.blended(withFraction: 0.35, of: .labelColor) ?? .systemOrange,
+            .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: AnnotationStyle.changed,
         ])
     }
 

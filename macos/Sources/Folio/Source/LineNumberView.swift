@@ -16,6 +16,11 @@ final class LineNumberView: NSView {
         didSet { if changes != oldValue { needsDisplay = true } }
     }
 
+    /// What explains each change (`PreviewChanges.Run.state`, by index): the bar of one that is explained is faded.
+    var states: [ChangeState] = [] {
+        didSet { if states != oldValue { needsDisplay = true } }
+    }
+
     /// The changes (`LineChanges.changes`, by index) that are open: their bars are wider, and HEAD's lines have a "−".
     var openChanges: Set<Int> = [] {
         didSet { if openChanges != oldValue { needsDisplay = true } }
@@ -38,6 +43,34 @@ final class LineNumberView: NSView {
 
     /// A tap on a mark acts at once, even when the window is behind.
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    /// The mouse is over a change's bar (or HEAD's lines of one): the index of the change, nil when over none.
+    var onHoverChange: ((Int?) -> Void)?
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        for area in trackingAreas { removeTrackingArea(area) }
+        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil))
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        let point = convert(event.locationInWindow, from: nil)
+        guard point.x >= bounds.width - 22, let textView, let layoutManager = textView.layoutManager, let container = textView.textContainer,
+              textView.string.utf16.count > 0 else {
+            onHoverChange?(nil)
+            return
+        }
+        if let frame = textView.removedFrames().first(where: { point.y >= $0.top && point.y < $0.top + $0.height }) {
+            onHoverChange?(frame.block.id)
+            return
+        }
+        let index = layoutManager.characterIndex(for: NSPoint(x: 1, y: point.y - textView.textContainerOrigin.y), in: container, fractionOfDistanceBetweenInsertionPoints: nil)
+        let line = line(at: index)
+        let hit = changes.change(onLine: line) ?? changes.changes.first { $0.kind == .deleted && $0.lines.lowerBound == line }
+        onHoverChange?(hit.flatMap { changes.changes.firstIndex(of: $0) })
+    }
+
+    override func mouseExited(with event: NSEvent) { onHoverChange?(nil) }
 
     override func mouseDown(with event: NSEvent) {
         guard let textView, let layoutManager = textView.layoutManager, let container = textView.textContainer, textView.string.utf16.count > 0 else { return }
@@ -100,14 +133,14 @@ final class LineNumberView: NSView {
         }
         // HEAD's lines of the changes that are open: a "−" for each, in a red band, with the change's bar through them.
         for frame in textView.removedFrames() where frame.top < dirtyRect.maxY && frame.top + frame.height > dirtyRect.minY {
-            NSColor.systemRed.withAlphaComponent(0.07).setFill()
+            AnnotationStyle.removed.withAlphaComponent(0.07).setFill()
             NSRect(x: 0, y: frame.top, width: bounds.width, height: frame.height).fill()
-            let minus = NSAttributedString(string: "−", attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .bold), .foregroundColor: NSColor.systemRed])
+            let minus = NSAttributedString(string: "−", attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .bold), .foregroundColor: AnnotationStyle.removed])
             for line in frame.lines {
                 minus.draw(at: NSPoint(x: bounds.width - 8 - minus.size().width, y: line.y + (Self.font.ascender - 12 + 3)))
             }
             // Lines that were only taken out are a removal, red; lines that were changed, orange, as the change's bar.
-            (frame.block.kind == .deleted ? NSColor.systemRed : NSColor.systemOrange).setFill()
+            (frame.block.kind == .deleted ? AnnotationStyle.removed : AnnotationStyle.changed).setFill()
             NSRect(x: bounds.width - Self.markInset - 7, y: frame.top, width: 7, height: frame.height).fill()
         }
         // After a final newline there is one more, empty, line.
@@ -123,9 +156,13 @@ final class LineNumberView: NSView {
     private func drawMarks(line: Int, startsLine: Bool, top: CGFloat, bottom: CGFloat, barBottom: CGFloat? = nil) {
         let x = bounds.width - Self.markInset - Self.markWidth
         if let change = changes.change(onLine: line) {
-            (change.kind == .added ? NSColor.systemGreen : NSColor.systemOrange).setFill()
+            let index = changes.changes.firstIndex(of: change)
             // An open change's bar is wider.
-            let open = changes.changes.firstIndex(of: change).map(openChanges.contains) ?? false
+            let open = index.map(openChanges.contains) ?? false
+            // One that is explained (an accepted suggestion, or kept) is faded until it is opened.
+            let explained = index.map { states.indices.contains($0) && states[$0] != .unreviewed } ?? false
+            let color = change.kind == .added ? AnnotationStyle.added : AnnotationStyle.changed
+            (explained && !open ? color.withAlphaComponent(0.35) : color).setFill()
             NSRect(x: open ? bounds.width - Self.markInset - 7 : x, y: top, width: open ? 7 : Self.markWidth, height: (barBottom ?? bottom) - top).fill()
         }
         func wedge(at y: CGFloat) {
@@ -135,7 +172,7 @@ final class LineNumberView: NSView {
             path.line(to: NSPoint(x: x + Self.markWidth + size / 2, y: y))
             path.line(to: NSPoint(x: x, y: y + size))
             path.close()
-            NSColor.systemRed.setFill()
+            AnnotationStyle.removed.setFill()
             path.fill()
         }
         // The wedge is where lines were taken out; once they are open, their red bar says it.

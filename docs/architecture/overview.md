@@ -114,5 +114,9 @@ Folio's own colours in the W3C design tokens format, which Figma and Claude Desi
 - `theme` holds the themes the reader picks from in Folio ▸ Settings… (Folio, Sepia, Solarized, Nord): the text background, cards, floating pieces, diagrams and code, each for light and dark. The first is the default.
   - Every theme has the tokens of the first, in its order: they are the fields of `Theme` (`FolioKit/Theme.swift`, hand-written), and the script refuses a theme that differs. A new token is a new field there too.
   - Chrome and the text itself follow the system in every theme.
+  - The colours of what is marked in the text are tokens too (`AnnotationStyle.added`, `changed`, `removed`, `suggestion`, `comment`, read with `AppConfig.color`), so that each theme has them for light and dark, with text at 4.5:1 and bars at 3:1:
+    - `diff.added`, `diff.changed` and `diff.removed` are what changed in the file since the last commit (the bars beside the text, and what an open change shows). Red and green mean only this.
+    - `suggestion` is a suggestion's marks, near the theme's accent and with no tint behind: struck words get a 2 px strike, the words it would put in are in the colour and slightly heavier, an insert is underlined too, a delete is struck and underlined. A tint in the accent is the selection (`AnnotationStyle.selection`) and the comment form's band, so a suggestion must not have one.
+    - `comment` is comments and highlights, which keep a tint, in a purple per theme (a pinker violet in Folio's, to be apart from its purple accent).
 - Edit the JSON, never the generated files. `verify.sh` fails when they are out of date.
 - System colours are listed under `system` as samples for design tools only: the app uses them by name.

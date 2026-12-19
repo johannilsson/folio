@@ -129,9 +129,9 @@ final class ChangeCardView: NSView {
 
     private var color: NSColor {
         switch change.kind {
-        case .added: .systemGreen
-        case .changed: .systemOrange
-        case .deleted: .systemRed
+        case .added: AnnotationStyle.added
+        case .changed: AnnotationStyle.changed
+        case .deleted: AnnotationStyle.removed
         }
     }
 
