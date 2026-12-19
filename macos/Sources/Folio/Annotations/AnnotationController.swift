@@ -91,6 +91,16 @@ final class AnnotationController {
     /// The annotation under the mouse, in the text or as a card.
     private var hoveredID: String?
     private(set) var cards: [String: AnnotationCardView] = [:]
+    /// The runs of changes open in the preview, where they are, and their cards.
+    private var changeAnchors: [ChangeAnchor] = []
+    private var changeCards: [Int: ChangeCardView] = [:]
+    /// Change cards moving, on the window's clock like the annotations' (`CardMotion`): one that opens comes in,
+    /// one that is clicked grows or shrinks, one whose run closed fades and closes up where it was.
+    private var changeArrivals: [Int: TimeInterval] = [:]
+    private var changeGrows: [Int: (from: CGFloat, start: TimeInterval)] = [:]
+    private var changeLeaving: [Int: (view: ChangeCardView, anchor: ChangeAnchor, from: CGFloat, start: TimeInterval)] = [:]
+    /// Where the open runs were last placed: where the card of one that closes stays while it goes.
+    private var placedChanges: [Int: ChangeAnchor] = [:]
     private let adder = CommentAdderView()
     private let toast = ToastView()
     private(set) var form: NewCommentView?
@@ -122,6 +132,11 @@ final class AnnotationController {
         host.onScroll = { [weak self] in self?.refreshHover() }
         listen(to: source)
         listen(to: preview)
+        preview.onChanges = { [weak self] list in
+            self?.changeAnchors = list
+            self?.layout()
+        }
+        preview.textView.onHoverChange = { [weak self] id in self?.hoveredChange = id }
         attach(store)
         refresh()
     }
@@ -281,6 +296,7 @@ final class AnnotationController {
 
     /// The annotation clicked in the text, or nil for a click on plain text.
     private func focus(_ id: String?) {
+        if id != nil { focusChange(nil) }
         guard id != focusedID else { return }
         markSeen(id)
         changingFocus { focusedID = id }
@@ -375,6 +391,7 @@ final class AnnotationController {
     /// A click in the page, before the page acts on it: what is open over the text closes.
     private func pointerDown() {
         cancelForm()
+        focusChange(nil)
         if !paneShown, focusedID != nil {
             focusedID = nil
             refresh()
@@ -451,6 +468,14 @@ final class AnnotationController {
     /// Places the pane, the inline cards or the open card, the form and the Comment button.
     func layout() {
         let pending = store.pending
+        // Without the pane there are no change cards to close up.
+        if !(paneShown || host.paneWidth > 0) {
+            for gone in changeLeaving.values { gone.view.removeFromSuperview() }
+            changeLeaving = [:]
+            changeArrivals = [:]
+            changeGrows = [:]
+        }
+        let changes = syncChangeCards()
         if !inlineShown || host.paneWidth > 0 {
             folds = [:]
             for card in cards.values { card.drawnHeight = nil }
@@ -474,6 +499,16 @@ final class AnnotationController {
                 gone.view.drawnHeight = leavingHeight(gone)
                 items.append(.init(view: gone.view, anchor: gone.anchor.map { CardLayout.Anchor(top: CGFloat($0.top), order: $0.from) }))
             }
+            for (anchor, card) in changes {
+                let full = card.layoutContent(width: cardWidth)
+                card.drawnHeight = movingChangeHeight(anchor.id, full: full)
+                items.append(.init(view: card, anchor: CardLayout.Anchor(top: CGFloat(anchor.top), order: anchor.from)))
+            }
+            // Cards of runs that closed fade and close up where they were; the cards below move up with them.
+            for gone in changeLeaving.values {
+                gone.view.drawnHeight = gone.from * CGFloat(CardMotion.departure(clock.now - gone.start, accepted: false, reduced: reduced).room)
+                items.append(.init(view: gone.view, anchor: CardLayout.Anchor(top: CGFloat(gone.anchor.top), order: gone.anchor.from)))
+            }
             if let form, let formSelection, paneShown {
                 form.isFloating = false
                 form.layoutContent(width: cardWidth)
@@ -488,6 +523,12 @@ final class AnnotationController {
             }
             for gone in leaving.values where !gone.view.isFloating {
                 gone.view.frame.origin.x += departure(gone).drift
+            }
+            for (anchor, card) in changes {
+                card.frame.origin.y += changeArrivals[anchor.id].map { CardMotion.arrival(clock.now - $0, reduced: reduced).offset } ?? 0
+            }
+            for gone in changeLeaving.values {
+                gone.view.frame.origin.x += CardMotion.departure(clock.now - gone.start, accepted: false, reduced: reduced).drift
             }
         } else if inlineShown {
             _ = host.gutter.stack([], end: host.contentHeight)
@@ -510,6 +551,93 @@ final class AnnotationController {
         applyMotion()
         updateAdder()
         refreshHover()
+    }
+
+    /// Makes and takes away the cards of the open changes to match what the preview reported (none in the
+    /// source); returns each with its card, in the order of the text. They live in the pane only: with it
+    /// closed the bars and the words in the text are all there is.
+    private func syncChangeCards() -> [(ChangeAnchor, ChangeCardView)] {
+        let shown = surface === preview ? changeAnchors : []
+        let ids = Set(shown.map(\.id))
+        // Only in the pane does a card come or go: elsewhere there is none to see.
+        let animated = paneShown && host.paneWidth > 0 && !reduced
+        for (id, card) in changeCards where !ids.contains(id) {
+            changeCards[id] = nil
+            changeArrivals[id] = nil
+            changeGrows[id] = nil
+            if animated, card.superview != nil, card.frame.height > 0, let anchor = placedChanges[id] {
+                card.detach()
+                changeLeaving[id] = (card, anchor, card.frame.height, startMotion())
+            } else {
+                card.removeFromSuperview()
+            }
+        }
+        for anchor in shown where changeCards[anchor.id] == nil && animated {
+            changeLeaving[anchor.id]?.view.removeFromSuperview()
+            changeLeaving[anchor.id] = nil
+            changeArrivals[anchor.id] = startMotion()
+        }
+        placedChanges = Dictionary(uniqueKeysWithValues: shown.map { ($0.id, $0) })
+        if let focusedChange, !ids.contains(focusedChange) { self.focusedChange = nil }
+        return shown.map { anchor in
+            let card = changeCards[anchor.id] ?? makeChangeCard(anchor)
+            card.update(anchor)
+            card.isHovered = anchor.id == hoveredChange
+            card.isFocused = anchor.id == focusedChange
+            return (anchor, card)
+        }
+    }
+
+    /// The change whose card was clicked: it shows its actions. One focus at a time, with the annotations'.
+    private var focusedChange: Int?
+
+    private func focusChange(_ id: Int?) {
+        guard id != focusedChange else { return }
+        if id != nil, focusedID != nil { changingFocus { focusedID = nil } }
+        // The card that had the focus and the one that gets it change height, smoothly.
+        let before = [focusedChange, id].compactMap { $0 }.compactMap { id in
+            changeCards[id].flatMap { $0.superview == nil ? nil : (id, $0.frame.height) }
+        }
+        focusedChange = id
+        layout()
+        var grew = false
+        for (changed, old) in before {
+            guard let card = changeCards[changed], card.superview != nil, abs(card.frame.height - old) > 1 else { continue }
+            changeGrows[changed] = (old, startMotion())
+            grew = true
+        }
+        if grew { layout() }
+    }
+
+    /// The height a change card is drawn at now while it comes in, grows or shrinks; nil when it is not moving.
+    private func movingChangeHeight(_ id: Int, full: CGFloat) -> CGFloat? {
+        let now = clock.now
+        if let start = changeArrivals[id] { return full * CGFloat(CardMotion.arrival(now - start, reduced: reduced).room) }
+        guard let grow = changeGrows[id] else { return nil }
+        return grow.from + (full - grow.from) * CGFloat(CardMotion.growth(now - grow.start, reduced: reduced))
+    }
+
+    /// The run under the mouse, as its card or its text: both light up.
+    private var hoveredChange: Int? {
+        didSet {
+            guard hoveredChange != oldValue else { return }
+            preview.textView.hoveredChange = hoveredChange
+            for (id, card) in changeCards { card.isHovered = id == hoveredChange }
+        }
+    }
+
+    private func makeChangeCard(_ anchor: ChangeAnchor) -> ChangeCardView {
+        let card = ChangeCardView(anchor)
+        let id = anchor.id
+        card.onHover = { [weak self] inside in self?.hoveredChange = inside ? id : nil }
+        card.onFocus = { [weak self] in self?.focusChange(id) }
+        card.onRevert = { [weak self] in self?.preview.revertChange(id) }
+        card.onComment = { [weak self] in
+            guard let self, preview.selectChange(id) else { return }
+            startForm()
+        }
+        changeCards[id] = card
+        return card
     }
 
     /// Every card under the row its text ends in, the form under the selection's, with room left in
@@ -643,6 +771,12 @@ final class AnnotationController {
             gone.view.removeFromSuperview()
             leaving[id] = nil
         }
+        changeArrivals = changeArrivals.filter { now - $0.value < CardMotion.arrivalLength(reduced: reduced) }
+        changeGrows = changeGrows.filter { now - $0.value.start < CardMotion.open }
+        for (id, gone) in changeLeaving where now - gone.start >= CardMotion.departureLength(accepted: false, reduced: reduced) {
+            gone.view.removeFromSuperview()
+            changeLeaving[id] = nil
+        }
         glides = glides.filter { now - $0.value.start < CardMotion.glide }
         seenAt = seenAt.filter { now - $0.value < CardMotion.pop }
         if let pop = popIn, now - pop.start >= CardMotion.pop { popIn = nil }
@@ -659,7 +793,8 @@ final class AnnotationController {
         }
         let dotsArriving = unseen.values.contains { now - $0 < CardMotion.fadeInDelay + CardMotion.pop }
         let moving = !(arrivals.isEmpty && grows.isEmpty && newReplies.isEmpty && leaving.isEmpty && glides.isEmpty
-                       && seenAt.isEmpty && folds.isEmpty && popIn == nil && popOut == nil) || dotsArriving
+                       && seenAt.isEmpty && folds.isEmpty && popIn == nil && popOut == nil
+                       && changeArrivals.isEmpty && changeGrows.isEmpty && changeLeaving.isEmpty) || dotsArriving
         if folded.isEmpty { layout() } else { refresh() }
         return moving
     }
@@ -740,11 +875,25 @@ final class AnnotationController {
         if let pop = popOut {
             pop.view.motionAlpha = CGFloat(1 - CardMotion.easeIn(CardMotion.progress(now - pop.start, duration: CardMotion.pop)))
         }
+        for (id, card) in changeCards {
+            card.motionAlpha = changeArrivals[id].map { CGFloat(CardMotion.arrival(now - $0, reduced: reduced).alpha) } ?? 1
+        }
+        for gone in changeLeaving.values {
+            gone.view.motionAlpha = CGFloat(CardMotion.departure(now - gone.start, accepted: false, reduced: reduced).alpha)
+        }
     }
 
     /// Another file or mode: what was moving is put where it ends.
     private func stopMotion() {
         clock.stop(self)
+        for gone in changeLeaving.values { gone.view.removeFromSuperview() }
+        changeLeaving = [:]
+        changeArrivals = [:]
+        changeGrows = [:]
+        for card in changeCards.values {
+            card.motionAlpha = 1
+            card.drawnHeight = nil
+        }
         for gone in leaving.values { gone.view.removeFromSuperview() }
         popOut?.view.removeFromSuperview()
         leaving = [:]

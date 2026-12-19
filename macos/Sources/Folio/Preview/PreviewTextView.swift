@@ -53,8 +53,29 @@ final class PreviewTextView: NSTextView {
     /// The text changed since the last commit (`PreviewChanges`): left of the column, a green bar beside text
     /// added, an orange one beside text changed, and a red wedge where text was taken out, as in the source.
     var changes = PreviewChanges.none {
-        didSet { if changes != oldValue { needsDisplay = true } }
+        didSet {
+            guard changes != oldValue else { return }
+            needsDisplay = true
+            window?.invalidateCursorRects(for: self)
+        }
     }
+
+    /// The runs shown in place (`PreviewView.openChanges`): their bars are wider and outlined.
+    var openChanges: Set<Int> = [] {
+        didSet { if openChanges != oldValue { needsDisplay = true } }
+    }
+
+    /// A change bar was tapped: the id of its run.
+    var onToggleChange: ((Int) -> Void)?
+
+    /// The run under the mouse (its bar, or its text when it is open) or whose card the mouse is over: its
+    /// text is tinted, as an annotation's is.
+    var hoveredChange: Int? {
+        didSet { if hoveredChange != oldValue { needsDisplay = true } }
+    }
+    /// The mouse moved onto a run or off it: its id.
+    var onHoverChange: ((Int?) -> Void)?
+    private var overChange: Int?
 
     init() {
         let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
@@ -138,54 +159,105 @@ final class PreviewTextView: NSTextView {
                 NSRect(x: left + CGFloat(level) * 18 + 4, y: found.minY, width: 3, height: found.height).fill()
             }
         }
+        drawChangeHighlight()
         drawChanges(in: rect, left: left)
     }
 
-    /// The bars and wedges of `changes`, a little left of the column that starts at `left`.
-    private func drawChanges(in rect: NSRect, left: CGFloat) {
-        guard let storage = textStorage, let layoutManager, !changes.runs.isEmpty else { return }
+    /// A tint over the text of the run in `hoveredChange`.
+    private func drawChangeHighlight() {
+        guard let id = hoveredChange, let run = changes.runs.first(where: { $0.id == id }), run.range.length > 0,
+              let storage = textStorage, run.range.upperBound <= storage.length, let layoutManager, let container = textContainer else { return }
         let origin = textContainerOrigin
-        let width: CGFloat = 3, x = left - 14
-        guard rect.minX <= x + width + 4, rect.maxX >= x - 4 else { return }
+        var found = layoutManager.boundingRect(forGlyphRange: layoutManager.glyphRange(forCharacterRange: run.range, actualCharacterRange: nil), in: container)
+        found.origin.x += origin.x
+        found.origin.y += origin.y
+        color(of: run).withAlphaComponent(0.16).setFill()
+        NSBezierPath(roundedRect: found.insetBy(dx: -6, dy: -3), xRadius: 5, yRadius: 5).fill()
+    }
+
+    private static let barWidth: CGFloat = 3
+
+    /// Where each run's bar is: down the lines of the run (their text, not the room under them for inline
+    /// cards; lines side by side, a table's cells, and close together join up), or for a deletion that is
+    /// not open the little wedge at the top of the line the text after the gap starts on.
+    private func changeBars() -> [(run: PreviewChanges.Run, rect: NSRect)] {
+        guard let storage = textStorage, let layoutManager, !changes.runs.isEmpty else { return [] }
+        let origin = textContainerOrigin
+        let x = origin.x + columnInset - 14
+        var bars: [(run: PreviewChanges.Run, rect: NSRect)] = []
         for run in changes.runs where run.range.upperBound <= storage.length {
-            if run.kind == .deleted {
-                // At the top of the line the text after the gap starts on, or below the last one.
+            if run.kind == .deleted && run.range.length == 0 {
                 let atEnd = run.range.location >= storage.length
                 let glyph = layoutManager.glyphIndexForCharacter(at: atEnd ? storage.length - 1 : run.range.location)
                 let line = layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
                 let y = (atEnd ? line.maxY : line.minY) + origin.y
-                guard y + 6 > rect.minY, y - 6 < rect.maxY else { continue }
-                let size: CGFloat = 4
-                let path = NSBezierPath()
-                path.move(to: NSPoint(x: x, y: y - size))
-                path.line(to: NSPoint(x: x + width + size / 2, y: y))
-                path.line(to: NSPoint(x: x, y: y + size))
-                path.close()
-                NSColor.systemRed.setFill()
-                path.fill()
+                bars.append((run, NSRect(x: x, y: y - 4, width: Self.barWidth + 2, height: 8)))
                 continue
             }
-            (run.kind == .added ? NSColor.systemGreen : NSColor.systemOrange).setFill()
-            // One bar down the lines of the run: their text, not the room under them for inline cards. Lines
-            // side by side (a table's cells) and close together join up.
+            // One bar from the run's first line to its last, with no break at the gaps between its paragraphs.
             var bar: (top: CGFloat, bottom: CGFloat)?
-            func flush() {
-                guard let found = bar else { return }
-                let drawn = NSRect(x: x, y: found.top + origin.y, width: width, height: found.bottom - found.top)
-                if drawn.intersects(rect) { drawn.fill() }
-            }
             let glyphs = layoutManager.glyphRange(forCharacterRange: run.range, actualCharacterRange: nil)
             layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { _, used, _, _, _ in
                 guard used.height > 0 else { return }
-                if let found = bar, used.minY <= found.bottom + 8 {
-                    bar = (min(found.top, used.minY), max(found.bottom, used.maxY))
-                } else {
-                    flush()
-                    bar = (used.minY, used.maxY)
-                }
+                bar = (min(bar?.top ?? used.minY, used.minY), max(bar?.bottom ?? used.maxY, used.maxY))
             }
-            flush()
+            if let found = bar {
+                bars.append((run, NSRect(x: x, y: found.top + origin.y, width: Self.barWidth, height: found.bottom - found.top)))
+            }
         }
+        return bars
+    }
+
+    private func color(of run: PreviewChanges.Run) -> NSColor {
+        switch run.kind {
+        case .added: .systemGreen
+        case .changed: .systemOrange
+        case .deleted: .systemRed
+        }
+    }
+
+    /// The bars and wedges of `changes`, a little left of the column. An open run's bar is wider and outlined.
+    private func drawChanges(in rect: NSRect, left: CGFloat) {
+        for (run, found) in changeBars() where found.insetBy(dx: -4, dy: -4).intersects(rect) {
+            let color = color(of: run)
+            if openChanges.contains(run.id) {
+                // Solid and wider, in a soft ring of the same colour.
+                let drawn = found.insetBy(dx: -2, dy: 0).offsetBy(dx: -1, dy: 0)
+                color.withAlphaComponent(0.22).setFill()
+                NSBezierPath(roundedRect: drawn.insetBy(dx: -3, dy: -3), xRadius: 6, yRadius: 6).fill()
+                color.setFill()
+                NSBezierPath(roundedRect: drawn, xRadius: 3.5, yRadius: 3.5).fill()
+            } else if run.kind == .deleted && run.range.length == 0 {
+                let path = NSBezierPath()
+                path.move(to: NSPoint(x: found.minX, y: found.minY))
+                path.line(to: NSPoint(x: found.maxX, y: found.midY))
+                path.line(to: NSPoint(x: found.minX, y: found.maxY))
+                path.close()
+                color.setFill()
+                path.fill()
+            } else {
+                color.setFill()
+                found.fill()
+            }
+        }
+    }
+
+    /// Where a bar can be tapped: well beyond the bar itself, left to the edge of the column and at least
+    /// a line tall.
+    private func tapArea(of bar: NSRect) -> NSRect {
+        let height = max(bar.height + 8, 24)
+        return NSRect(x: bar.minX - 14, y: bar.midY - height / 2, width: bar.width + 14 + 10, height: height)
+    }
+
+    /// The run whose bar is at `point`, if any.
+    private func changeBar(at point: NSPoint) -> PreviewChanges.Run? {
+        changeBars().first { tapArea(of: $0.rect).contains(point) }?.run
+    }
+
+    /// A hand over the bars: they open and close a run.
+    override func resetCursorRects() {
+        super.resetCursorRects()
+        for (_, found) in changeBars() { addCursorRect(tapArea(of: found), cursor: .pointingHand) }
     }
 
     override func keyDown(with event: NSEvent) {
@@ -206,15 +278,33 @@ final class PreviewTextView: NSTextView {
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
-        onHover?(TextSurface.character(at: convert(event.locationInWindow, from: nil), in: self))
+        let point = convert(event.locationInWindow, from: nil)
+        let index = TextSurface.character(at: point, in: self)
+        onHover?(index)
+        // A change's bar, or the text of one that is open.
+        let over = changeBar(at: point)?.id ?? index.flatMap { index in
+            changes.runs.first { openChanges.contains($0.id) && NSLocationInRange(index, $0.range) }?.id
+        }
+        if over != overChange {
+            overChange = over
+            onHoverChange?(over)
+        }
     }
 
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
         onHover?(nil)
+        if overChange != nil {
+            overChange = nil
+            onHoverChange?(nil)
+        }
     }
 
     override func mouseDown(with event: NSEvent) {
+        if let run = changeBar(at: convert(event.locationInWindow, from: nil)) {
+            onToggleChange?(run.id)
+            return
+        }
         onPointer?()
         super.mouseDown(with: event)
         // super tracked the drag to its end: a click that selected nothing is a click on a character.

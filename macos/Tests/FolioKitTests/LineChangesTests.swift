@@ -49,6 +49,19 @@ import Testing
         #expect(changes.changes.map(\.lines) == [0..<1, 3..<4, 5..<5])
     }
 
+    @Test func editsWithOnlyBlankLinesBetweenThemAreOneChange() {
+        let old = "# Title\n\nFirst.\n\nSecond.\n\nThird.\n\nFourth.\n"
+        // Three paragraphs rewritten, the blank lines between them untouched: one run.
+        let changes = LineChanges(committed: old, now: "# Title\n\nFirst, new.\n\nSecond, new.\n\nThird, new.\n\nFourth.\n")
+        #expect(changes.changes == [LineChange(lines: 2..<7, committed: 2..<7)])
+        // A line of text between them keeps them apart.
+        let apart = LineChanges(committed: old, now: "# Title\n\nFirst, new.\n\nSecond.\n\nThird, new.\n\nFourth.\n")
+        #expect(apart.changes.map(\.lines) == [2..<3, 6..<7])
+        // A paragraph taken out next to one that changed is one run too.
+        let mixed = LineChanges(committed: old, now: "# Title\n\nFirst.\n\nThird, new.\n\nFourth.\n")
+        #expect(mixed.changes.count == 1)
+    }
+
     @Test func aRepeatedLineIsMatchedToOneOfItsCopies() {
         let changes = LineChanges(committed: "a\nb\na\nb\n", now: "a\nb\nb\n")
         #expect(changes.changes.count == 1)

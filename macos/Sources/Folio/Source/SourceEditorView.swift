@@ -231,7 +231,11 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     private func updateChanges() {
         changes = committed.text.map { LineChanges(committed: $0, now: textView.string) } ?? .none
         lineNumbers.changes = changes
+        onChangesChanged?()
     }
+
+    /// The runs of changes were worked out again: the toolbar counts them.
+    var onChangesChanged: (() -> Void)?
 
     /// Go ▸ Next Change and Previous Change: the caret goes to the start of the next (or previous) run of
     /// changed lines, round from the last to the first, and the window shows it. Returns whether there is one.

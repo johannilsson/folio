@@ -90,7 +90,17 @@ In a file in a git repository, the gutter marks the lines that differ from the l
 - `CommittedCopy` keeps the committed text and the commit it was read at, and reads it again only when HEAD has moved. The source and the preview each have one, as each loads its file on its own (`refreshCommitted`): when a file is loaded, on a change on disk, and when the window comes forward (`EditorWindowController.refreshCommitted`).
 - `SourceEditorView` works the changes out again each time the text is styled; `LineNumberView` draws the marks.
 - `PreviewChanges` in FolioKit turns the runs into displayed ranges through the preview's map (`PreviewText`): a changed heading is its text without the `#`, a deletion is the point where the text after the gap starts, and a run with nothing shown (a blank line) has no mark. `PreviewView` works them out again each time the text is built or a suggestion's preview goes in; `PreviewTextView.drawChanges` draws them, joining the lines of a run, and table cells side by side, into one bar.
+- Runs with only blank lines between them are one run (`LineChanges`): an edit over several paragraphs is one change, with one bar and one card, and Revert puts the whole of it back.
 - Self-test: `changeMarkChecks` in `SelfTest+Source.swift`, in a repository of its own; skipped without git.
+
+#### A change opened in place (preview)
+
+Tapping a change bar beside the preview (the tap area reaches well past the bar, and the pointer is a hand over it) opens that run in place as tracked changes; tapping again closes it. The words taken out come back struck through in red, the new words are underlined in green (in the text colour, never green on green like a suggestion's preview, which is not in the file yet), and the run gets a faint tint. The open run's bar is wider, solid, in a soft ring of its colour. Go ▸ Next Change and Previous Change open the next or previous run and close the one left. The toolbar counts the runs (`ChangesPill`, in the source too).
+
+- `WordDiff` in FolioKit is the rule: the words that differ between a run's committed lines and its lines now (the same Myers diff, over words), where the removed ones were and which ranges are new. `PreviewChanges.Run` carries the committed lines, its range in the file, its line and the line counts the card says (`ChangeSummary`); `Run.reverting` and `PreviewChanges.step` are the rules for Revert and for the step.
+- `PreviewView` keeps which runs are open (`openChanges`, by the run's index) and puts the removed words in as ghosts in `rebuild()`, as it does a suggestion's preview. They carry `.folioGhost` ids `change:<run>:<n>`, so the room for inline cards and the search treat them as text that is not in the file.
+- `ChangeCardView` is the card in the comments pane, at the height of its run and stacked with the annotations' cards in order (`AnnotationController`). It is compact until clicked, then shows Revert and Comment…, as an annotation's card does when focused. There is no card with the pane closed. It highlights with its run's text on hover, and moves with `CardMotion` on the window's clock (comes in, grows, closes up).
+- Revert writes the run's committed lines back to the file (`Document.writeFile`) and opens what takes its place. It has no undo of its own yet.
 
 ## Scrolling
 

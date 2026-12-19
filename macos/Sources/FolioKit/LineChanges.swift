@@ -79,7 +79,18 @@ public struct LineChanges: Equatable, Sendable {
             let (toA, toB) = pairs[index]
             if toA > fromA || toB > fromB { changes.append(LineChange(lines: fromB..<toB, committed: fromA..<toA)) }
         }
-        self.init(changes: changes, lineCount: b.count)
+        // Runs with only blank lines between them are one: an edit over several paragraphs is one change,
+        // not one for each paragraph with the unchanged blank lines left between.
+        var merged: [LineChange] = []
+        for change in changes {
+            if let last = merged.last, new[last.lines.upperBound..<change.lines.lowerBound].allSatisfy({ $0.allSatisfy(\.isWhitespace) }) {
+                merged[merged.count - 1] = LineChange(lines: last.lines.lowerBound..<change.lines.upperBound,
+                                                      committed: last.committed.lowerBound..<change.committed.upperBound)
+            } else {
+                merged.append(change)
+            }
+        }
+        self.init(changes: merged, lineCount: b.count)
     }
 
     /// The lines alike in `a` and `b`, as pairs of indexes, in order: the longest such list the diff finds

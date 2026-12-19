@@ -20,6 +20,8 @@ final class PreviewView: NSView, AnnotationSurface {
     /// The text is a different height now (a reload, a suggestion's preview); whoever scrolls it has to know.
     var onHeightChange: ((CGFloat) -> Void)?
     var onAnchors: (([AnchorRect]) -> Void)?
+    /// The runs of changes that are open, where they are: each gets a card.
+    var onChanges: (([ChangeAnchor]) -> Void)?
     var onSelection: ((SelectionInfo?) -> Void)?
     var onFocus: ((String?) -> Void)?
     /// How a link into Folio (to an annotation, a passage, a wiki page) stands, asked when the text is built
@@ -83,10 +85,14 @@ final class PreviewView: NSView, AnnotationSurface {
     private let committed = CommittedCopy()
     /// Where the lines changed since the last commit are shown, for the bars and Go ▸ Next Change.
     private(set) var changes = PreviewChanges.none
+    /// The runs of changes (`PreviewChanges.Run.id`) opened in place: the words taken out put back, struck
+    /// through, and the new words underlined.
+    private var openChanges: Set<Int> = []
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        committed.onChange = { [weak self] in self?.updateChanges() }
+        committed.onChange = { [weak self] in self?.rebuild() }
+        textView.onToggleChange = { [weak self] id in self?.toggleChange(id) }
         textView.delegate = self
         textView.layoutManager?.delegate = room
         marks.redraw = { [weak self] in self?.applyMarks(changedOnly: true) }
@@ -126,19 +132,119 @@ final class PreviewView: NSView, AnnotationSurface {
 
     /// Where the file differs from the committed one in the text shown, for the bars and Go ▸ Next Change.
     private func updateChanges() {
-        changes = committed.text.map { PreviewChanges(LineChanges(committed: $0, now: markdown), markdown: markdown, preview: model) } ?? .none
-        textView.changes = changes
+        changes = makeChanges(in: model)
+        // An open run's bar covers the words put back into it as well.
+        let covered = PreviewChanges(runs: changes.runs.map { run in
+            guard openChanges.contains(run.id) else { return run }
+            let prefix = "change:\(run.id):"
+            return run.shown(at: ghostRanges.filter { $0.key.hasPrefix(prefix) }.values.reduce(run.range) { NSUnionRange($0, $1) })
+        })
+        changes = covered
+        textView.openChanges = openChanges
+        textView.changes = covered
+        textView.window?.invalidateCursorRects(for: textView)
+        onRunsChanged?()
+    }
+
+    /// The runs of changes were worked out again: the toolbar counts them.
+    var onRunsChanged: (() -> Void)?
+
+    /// Where the file differs from the committed one, as `preview` shows it.
+    private func makeChanges(in preview: PreviewText) -> PreviewChanges {
+        guard let text = committed.text else { return .none }
+        return PreviewChanges(LineChanges(committed: text, now: markdown), committed: text, markdown: markdown, preview: preview)
+    }
+
+    /// A change bar was tapped: its run opens in place, or closes.
+    private func toggleChange(_ id: Int) {
+        if openChanges.contains(id) { openChanges.remove(id) } else { openChanges.insert(id) }
+        rebuild()
+    }
+
+    /// What opening the runs in place changes in the text: the added words underlined and the run tinted
+    /// (the file's ranges of `base`), and the words taken out put back, struck through, as ghosts that are
+    /// not in the file. Diff text is not green on green like a suggestion's preview: added words keep the
+    /// text colour, underlined in green.
+    private func openRuns() -> (marks: [(range: NSRange, attributes: [NSAttributedString.Key: Any])], ghosts: [(location: Int, id: String, text: NSAttributedString)]) {
+        var marks: [(range: NSRange, attributes: [NSAttributedString.Key: Any])] = []
+        var ghosts: [(location: Int, id: String, text: NSAttributedString)] = []
+        let all = makeChanges(in: base).runs.filter { openChanges.contains($0.id) }
+        let text = markdown as NSString
+        for run in all {
+            let color: NSColor = run.kind == .added ? .systemGreen : (run.kind == .deleted ? .systemRed : .systemOrange)
+            if run.source.length > 0, let shown = base.displayRange(forSource: run.source) {
+                marks.append((shown, [.backgroundColor: color.withAlphaComponent(0.08)]))
+            }
+            let diff = run.wordDiff(in: markdown)
+            for added in diff.added {
+                guard let shown = base.displayRange(forSource: added) else { continue }
+                marks.append((shown, [.underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: NSColor.systemGreen]))
+            }
+            for (number, removed) in diff.removed.enumerated() {
+                var shownText = WordDiff.shown(removed.text)
+                // A word that a new one takes the place of is set off from it by a thin space.
+                if let last = shownText.last, !last.isWhitespace, diff.added.contains(where: { $0.location == removed.at }) {
+                    shownText += "\u{2009}"
+                }
+                let atLineStart = removed.at == 0 || text.character(at: removed.at - 1) == 0x0A
+                guard !shownText.isEmpty, let at = base.displayLocation(forSource: removed.at, end: !atLineStart) else { continue }
+                var attributes: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.systemFont(ofSize: PreviewBuilder.bodySize * AppConfig.textZoom),
+                    .foregroundColor: NSColor.systemRed,
+                    .strikethroughStyle: NSUnderlineStyle.single.rawValue,
+                    .strikethroughColor: NSColor.systemRed,
+                    .backgroundColor: NSColor.systemRed.withAlphaComponent(0.08),
+                    .folioGhost: "change:\(run.id):\(number)",
+                ]
+                if let style = ghostStyle(at: at) { attributes[.paragraphStyle] = style }
+                ghosts.append((at, "change:\(run.id):\(number)", NSAttributedString(string: shownText, attributes: attributes)))
+            }
+        }
+        return (marks, ghosts)
     }
 
     /// Go ▸ Next Change and Previous Change: the caret goes to the next (or previous) run of text changed since
     /// the last commit, round from the last to the first, and says where that is.
+    /// The run it goes to opens in place and the one it leaves closes: from the run that is open, or from the caret.
     func goToChange(forward: Bool) -> (top: Double, bottom: Double)? {
         let caret = textView.selectedRange().location
-        guard let run = forward ? changes.next(after: caret) : changes.previous(before: caret),
-              let spot = TextSurface.position(of: run.range.location, in: textView) else { return nil }
+        guard let run = changes.step(from: forward ? openChanges.max() : openChanges.min(), caret: caret, forward: forward) else { return nil }
+        openChanges = [run.id]
+        rebuild()
+        // Opening puts the removed words in the text: the run is where it is now.
+        let shown = changes.runs.first { $0.id == run.id } ?? run
+        guard let spot = TextSurface.position(of: shown.range.location, in: textView) else { return nil }
         window?.makeFirstResponder(textView)
-        textView.setSelectedRange(NSRange(location: run.range.location, length: 0))
+        textView.setSelectedRange(NSRange(location: shown.range.location, length: 0))
         return (spot.top, spot.bottom)
+    }
+
+    /// Puts the lines of the run back as committed, and opens what takes its place.
+    func revertChange(_ id: Int) {
+        guard let document, let run = changes.runs.first(where: { $0.id == id }) else { return }
+        do { try document.writeFile(run.reverting(markdown)) } catch { return }
+        openChanges = [id]
+        reloadFromDisk()
+    }
+
+    /// Selects the text of the run, for a comment on it. Returns whether it has any.
+    @discardableResult
+    func selectChange(_ id: Int) -> Bool {
+        guard let run = changes.runs.first(where: { $0.id == id }), run.kind != .deleted, run.range.length > 0 else { return false }
+        textView.setSelectedRange(run.range)
+        return true
+    }
+
+    /// Tells where the open runs are, for their cards.
+    private func reportChanges() {
+        let total = changes.runs.count
+        let open: [ChangeAnchor] = changes.runs.enumerated().compactMap { index, run in
+            guard openChanges.contains(run.id), let first = TextSurface.position(of: run.range.location, in: textView),
+                  let last = TextSurface.position(of: max(run.range.location, run.range.upperBound - 1), in: textView) else { return nil }
+            return ChangeAnchor(id: run.id, kind: run.kind, top: first.top, bottom: last.bottom, left: first.left, from: run.source.location,
+                                line: run.line, number: index + 1, total: total, summary: run.summary)
+        }
+        onChanges?(open)
     }
 
     /// The file changed (an agent, an accept, the source editor): take the new text. Returns whether it changed.
@@ -465,13 +571,19 @@ final class PreviewView: NSView, AnnotationSurface {
             default: break
             }
         }
+        let open = openRuns()
+        inserts += open.ghosts
         inserts.sort { $0.location > $1.location }
-        let signature = inserts.map { "\($0.id)@\($0.location):\($0.text.string)" }
+        let signature = inserts.map { "\($0.id)@\($0.location):\($0.text.string)" } + open.marks.map { "mark@\($0.range)" }
         if signature != ghosts {
             ghosts = signature
             var built = base
             // `text` is a reference: without a copy the previews would be written into `base` and stay there.
             built.text = NSMutableAttributedString(attributedString: base.text)
+            // Before the previews go in, so that the ranges are those of `base`.
+            for mark in open.marks where mark.range.upperBound <= built.text.length {
+                built.text.addAttributes(mark.attributes, range: mark.range)
+            }
             for insert in inserts { built.insertGhost(insert.text, at: insert.location) }
             model = built
             let selection = textView.selectedRange()
@@ -563,6 +675,7 @@ final class PreviewView: NSView, AnnotationSurface {
                               top: spot.top, bottom: spot.bottom, left: spot.left, row: row(display: last))
         }
         onAnchors?(anchors)
+        reportChanges()
     }
 
     private func reportSelection() {

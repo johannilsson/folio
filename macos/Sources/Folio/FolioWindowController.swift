@@ -25,11 +25,15 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     private static let sourceID = NSToolbarItem.Identifier("source")
     private static let commentsID = NSToolbarItem.Identifier("comments")
     private static let findID = NSToolbarItem.Identifier("find")
+    private static let changesID = NSToolbarItem.Identifier("changes")
 
     // Plain toolbar items, so the system sizes and draws them like any other app's.
     // A toggle shows as on with the filled form of its symbol.
     private let sourceItem = NSToolbarItem(itemIdentifier: EditorWindowController.sourceID)
     private let commentsItem = NSToolbarItem(itemIdentifier: EditorWindowController.commentsID)
+    /// How many changes the file has since its last commit; clicking it goes to the next.
+    private let changesItem = NSToolbarItem(itemIdentifier: EditorWindowController.changesID)
+    private let changesPill = ChangesPill()
     let findItem = NSSearchToolbarItem(itemIdentifier: EditorWindowController.findID)
     /// The search field collapses to its icon by squeezing it to this width, and expands to the item's preferred one.
     private let findWidth: NSLayoutConstraint
@@ -113,6 +117,12 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
             item.action = action
             item.isBordered = true
         }
+        changesPill.target = self
+        changesPill.action = #selector(nextChange(_:))
+        changesItem.view = changesPill
+        changesItem.label = "Changes"
+        scrollHost.preview.onRunsChanged = { [weak self] in self?.syncChangesPill() }
+        scrollHost.source.onChangesChanged = { [weak self] in self?.syncChangesPill() }
         syncButtons()
         scrollHost.preview.linkState = { [weak self] url in self?.linkState(url) ?? .live }
         scrollHost.preview.onLink = { [weak self] url in self?.follow(url) }
@@ -550,6 +560,11 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         sourceItem.toolTip = sourceOn ? "Show the preview" : "Show the markdown source"
         commentsItem.image = commentsImage()
         commentsItem.toolTip = pendingCount == 0 ? "Comments" : "Comments (\(pendingCount))"
+        syncChangesPill()
+    }
+
+    private func syncChangesPill() {
+        changesPill.count = sourceOn ? scrollHost.source.changes.changes.count : scrollHost.preview.changes.runs.count
     }
 
     /// The comments bubble; with pending annotations, a plain bubble with their number inside
@@ -587,7 +602,7 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     // MARK: NSToolbarDelegate
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        leadingToolbarItems + [.flexibleSpace, Self.sourceID, .space, Self.commentsID, .space, Self.findID] + trailingToolbarItems
+        leadingToolbarItems + [.flexibleSpace, Self.changesID, .space, Self.sourceID, .space, Self.commentsID, .space, Self.findID] + trailingToolbarItems
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
@@ -597,6 +612,7 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
                  willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
         switch id {
+        case Self.changesID: return changesItem
         case Self.sourceID: return sourceItem
         case Self.commentsID: return commentsItem
         case Self.findID: return findItem
