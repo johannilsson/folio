@@ -158,7 +158,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // A document or set window coming forward puts the welcome window away.
         center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] note in
             // A commit made elsewhere while the window was behind: the change marks compare with it.
-            (note.object as? NSWindow).flatMap { $0.windowController as? EditorWindowController }?.scrollHost.source.refreshCommitted()
+            MainActor.assumeIsolated {
+                (note.object as? NSWindow).flatMap { $0.windowController as? EditorWindowController }?.scrollHost.source.refreshCommitted()
+            }
             guard (note.object as? NSWindow)?.windowController is EditorWindowController,
                   self?.welcome.window?.isVisible == true else { return }
             self?.welcome.close()

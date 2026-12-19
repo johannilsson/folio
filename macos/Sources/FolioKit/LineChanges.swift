@@ -68,8 +68,9 @@ public struct LineChanges: Equatable, Sendable {
         var tail = 0
         while tail < a.count - head, tail < b.count - head, a[a.count - 1 - tail] == b[b.count - 1 - tail] { tail += 1 }
         let middleA = Array(a[head..<(a.count - tail)]), middleB = Array(b[head..<(b.count - tail)])
-        // The lines alike, as pairs of (committed, now), with one before the start and one past the end.
-        var pairs = [(-1, -1)]
+        // The lines alike, as pairs of (committed, now), with the last alike at the start and the first
+        // alike at the end.
+        var pairs = [(head - 1, head - 1)]
         pairs += Self.matches(middleA, middleB).map { ($0.0 + head, $0.1 + head) }
         pairs.append((a.count - tail, b.count - tail))
         var changes: [LineChange] = []
