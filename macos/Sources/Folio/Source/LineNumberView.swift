@@ -30,8 +30,13 @@ final class LineNumberView: NSView {
 
     private static let font = NSFont.monospacedDigitSystemFont(ofSize: 11, weight: .regular)
     /// The marks' width, and how far they are from the gutter's right edge (the text's inset is beyond it).
-    private static let markWidth: CGFloat = 3
-    private static let markInset: CGFloat = 2
+    private static let markWidth: CGFloat = 2
+    private static let markInset: CGFloat = 3
+    /// The wider bar of a change that is open, which grows to the left from the thin one.
+    private static let openWidth: CGFloat = 3
+    /// How far the numbers (and the "−" of HEAD's lines) end from the gutter's right edge: left of where an open
+    /// change's wider bar reaches, so that the bar is never drawn over a digit.
+    private static let numberInset: CGFloat = markInset + openWidth + 4
 
     override var isFlipped: Bool { true }
 
@@ -110,7 +115,7 @@ final class LineNumberView: NSView {
         func draw(_ number: Int, baseline: CGFloat) {
             let text = NSAttributedString(string: String(number), attributes: attributes)
             let size = text.size()
-            text.draw(at: NSPoint(x: bounds.width - 8 - size.width, y: baseline - Self.font.ascender))
+            text.draw(at: NSPoint(x: bounds.width - Self.numberInset - size.width, y: baseline - Self.font.ascender))
         }
 
         let inContainer = NSRect(x: 0, y: dirtyRect.minY - origin.y, width: container.size.width, height: dirtyRect.height)
@@ -131,17 +136,16 @@ final class LineNumberView: NSView {
             let baseline = lineRect.minY + origin.y + layoutManager.location(forGlyphAt: glyphRange.location).y
             draw(self.number(at: characters.location), baseline: baseline)
         }
-        // HEAD's lines of the changes that are open: a "−" for each, in a red band, with the change's bar through them.
+        // HEAD's lines of the changes that are open: a "−" for each, with the change's bar through them. The numbers are
+        // never tinted: the change's block is in the text area.
         for frame in textView.removedFrames() where frame.top < dirtyRect.maxY && frame.top + frame.height > dirtyRect.minY {
-            AnnotationStyle.removed.withAlphaComponent(0.07).setFill()
-            NSRect(x: 0, y: frame.top, width: bounds.width, height: frame.height).fill()
             let minus = NSAttributedString(string: "−", attributes: [.font: NSFont.systemFont(ofSize: 12, weight: .bold), .foregroundColor: AnnotationStyle.removed])
             for line in frame.lines {
-                minus.draw(at: NSPoint(x: bounds.width - 8 - minus.size().width, y: line.y + (Self.font.ascender - 12 + 3)))
+                minus.draw(at: NSPoint(x: bounds.width - Self.numberInset - minus.size().width, y: line.y + (Self.font.ascender - 12 + 3)))
             }
-            // Lines that were only taken out are a removal, red; lines that were changed, orange, as the change's bar.
-            (frame.block.kind == .deleted ? AnnotationStyle.removed : AnnotationStyle.changed).setFill()
-            NSRect(x: bounds.width - Self.markInset - 7, y: frame.top, width: 7, height: frame.height).fill()
+            // Lines that were only taken out are a removal, red; lines that were changed, grey, as the change's bar.
+            AnnotationStyle.bar(frame.block.kind, .strong).setFill()
+            NSRect(x: bounds.width - Self.markInset - Self.openWidth, y: frame.top, width: Self.openWidth, height: frame.height).fill()
         }
         // After a final newline there is one more, empty, line.
         let extra = layoutManager.extraLineFragmentRect
@@ -161,21 +165,22 @@ final class LineNumberView: NSView {
             let open = index.map(openChanges.contains) ?? false
             // One that is explained (an accepted suggestion, or kept) is faded until it is opened.
             let explained = index.map { states.indices.contains($0) && states[$0] != .unreviewed } ?? false
-            let color = change.kind == .added ? AnnotationStyle.added : AnnotationStyle.changed
-            (explained && !open ? color.withAlphaComponent(0.35) : color).setFill()
-            NSRect(x: open ? bounds.width - Self.markInset - 7 : x, y: top, width: open ? 7 : Self.markWidth, height: (barBottom ?? bottom) - top).fill()
+            let hovered = index != nil && textView?.hoveredId == index
+            AnnotationStyle.bar(change.kind, open || hovered ? .strong : (explained ? .faded : .rest)).setFill()
+            // A 1 pt gap where one run ends and the next starts, so that two runs read as two.
+            let gapTop: CGFloat = changes.change(onLine: line - 1).map { $0 != change } == true ? 1 : 0
+            let gapBottom: CGFloat = changes.change(onLine: line + 1).map { $0 != change } == true ? 1 : 0
+            // Square pieces: a run is drawn a line at a time, and round ends would leave a notch between the lines.
+            NSRect(x: open ? bounds.width - Self.markInset - Self.openWidth : x, y: top + gapTop,
+                   width: open ? Self.openWidth : Self.markWidth,
+                   height: (barBottom ?? bottom) - top - gapTop - gapBottom).fill()
         }
+        /// A short dash across the bar's place where lines were taken out.
         func wedge(at y: CGFloat) {
-            let size: CGFloat = 4
-            let path = NSBezierPath()
-            path.move(to: NSPoint(x: x, y: y - size))
-            path.line(to: NSPoint(x: x + Self.markWidth + size / 2, y: y))
-            path.line(to: NSPoint(x: x, y: y + size))
-            path.close()
-            AnnotationStyle.removed.setFill()
-            path.fill()
+            AnnotationStyle.bar(.deleted).setFill()
+            NSBezierPath(roundedRect: NSRect(x: x - 4, y: y - 1, width: 6, height: 2), xRadius: 1, yRadius: 1).fill()
         }
-        // The wedge is where lines were taken out; once they are open, their red bar says it.
+        // The dash is where lines were taken out; once they are open, their red bar says it.
         func shown(before line: Int) -> Bool {
             changes.deleted(before: line)
                 && !changes.changes.indices.contains { changes.changes[$0].kind == .deleted && changes.changes[$0].lines.lowerBound == line && openChanges.contains($0) }

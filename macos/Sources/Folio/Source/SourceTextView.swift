@@ -76,22 +76,51 @@ final class SourceTextView: NSTextView {
     /// HEAD's words taken out inside a line of an open change: drawn struck through just before character `at`, in
     /// the space `SourceEditorView` leaves there (extra advance after the character before them).
     struct RemovedWords: Equatable {
+        /// Which change it is, as `RemovedBlock.id`.
+        let id: Int
         let at: Int
         let text: String
     }
+
+    /// For how long each change that is opening has been opening (absent: it is open): the room for HEAD's lines and
+    /// words grows, they fade in, and their strike inks in (`ChangeOpening`; `SourceEditorView` moves it, on the window's
+    /// clock).
+    var openFor: [Int: TimeInterval] = [:] {
+        didSet { if openFor != oldValue { needsDisplay = true } }
+    }
+    private func opened(_ id: Int) -> CGFloat { openFor[id].map { CGFloat(ChangeOpening.room($0)) } ?? 1 }
+    private func visible(_ id: Int) -> CGFloat { openFor[id].map { CGFloat(ChangeOpening.words($0)) } ?? 1 }
+    private func arrived(_ id: Int) -> CGFloat { openFor[id].map { CGFloat(ChangeOpening.added($0)) } ?? 1 }
+    private func struck(_ id: Int) -> CGFloat { openFor[id].map { CGFloat(ChangeOpening.strike($0)) } ?? 1 }
 
     var removedWords: [RemovedWords] = [] {
         didSet { if removedWords != oldValue { needsDisplay = true } }
     }
 
-    /// The lines of the change whose card the mouse is over: tinted.
+    /// A change that is open: its lines (without the line break) are inside one block, with HEAD's lines above them.
+    struct OpenRun: Equatable {
+        let id: Int
+        let kind: LineChange.Kind
+        let range: NSRange
+    }
+
+    var openRuns: [OpenRun] = [] {
+        didSet { if openRuns != oldValue { needsDisplay = true } }
+    }
+
+    /// The change under the mouse (its bar, its lines or its card): its block is stronger, and one that is not open
+    /// gets one over its `hoveredRange`, of the colour of its `hoveredKind`.
+    var hoveredId: Int? {
+        didSet { if hoveredId != oldValue { needsDisplay = true } }
+    }
     var hoveredRange: NSRange? {
         didSet { if hoveredRange != oldValue { needsDisplay = true } }
     }
+    var hoveredKind = LineChange.Kind.changed
 
     /// The words an open change has that are new, in the file's UTF-16 offsets: underlined in green.
-    var addedWords: [NSRange] = [] {
-        didSet { if addedWords != oldValue { needsDisplay = true } }
+    var addedWords: [(id: Int, range: NSRange)] = [] {
+        didSet { needsDisplay = true }
     }
 
     /// A little room between HEAD's struck words and what follows them.
@@ -358,15 +387,15 @@ final class SourceTextView: NSTextView {
         }
         let paragraph = TextZoom.scaled(MarkdownHighlighter.paragraph, by: AppConfig.textZoom).mutableCopy() as! NSMutableParagraphStyle
         paragraph.firstLineHeadIndent = x
-        // In the suggestion's colour with no tint, slightly heavier than the text; an insert is underlined too.
+        // In the green of an addition, slightly heavier than the text; an insert is underlined too.
         let base = font ?? NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
         var attributes: [NSAttributedString.Key: Any] = [
             .font: NSFont(descriptor: base.fontDescriptor.addingAttributes([.traits: [NSFontDescriptor.TraitKey.weight: NSFont.Weight.semibold]]), size: base.pointSize) ?? base,
-            .foregroundColor: AnnotationStyle.suggestion, .paragraphStyle: paragraph,
+            .foregroundColor: AnnotationStyle.added, .paragraphStyle: paragraph,
         ]
         if suggestion.insert {
             attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
-            attributes[.underlineColor] = AnnotationStyle.suggestion
+            attributes[.underlineColor] = AnnotationStyle.added
         }
         let storage = NSTextStorage(string: suggestion.text.replacingOccurrences(of: "\n", with: " "), attributes: attributes)
         let own = NSLayoutManager()
@@ -406,20 +435,21 @@ final class SourceTextView: NSTextView {
             room[laid.end] = max(room[laid.end] ?? 0, laid.past)
         }
         for block in removedBlocks {
-            room[block.after, default: 0] += removedHeights(of: block).reduce(0, +)
+            room[block.after, default: 0] += removedHeights(of: block).reduce(0, +) * opened(block.id)
         }
         return room
     }
 
     // MARK: HEAD's lines of an open change
 
-    private func removedText(_ line: String) -> NSAttributedString {
+    /// `strike` is how much of the red strike is drawn (it inks in while a change opens): its strength.
+    private func removedText(_ line: String, strike: CGFloat = 1) -> NSAttributedString {
         let paragraph = TextZoom.scaled(MarkdownHighlighter.paragraph, by: AppConfig.textZoom)
         return NSAttributedString(string: line, attributes: [
             .font: font ?? NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular),
-            .foregroundColor: AnnotationStyle.removed,
+            .foregroundColor: NSColor.labelColor.withAlphaComponent(0.5),
             .strikethroughStyle: NSUnderlineStyle.single.rawValue,
-            .strikethroughColor: AnnotationStyle.removed.withAlphaComponent(0.7),
+            .strikethroughColor: AnnotationStyle.removed.withAlphaComponent(0.75 * strike),
             .paragraphStyle: paragraph,
         ])
     }
@@ -439,14 +469,15 @@ final class SourceTextView: NSTextView {
         return removedBlocks.compactMap { block in
             guard block.after < string.utf16.count else { return nil }
             let heights = removedHeights(of: block)
-            let total = heights.reduce(0, +)
+            // While it opens the room is only part of the lines' height, which are drawn cut off by it.
+            let total = heights.reduce(0, +) * opened(block.id)
             let glyph = layoutManager.glyphIndexForCharacter(at: block.after)
             // The room is at the end of the line's fragment: after any room for a suggestion's text.
             let bottom = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).maxY + origin.y
             var y = bottom - total
             var lines: [(text: NSAttributedString, y: CGFloat, height: CGFloat)] = []
             for (line, height) in zip(block.lines, heights) {
-                lines.append((removedText(line), y, height))
+                lines.append((removedText(line, strike: struck(block.id)), y, height))
                 y += height
             }
             return (block, bottom - total, total, lines)
@@ -457,28 +488,43 @@ final class SourceTextView: NSTextView {
     private func drawRemoved(in rect: NSRect) {
         guard let layoutManager, let container = textContainer else { return }
         let origin = textContainerOrigin
-        if let range = hoveredRange, range.upperBound <= string.utf16.count, range.length > 0 {
-            var box = layoutManager.boundingRect(forGlyphRange: layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil), in: container)
-            box.origin.x += origin.x
-            box.origin.y += origin.y
-            AnnotationStyle.changed.withAlphaComponent(0.14).setFill()
-            NSBezierPath(roundedRect: box.insetBy(dx: -6, dy: -2), xRadius: 4, yRadius: 4).fill()
+        let frames = removedFrames()
+        // The change under the mouse is one faint block inside the text area: the gutter and its numbers are never tinted.
+        func block(top: CGFloat, bottom: CGFloat) {
+            let box = NSRect(x: origin.x - 6, y: top - 2, width: container.size.width + 12, height: bottom - top + 4)
+            guard box.intersects(rect) else { return }
+            AnnotationStyle.band.setFill()
+            NSBezierPath(roundedRect: box, xRadius: 6, yRadius: 6).fill()
         }
-        for frame in removedFrames() where NSRect(x: 0, y: frame.top, width: bounds.width, height: frame.height).intersects(rect) {
-            AnnotationStyle.removed.withAlphaComponent(0.07).setFill()
-            NSBezierPath(roundedRect: NSRect(x: origin.x - 4, y: frame.top, width: container.size.width + 8, height: frame.height), xRadius: 4, yRadius: 4).fill()
+        func lines(of range: NSRange) -> (top: CGFloat, bottom: CGFloat)? {
+            guard range.length > 0, range.upperBound <= string.utf16.count else { return nil }
+            let found = layoutManager.boundingRect(forGlyphRange: layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil), in: container)
+            return (found.minY + origin.y, found.maxY + origin.y)
+        }
+        // A change that is not open, under the mouse: its lines. An open one is shown by its bar in the gutter alone.
+        if let id = hoveredId, !openRuns.contains(where: { $0.id == id }), let range = hoveredRange, let own = lines(of: range) {
+            block(top: own.top, bottom: own.bottom)
+        }
+        for frame in frames where NSRect(x: 0, y: frame.top, width: bounds.width, height: frame.height).intersects(rect) {
+            // While it opens, the lines come out of the room as it grows, fading in.
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(rect: NSRect(x: 0, y: frame.top, width: bounds.width, height: frame.height)).addClip()
+            NSGraphicsContext.current?.cgContext.setAlpha(visible(frame.block.id))
             for line in frame.lines {
                 line.text.draw(with: NSRect(x: origin.x + container.lineFragmentPadding, y: line.y, width: container.size.width, height: line.height),
                                options: [.usesLineFragmentOrigin])
             }
+            NSGraphicsContext.restoreGraphicsState()
         }
         let characters = string as NSString
         func blank(_ index: Int) -> Bool {
             guard let scalar = Unicode.Scalar(characters.character(at: index)) else { return false }
             return CharacterSet.whitespacesAndNewlines.contains(scalar)
         }
-        AnnotationStyle.added.setFill()
-        for added in addedWords where added.upperBound <= string.utf16.count && added.length > 0 {
+        for (id, added) in addedWords where added.upperBound <= string.utf16.count && added.length > 0 {
+            // The new words take their green last, once the strike through the old ones has begun to land.
+            // A hairline at half strength, as the design has it: the green of the words does the talking.
+            AnnotationStyle.added.withAlphaComponent(0.5 * arrived(id)).setFill()
             let glyphs = layoutManager.glyphRange(forCharacterRange: added, actualCharacterRange: nil)
             // One underline for each line the words are on, from the first of them to the last, not under the blank
             // space where a line wraps.
@@ -488,13 +534,14 @@ final class SourceTextView: NSTextView {
                 while part.length > 0, blank(part.upperBound - 1) { part.length -= 1 }
                 guard part.length > 0 else { return }
                 let box = layoutManager.boundingRect(forGlyphRange: layoutManager.glyphRange(forCharacterRange: part, actualCharacterRange: nil), in: container)
-                NSRect(x: box.minX + origin.x, y: box.maxY + origin.y - 3, width: box.width, height: 2).fill()
+                NSRect(x: box.minX + origin.x, y: box.maxY + origin.y - 2.5, width: box.width, height: 1).fill()
             }
         }
         // HEAD's words inside a line, in the space left after the character before them.
         for words in removedWords where words.at > 0 && words.at <= string.utf16.count {
             let before = layoutManager.glyphIndexForCharacter(at: words.at - 1)
             let line = layoutManager.lineFragmentRect(forGlyphAt: before, effectiveRange: nil)
+            // The words keep their room from the start: they come into view where they are, and the text does not slide.
             let gap = ghostWidth(words.text)
             let width = gap - Self.ghostPadding
             // The gap ends where the next character starts; at the end of the text, where the last one does.
@@ -503,19 +550,20 @@ final class SourceTextView: NSTextView {
                 let next = layoutManager.glyphIndexForCharacter(at: words.at)
                 if layoutManager.lineFragmentRect(forGlyphAt: next, effectiveRange: nil) == line { end = layoutManager.location(forGlyphAt: next).x + line.minX }
             }
-            let text = removedText(words.text)
+            let text = removedText(words.text, strike: struck(words.id))
             let font = text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
             let top = line.minY + origin.y
             let band = NSRect(x: origin.x + end - gap - 1, y: top, width: width + 2, height: line.height - (room?.drawn[layoutManager.characterRange(forGlyphRange: NSRange(location: before, length: 1), actualGlyphRange: nil).upperBound - 1] ?? 0))
             guard band.intersects(rect) else { continue }
-            AnnotationStyle.removed.withAlphaComponent(0.1).setFill()
+            AnnotationStyle.removed.withAlphaComponent(0.1 * visible(words.id)).setFill()
             band.fill()
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(rect: band).addClip()
+            NSGraphicsContext.current?.cgContext.setAlpha(visible(words.id))
             text.draw(at: NSPoint(x: origin.x + end - gap, y: top + layoutManager.location(forGlyphAt: before).y - (font?.ascender ?? 0)))
+            NSGraphicsContext.restoreGraphicsState()
         }
     }
-
-    /// How far the band behind the caret's line stops short of the text view's right edge (which already stops short of the pane).
-    private static let bandGap: CGFloat = 4
 
     /// A soft band behind the line the caret is on, and a marker where a suggestion would insert text.
     override func drawBackground(in rect: NSRect) {
@@ -539,9 +587,9 @@ final class SourceTextView: NSTextView {
                 line = span
             }
             if !line.isEmpty {
-                // Short of the right edge, where the comments pane starts: the band and the cards are not to touch.
+                // The same edges as a change's block, inside the text area: clear of the gutter and of the comments pane.
                 AnnotationStyle.accent.withAlphaComponent(0.08).setFill()
-                let band = NSRect(x: 0, y: line.minY + origin.y, width: max(0, bounds.width - Self.bandGap), height: line.height)
+                let band = NSRect(x: origin.x - 6, y: line.minY + origin.y, width: textContainer.size.width + 12, height: line.height)
                 if band.intersects(rect) { NSBezierPath(roundedRect: band, xRadius: 4, yRadius: 4).fill() }
             }
         }
@@ -553,7 +601,7 @@ final class SourceTextView: NSTextView {
             if point >= string.utf16.count {
                 x = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: textContainer).maxX + origin.x
             }
-            AnnotationStyle.suggestion.setFill()
+            AnnotationStyle.added.setFill()
             NSRect(x: x - 1, y: line.minY + origin.y + 3, width: 2, height: line.height - 6).fill()
         }
     }

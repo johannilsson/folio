@@ -20,12 +20,30 @@ enum AnnotationStyle {
     /// Changed in the file since the last commit (design/tokens.json `diff`): red and green mean only this, in the bars
     /// beside the text and in what an open change shows.
     static let added = AppConfig.color(\.diffAdded)
-    static let changed = AppConfig.color(\.diffChanged)
     static let removed = AppConfig.color(\.diffRemoved)
 
-    /// A suggestion's marks in the text: struck words, the words it would put in, an insert's line. In this colour with
-    /// no tint behind: a tint in the accent is the selection.
-    static let suggestion = AppConfig.color(\.suggestion)
+    /// How loud a change's bar is: quiet at rest, faded when something explains it, full when it is hovered, open or
+    /// under the caret.
+    enum Emphasis { case rest, faded, strong }
+
+    /// A change's bar beside the text, at half strength: a reworded line is the label colour (so only what is new is
+    /// green, and a file with many edits has no stripe of orange), a removal is red.
+    static func bar(_ kind: LineChange.Kind, _ emphasis: Emphasis = .rest) -> NSColor {
+        let (rest, faded, strong): (CGFloat, CGFloat, CGFloat) = switch kind {
+        case .added: (0.55, 0.25, 0.9)
+        case .changed: (0.2, 0.1, 0.55)
+        case .deleted: (0.6, 0.25, 0.9)
+        }
+        let alpha = emphasis == .rest ? rest : (emphasis == .faded ? faded : strong)
+        return (kind == .changed ? NSColor.labelColor : (kind == .added ? added : removed)).withAlphaComponent(alpha)
+    }
+
+    /// The faint band behind the lines of a change that is hovered: the accent, as the caret's band.
+    static let band = accent.withAlphaComponent(0.04)
+
+    /// A suggestion takes words out in the red of a removal and puts in the green of an addition, in lines (struck,
+    /// underlined) and not blocks; only the one in focus gets a tint.
+    static let suggestionTint: CGFloat = 0.12
 
     /// Comments and highlights: a tint of this behind the words.
     static let comment = AppConfig.color(\.comment)

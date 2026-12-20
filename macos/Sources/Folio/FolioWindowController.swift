@@ -278,6 +278,32 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         if let spot = scrollHost.preview.goToChange(forward: forward) { scrollHost.reveal(top: CGFloat(spot.top), bottom: CGFloat(spot.bottom)) }
     }
 
+    /// Go ▸ Toggle Change: the change at the caret opens in place, or closes.
+    @objc func toggleChange(_ sender: Any?) {
+        if mode == .source { scrollHost.source.toggleChangeAtCaret() } else { scrollHost.preview.toggleChangeAtCaret() }
+    }
+
+    /// Go ▸ Keep Change and Revert Change: what the card's buttons do, for the change at the caret, open or not.
+    @objc func keepChange(_ sender: Any?) { annotations.keepChangeAtCaret() }
+    @objc func revertChange(_ sender: Any?) { annotations.revertChangeAtCaret() }
+
+    /// View ▸ Show All Changes: every change since the last commit opens in place, or, when they all are open, they
+    /// shut. What is open is shared by the preview and the source (`AnnotationController`), so setting it on the one
+    /// that is showing is enough.
+    @objc func toggleAllChanges(_ sender: Any?) {
+        let ids = allChangeIDs
+        let open = Set(ids)
+        if mode == .source {
+            scrollHost.source.openChanges = scrollHost.source.openChanges == open ? [] : open
+        } else {
+            scrollHost.preview.openChanges = scrollHost.preview.openChanges == open ? [] : open
+        }
+    }
+
+    private var allChangeIDs: [Int] {
+        mode == .source ? scrollHost.source.runs.runs.map(\.id) : scrollHost.preview.changes.runs.map(\.id)
+    }
+
     /// Reads the committed file again for the change marks of the source and the preview, if HEAD moved.
     func refreshCommitted() {
         scrollHost.source.refreshCommitted()
@@ -445,7 +471,16 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         case #selector(toggleCommentsInline(_:)):
             item.state = commentsInline ? .on : .off
             return !commentsOn
-        case #selector(nextChange(_:)), #selector(previousChange(_:)):
+        case #selector(keepChange(_:)):
+            return annotations.changeAtCaret?.state == .unreviewed
+        case #selector(revertChange(_:)):
+            return annotations.changeAtCaret != nil
+        case #selector(toggleAllChanges(_:)):
+            let ids = Set(allChangeIDs)
+            let open = mode == .source ? scrollHost.source.openChanges : scrollHost.preview.openChanges
+            item.title = !ids.isEmpty && open == ids ? "Hide All Changes" : "Show All Changes"
+            return !ids.isEmpty
+        case #selector(nextChange(_:)), #selector(previousChange(_:)), #selector(toggleChange(_:)):
             return mode == .source ? !scrollHost.source.changes.changes.isEmpty : !scrollHost.preview.changes.runs.isEmpty
         case #selector(biggerText(_:)):
             return TextZoom.bigger(AppConfig.textZoom) != nil

@@ -172,24 +172,22 @@ final class PreviewView: NSView, AnnotationSurface {
         rebuild()
     }
 
-    /// What opening the runs in place changes in the text: the added words underlined and the run tinted
-    /// (the file's ranges of `base`), and the words taken out put back, struck through, as ghosts that are
-    /// not in the file. Diff text is clearly not a suggestion's preview (which is in the suggestion colour): added
-    /// words keep the text colour, underlined in the diff's green, and taken-out words are struck in its red.
+    /// What opening the runs in place changes in the text: the added words in green (the file's ranges of `base`),
+    /// and the words taken out put back, faded and struck in red, as ghosts that are not in the file. The run's band
+    /// is drawn by the text view.
     private func openRuns() -> (marks: [(range: NSRange, attributes: [NSAttributedString.Key: Any])], ghosts: [(location: Int, id: String, text: NSAttributedString)]) {
         var marks: [(range: NSRange, attributes: [NSAttributedString.Key: Any])] = []
         var ghosts: [(location: Int, id: String, text: NSAttributedString)] = []
         let all = makeChanges(in: base).runs.filter { openChanges.contains($0.id) }
         let text = markdown as NSString
         for run in all {
-            let color = run.kind == .added ? AnnotationStyle.added : (run.kind == .deleted ? AnnotationStyle.removed : AnnotationStyle.changed)
-            if run.source.length > 0, let shown = base.displayRange(forSource: run.source) {
-                marks.append((shown, [.backgroundColor: color.withAlphaComponent(0.08)]))
-            }
             let diff = run.wordDiff(in: markdown)
             for added in WordDiff.words(in: diff.added, of: markdown) {
                 guard let shown = base.displayRange(forSource: added) else { continue }
-                marks.append((shown, [.underlineStyle: NSUnderlineStyle.single.rawValue, .underlineColor: AnnotationStyle.added]))
+                // Green, with a hairline at half strength under it, as the source has.
+                marks.append((shown, [.foregroundColor: AnnotationStyle.added, .folioAdded: run.id,
+                                      .underlineStyle: NSUnderlineStyle.single.rawValue,
+                                      .underlineColor: AnnotationStyle.added.withAlphaComponent(0.5)]))
             }
             for (number, removed) in diff.removed.enumerated() {
                 var shownText = WordDiff.shown(removed.text)
@@ -197,14 +195,15 @@ final class PreviewView: NSView, AnnotationSurface {
                 if let last = shownText.last, !last.isWhitespace, diff.added.contains(where: { $0.location == removed.at }) {
                     shownText += "\u{2009}"
                 }
-                let atLineStart = removed.at == 0 || text.character(at: removed.at - 1) == 0x0A
+                // Words taken out at the start of a line, or of a table's cell, go before the text that is there now; a
+                // position that snapped back to the end of the cell before it would put them in the wrong column.
+                let atLineStart = removed.at == 0 || text.character(at: removed.at - 1) == 0x0A || base.startsShownText(atSource: removed.at)
                 guard !shownText.isEmpty, let at = base.displayLocation(forSource: removed.at, end: !atLineStart) else { continue }
                 var attributes: [NSAttributedString.Key: Any] = [
                     .font: NSFont.systemFont(ofSize: PreviewBuilder.bodySize * AppConfig.textZoom),
-                    .foregroundColor: AnnotationStyle.removed,
+                    .foregroundColor: NSColor.labelColor.withAlphaComponent(0.5),
                     .strikethroughStyle: NSUnderlineStyle.single.rawValue,
-                    .strikethroughColor: AnnotationStyle.removed,
-                    .backgroundColor: AnnotationStyle.removed.withAlphaComponent(0.08),
+                    .strikethroughColor: AnnotationStyle.removed.withAlphaComponent(0.75),
                     .folioGhost: "change:\(run.id):\(number)",
                 ]
                 if let style = ghostStyle(at: at) { attributes[.paragraphStyle] = style }
@@ -221,6 +220,18 @@ final class PreviewView: NSView, AnnotationSurface {
         let caret = textView.selectedRange().location
         guard let run = changes.step(from: forward ? openChanges.max() : openChanges.min(), caret: caret, forward: forward) else { return nil }
         return open(run)
+    }
+
+    /// Go ▸ Toggle Change: the run the caret is in (or the next one after it) opens, or closes; the others stay as they are.
+    func toggleChangeAtCaret() {
+        if let run = runAtCaret() { toggleChange(run.id) }
+    }
+
+    /// The run the caret is in, or the next one after it.
+    func runAtCaret() -> PreviewChanges.Run? {
+        let caret = textView.selectedRange().location
+        return changes.runs.first(where: { NSLocationInRange(caret, $0.range) || caret == $0.range.upperBound })
+            ?? changes.step(from: nil, caret: caret, forward: true)
     }
 
     /// Opens `run` and closes the others; returns where it is.
@@ -605,9 +616,9 @@ final class PreviewView: NSView, AnnotationSurface {
         var inserts: [(location: Int, id: String, text: NSAttributedString)] = []
         for annotation in pending {
             guard let range = sourceRanges[annotation.id], let replacement = annotation.replacement, !replacement.isEmpty else { continue }
-            // The words a suggestion would put in: in the suggestion's colour, slightly heavier than the text, with no
+            // The words a suggestion would put in: in the green of an addition, slightly heavier than the text, with no
             // tint behind (a tint in the accent is the selection).
-            let tint = AnnotationStyle.suggestion
+            let tint = AnnotationStyle.added
             var attributes: [NSAttributedString.Key: Any] = [
                 .font: NSFont.systemFont(ofSize: PreviewBuilder.bodySize * AppConfig.textZoom, weight: .medium),
                 .foregroundColor: tint,
@@ -670,6 +681,7 @@ final class PreviewView: NSView, AnnotationSurface {
         model.text.enumerateAttribute(.folioGhost, in: NSRange(location: 0, length: model.text.length)) { value, range, _ in
             if let id = value as? String { ghostRanges[id] = range }
         }
+        startOpening()
         ranges = [:]
         for annotation in pending {
             guard let range = sourceRanges[annotation.id] else { continue }
@@ -686,6 +698,67 @@ final class PreviewView: NSView, AnnotationSurface {
         applyMarks()
         reportAnchors()
         reportSelection()
+    }
+
+    // MARK: opening a change
+
+    /// The runs that are open as of the last rebuild, and when each of those still opening started.
+    private var shownOpen: Set<Int> = []
+    private var opening: [Int: TimeInterval] = [:]
+
+    /// A run that was just opened starts shut: the words taken out take no room yet, are not seen, and have no strike.
+    /// They come in beats (`ChangeOpening`) on the window's clock; one that was open stays as it is.
+    private func startOpening() {
+        let arrived = openChanges.subtracting(shownOpen)
+        shownOpen = openChanges
+        opening = opening.filter { openChanges.contains($0.key) }
+        if let clock = motionClock, !arrived.isEmpty, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let start = clock.run(self) { [weak self] in self?.stepOpening() ?? false }
+            for id in arrived { opening[id] = start }
+        }
+        styleOpening()
+    }
+
+    private func stepOpening() -> Bool {
+        styleOpening()
+        relayout()
+        reportAnchors()
+        reportChanges()
+        return !opening.isEmpty
+    }
+
+    /// Sets how the runs that are opening look at this moment: the old words (how visible they are, and how strongly
+    /// the strike is drawn) and the new ones (how far they have taken their green). The old words keep their room from
+    /// the start: they come into view where they are.
+    private func styleOpening() {
+        guard let clock = motionClock, let storage = textView.textStorage, !opening.isEmpty else { return }
+        storage.beginEditing()
+        var beats: [Int: (words: Double, strike: Double, added: Double)] = [:]
+        for (id, start) in opening {
+            let elapsed = clock.now - start
+            if elapsed >= ChangeOpening.length {
+                opening[id] = nil
+                beats[id] = (1, 1, 1)
+            } else {
+                beats[id] = (ChangeOpening.words(elapsed), ChangeOpening.strike(elapsed), ChangeOpening.added(elapsed))
+            }
+        }
+        for (id, beat) in beats {
+            for (key, range) in ghostRanges where key.hasPrefix("change:\(id):") && range.upperBound <= storage.length && range.length > 0 {
+                storage.addAttributes([
+                    .foregroundColor: NSColor.labelColor.withAlphaComponent(0.5 * beat.words),
+                    .strikethroughColor: AnnotationStyle.removed.withAlphaComponent(0.75 * beat.strike),
+                ], range: range)
+            }
+        }
+        storage.enumerateAttribute(.folioAdded, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+            guard let id = value as? Int, let beat = beats[id] else { return }
+            let plain = NSColor.labelColor.usingColorSpace(.sRGB) ?? .labelColor
+            let green = AnnotationStyle.added.usingColorSpace(.sRGB) ?? AnnotationStyle.added
+            storage.addAttribute(.foregroundColor, value: plain.blended(withFraction: CGFloat(beat.added), of: green) ?? green, range: range)
+            storage.addAttribute(.underlineColor, value: AnnotationStyle.added.withAlphaComponent(0.5 * CGFloat(beat.added)), range: range)
+        }
+        storage.endEditing()
     }
 
     /// The paragraph style for a suggestion's preview put in at `location`: that of the paragraph it goes into,

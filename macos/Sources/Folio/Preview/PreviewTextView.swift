@@ -163,19 +163,20 @@ final class PreviewTextView: NSTextView {
         drawChanges(in: rect, left: left)
     }
 
-    /// A tint over the text of the run in `hoveredChange`.
+    /// A faint band of the accent behind the lines of a run that is hovered, from its bar to the column's edge. An open
+    /// run is shown by its bar alone.
     private func drawChangeHighlight() {
-        guard let id = hoveredChange, let run = changes.runs.first(where: { $0.id == id }), run.range.length > 0,
-              let storage = textStorage, run.range.upperBound <= storage.length, let layoutManager, let container = textContainer else { return }
-        let origin = textContainerOrigin
-        var found = layoutManager.boundingRect(forGlyphRange: layoutManager.glyphRange(forCharacterRange: run.range, actualCharacterRange: nil), in: container)
-        found.origin.x += origin.x
-        found.origin.y += origin.y
-        color(of: run).withAlphaComponent(0.16).setFill()
-        NSBezierPath(roundedRect: found.insetBy(dx: -6, dy: -3), xRadius: 5, yRadius: 5).fill()
+        guard let container = textContainer else { return }
+        let right = textContainerOrigin.x + container.size.width - columnInset + 8
+        for (run, bar) in changeBars() where run.range.length > 0 && run.id == hoveredChange {
+            let band = NSRect(x: bar.minX - 8, y: bar.minY - 4, width: right - (bar.minX - 8), height: bar.height + 8)
+            AnnotationStyle.band.setFill()
+            NSBezierPath(roundedRect: band, xRadius: 6, yRadius: 6).fill()
+        }
     }
 
-    private static let barWidth: CGFloat = 3
+    private static let barWidth: CGFloat = 2
+    private static let openBarWidth: CGFloat = 3
 
     /// Where each run's bar is: down the lines of the run (their text, not the room under them for inline
     /// cards; lines side by side, a table's cells, and close together join up), or for a deletion that is
@@ -183,7 +184,7 @@ final class PreviewTextView: NSTextView {
     private func changeBars() -> [(run: PreviewChanges.Run, rect: NSRect)] {
         guard let storage = textStorage, let layoutManager, !changes.runs.isEmpty else { return [] }
         let origin = textContainerOrigin
-        let x = origin.x + columnInset - 14
+        let x = origin.x + columnInset - 22
         var bars: [(run: PreviewChanges.Run, rect: NSRect)] = []
         for run in changes.runs where run.range.upperBound <= storage.length {
             if run.kind == .deleted && run.range.length == 0 {
@@ -191,7 +192,8 @@ final class PreviewTextView: NSTextView {
                 let glyph = layoutManager.glyphIndexForCharacter(at: atEnd ? storage.length - 1 : run.range.location)
                 let line = layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
                 let y = (atEnd ? line.maxY : line.minY) + origin.y
-                bars.append((run, NSRect(x: x, y: y - 4, width: Self.barWidth + 2, height: 8)))
+                // A short dash across the bar's place, between the paragraphs.
+                bars.append((run, NSRect(x: x - 3, y: y - 5, width: 8, height: 10)))
                 continue
             }
             // One bar from the run's first line to its last, with no break at the gaps between its paragraphs.
@@ -208,38 +210,20 @@ final class PreviewTextView: NSTextView {
         return bars
     }
 
-    private func color(of run: PreviewChanges.Run) -> NSColor {
-        switch run.kind {
-        case .added: AnnotationStyle.added
-        case .changed: AnnotationStyle.changed
-        case .deleted: AnnotationStyle.removed
-        }
-    }
-
-    /// The bars and wedges of `changes`, a little left of the column. An open run's bar is wider and outlined.
+    /// The bars and dashes of `changes`, a little left of the column: quiet at rest, full when the run is hovered or
+    /// open (then 3 pt), faded when something explains it.
     private func drawChanges(in rect: NSRect, left: CGFloat) {
         for (run, found) in changeBars() where found.insetBy(dx: -4, dy: -4).intersects(rect) {
-            var color = color(of: run)
-            // Explained (an accepted suggestion, or kept by the reader): the bar is faded until the run is opened.
-            if run.state != .unreviewed, !openChanges.contains(run.id) { color = color.withAlphaComponent(0.35) }
-            if openChanges.contains(run.id) {
-                // Solid and wider, in a soft ring of the same colour.
-                let drawn = found.insetBy(dx: -2, dy: 0).offsetBy(dx: -1, dy: 0)
-                color.withAlphaComponent(0.22).setFill()
-                NSBezierPath(roundedRect: drawn.insetBy(dx: -3, dy: -3), xRadius: 6, yRadius: 6).fill()
-                color.setFill()
-                NSBezierPath(roundedRect: drawn, xRadius: 3.5, yRadius: 3.5).fill()
-            } else if run.kind == .deleted && run.range.length == 0 {
-                let path = NSBezierPath()
-                path.move(to: NSPoint(x: found.minX, y: found.minY))
-                path.line(to: NSPoint(x: found.maxX, y: found.midY))
-                path.line(to: NSPoint(x: found.minX, y: found.maxY))
-                path.close()
-                color.setFill()
-                path.fill()
+            let open = openChanges.contains(run.id)
+            let emphasis: AnnotationStyle.Emphasis = open || run.id == hoveredChange ? .strong
+                : (run.state != .unreviewed ? .faded : .rest)
+            AnnotationStyle.bar(run.kind, open ? .strong : emphasis).setFill()
+            if run.kind == .deleted && run.range.length == 0 {
+                NSBezierPath(roundedRect: NSRect(x: found.minX, y: found.midY - 1, width: found.width, height: 2), xRadius: 1, yRadius: 1).fill()
             } else {
-                color.setFill()
-                found.fill()
+                var bar = found
+                if open { bar.origin.x -= 1; bar.size.width = Self.openBarWidth }
+                NSBezierPath(roundedRect: bar, xRadius: 1, yRadius: 1).fill()
             }
         }
     }

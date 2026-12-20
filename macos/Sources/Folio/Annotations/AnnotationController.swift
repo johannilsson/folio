@@ -669,6 +669,20 @@ final class AnnotationController {
         if let spot { host.reveal(top: CGFloat(spot.top), bottom: CGFloat(spot.bottom)) }
     }
 
+    /// The change at the caret in the view that is showing (or the next one after it), for Go ▸ Keep Change and
+    /// Revert Change: they act on it open or not.
+    var changeAtCaret: PreviewChanges.Run? { preview === surface ? preview.runAtCaret() : source.runAtCaret() }
+
+    /// Go ▸ Keep Change: as the card's Keep, for a change nothing explains yet.
+    func keepChangeAtCaret() {
+        if let run = changeAtCaret, run.state == .unreviewed { keep(run.id) }
+    }
+
+    /// Go ▸ Revert Change: as the card's Revert.
+    func revertChangeAtCaret() {
+        if let run = changeAtCaret { revert(run.id) }
+    }
+
     /// Revert: the change's lines are put back as committed, in the view that is showing.
     private func revert(_ id: Int) {
         if preview === surface { preview.revertChange(id) } else { source.revertChange(id) }
@@ -1140,6 +1154,8 @@ final class AnnotationController {
         if flags.isEmpty, event.keyCode == 53 {
             if form != nil { cancelForm(refocusPage: true); return true }
             if focusedID != nil { changingFocus { focusedID = nil }; return true }
+            // Last, Esc shuts the changes that are open in place (the preview's set is the source's too).
+            if !preview.openChanges.isEmpty { preview.openChanges = []; return true }
         }
         return false
     }

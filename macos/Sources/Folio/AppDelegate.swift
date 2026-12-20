@@ -417,6 +417,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             comments.keyEquivalentModifierMask = [.command, .shift]
             let inline = m.addItem(withTitle: "Comments Inline", action: #selector(EditorWindowController.toggleCommentsInline(_:)), keyEquivalent: "i")
             inline.keyEquivalentModifierMask = [.command, .option]
+            // Every change since the last commit open in place at once, or all shut again.
+            // ⇧⌘D: ⌥⌘D is the system's Show Dock.
+            let allChanges = m.addItem(withTitle: "Show All Changes", action: #selector(EditorWindowController.toggleAllChanges(_:)), keyEquivalent: "d")
+            allChanges.keyEquivalentModifierMask = [.command, .shift]
             // Xcode's keys for folding code: ⌥⌘← and ⌥⌘→. Holding ⇧ turns each into its All form, as in Xcode.
             let left = String(Character(UnicodeScalar(NSLeftArrowFunctionKey)!))
             let right = String(Character(UnicodeScalar(NSRightArrowFunctionKey)!))
@@ -455,6 +459,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             next.keyEquivalentModifierMask = [.option, .command]
             let previous = m.addItem(withTitle: "Previous Change", action: #selector(EditorWindowController.previousChange(_:)), keyEquivalent: up)
             previous.keyEquivalentModifierMask = [.option, .command]
+            // Opens the change at the caret in place, or closes it; beside the keys that go from change to change.
+            let toggle = m.addItem(withTitle: "Toggle Change", action: #selector(EditorWindowController.toggleChange(_:)), keyEquivalent: "\r")
+            toggle.keyEquivalentModifierMask = [.option, .command]
+            // What the card's buttons do, without opening it. Revert has no key: it is chosen on purpose.
+            let keep = m.addItem(withTitle: "Keep Change", action: #selector(EditorWindowController.keepChange(_:)), keyEquivalent: "k")
+            keep.keyEquivalentModifierMask = [.option, .command]
+            m.addItem(withTitle: "Revert Change", action: #selector(EditorWindowController.revertChange(_:)), keyEquivalent: "")
             m.addItem(.separator())
             m.addItem(withTitle: "Go to Line…", action: #selector(EditorWindowController.goToLine(_:)), keyEquivalent: "l")
         }

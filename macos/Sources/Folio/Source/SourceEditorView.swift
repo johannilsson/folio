@@ -10,7 +10,9 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     static let gutterWidth: CGFloat = 44
     /// Room between the text and the comments pane beside it.
     static let paneGap: CGFloat = 24
-    private static let insets = NSSize(width: 8, height: 16)
+    /// The room round the text. The width also keeps the block of an open change, and the caret's band, which are
+    /// wider than the text by a few points, clear of the gutter's bar and of the comments pane.
+    private static let insets = NSSize(width: 18, height: 16)
     private static let saveDelay: TimeInterval = 0.3
 
     let textView = SourceTextView()
@@ -287,6 +289,18 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         showOpenChanges()
     }
 
+    /// Go ▸ Toggle Change: the run the caret is in (or the next one after it) opens, or closes; the others stay as they are.
+    func toggleChangeAtCaret() {
+        if let run = runAtCaret() { toggleChange(run.id) }
+    }
+
+    /// The run the caret is in, or the next one after it.
+    func runAtCaret() -> PreviewChanges.Run? {
+        let caret = textView.selectedRange().location
+        return runs.runs.first(where: { NSLocationInRange(caret, $0.source) || caret == $0.source.upperBound })
+            ?? runs.step(from: nil, caret: caret, forward: true)
+    }
+
     /// The space left after a character for HEAD's words that were taken out just after it, by the character's offset:
     /// what the text view was given last.
     private var gaps: [Int: CGFloat] = [:]
@@ -300,7 +314,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         lineNumbers.openChanges = open
         var blocks: [SourceTextView.RemovedBlock] = []
         var words: [SourceTextView.RemovedWords] = []
-        var added: [NSRange] = []
+        var added: [(id: Int, range: NSRange)] = []
         let starts = lineNumbers.lineStarts
         let text = textView.string as NSString
         func offset(ofLine line: Int) -> Int { line < starts.count ? starts[line] : text.length }
@@ -308,21 +322,54 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
             guard let run = runs.run(id: id), run.source.upperBound <= text.length else { continue }
             let diff = SourceDiff(committed: run.committed, now: run.source.length > 0 ? text.substring(with: run.source) : "",
                                   at: run.source.location, in: textView.string)
-            added += diff.added
-            words += diff.inline.map { .init(at: $0.at, text: $0.text) }
+            added += diff.added.map { (id: id, range: $0) }
+            words += diff.inline.map { .init(id: id, at: $0.at, text: $0.text) }
             for lines in diff.whole {
                 // Above the first line there is no line to leave room after: not shown yet.
                 let before = offset(ofLine: lines.line)
                 if before > 0 { blocks.append(.init(id: id, kind: run.kind, after: before - 1, lines: lines.lines)) }
             }
         }
+        // A change that is just opening starts shut and opens over `CardMotion.open`; one that was open stays as it is.
+        let arrived = open.subtracting(shownOpen)
+        shownOpen = open
+        opening = opening.filter { open.contains($0.key) }
+        textView.openFor = textView.openFor.filter { open.contains($0.key) }
+        if let clock = motionClock, !arrived.isEmpty, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            for id in arrived { textView.openFor[id] = 0 }
+            let start = clock.run(self) { [weak self] in self?.stepOpening() ?? false }
+            for id in arrived { opening[id] = start }
+        }
         textView.removedBlocks = blocks
+        textView.openRuns = open.sorted().compactMap { id in runs.run(id: id).map { .init(id: $0.id, kind: $0.kind, range: $0.range) } }
         textView.removedWords = words
         textView.addedWords = added
         fitGaps(for: words)
         fitSuggestions()
         lineNumbers.needsDisplay = true
         reportChanges()
+    }
+
+    /// The changes that are open (as of the last `showOpenChanges`), and when each of those still opening started.
+    private var shownOpen: Set<Int> = []
+    private var opening: [Int: TimeInterval] = [:]
+
+    /// A frame of the opening: the room, and the struck words' space, grow, and the text below moves with them.
+    private func stepOpening() -> Bool {
+        guard let clock = motionClock else { return false }
+        for (id, start) in opening {
+            let elapsed = clock.now - start
+            if elapsed >= ChangeOpening.length {
+                opening[id] = nil
+                textView.openFor[id] = nil
+            } else {
+                textView.openFor[id] = elapsed
+            }
+        }
+        fitSuggestions()
+        lineNumbers.needsDisplay = true
+        reportChanges()
+        return !opening.isEmpty
     }
 
     // MARK: the cards of open changes
@@ -400,7 +447,10 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
 
     /// The mouse is over the card of the run `id` (or none): its lines are tinted, as the text of an annotation is.
     func hoverChange(_ id: Int?) {
-        textView.hoveredRange = id.flatMap { runs.run(id: $0)?.range }
+        let run = id.flatMap { runs.run(id: $0) }
+        textView.hoveredId = run?.id
+        textView.hoveredRange = run?.range
+        textView.hoveredKind = run?.kind ?? .changed
     }
 
     /// Selects the words of the run, for a comment on them. Returns whether it has any.

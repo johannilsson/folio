@@ -15,9 +15,6 @@ final class ChangesPill: NSButton {
     init() {
         super.init(frame: .zero)
         isBordered = false
-        wantsLayer = true
-        layer?.cornerRadius = 11
-        layer?.backgroundColor = AnnotationStyle.changed.withAlphaComponent(0.16).cgColor
         isHidden = true
         setAccessibilityIdentifier("changes-pill")
         toolTip = "Open the next change since the last commit"
@@ -27,8 +24,21 @@ final class ChangesPill: NSButton {
 
     private static func title(_ count: Int) -> NSAttributedString {
         NSAttributedString(string: "\(count) unreviewed", attributes: [
-            .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: AnnotationStyle.changed,
+            .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: AnnotationStyle.accent,
         ])
+    }
+
+    /// The tint is drawn here, each time, and not set once on the layer: a colour of the theme resolved at creation
+    /// would stay the one the window opened with when the theme or the appearance changes.
+    override func draw(_ dirtyRect: NSRect) {
+        AnnotationStyle.accent.withAlphaComponent(0.16).setFill()
+        NSBezierPath(roundedRect: bounds, xRadius: 11, yRadius: 11).fill()
+        super.draw(dirtyRect)
+    }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        needsDisplay = true
     }
 
     override var intrinsicContentSize: NSSize {

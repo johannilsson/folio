@@ -127,13 +127,8 @@ final class ChangeCardView: NSView {
         didSet { if motionAlpha != oldValue { alphaValue = motionAlpha } }
     }
 
-    private var color: NSColor {
-        switch change.kind {
-        case .added: AnnotationStyle.added
-        case .changed: AnnotationStyle.changed
-        case .deleted: AnnotationStyle.removed
-        }
-    }
+    /// The card's mark is its change's bar.
+    private var color: NSColor { AnnotationStyle.bar(change.kind, isHovered ? .strong : .rest) }
 
     func update(_ change: ChangeAnchor) {
         self.change = change
