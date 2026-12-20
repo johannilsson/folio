@@ -87,15 +87,11 @@ enum AnnotationStyle {
     static let timeFont = NSFont.systemFont(ofSize: 11)
     static let bodyFont = NSFont.systemFont(ofSize: 12)
 
-    /// Card text greys. On the light card the system's lighter greys wash out, so light mode reads
-    /// one step darker than dark mode: what a card says, the note under its rule, and its times and counts.
-    static let bodyColor = byAppearance(light: .labelColor, dark: .secondaryLabelColor)
-    static let noteColor = byAppearance(light: .secondaryLabelColor, dark: .tertiaryLabelColor)
-    static let metaColor = byAppearance(light: .secondaryLabelColor, dark: .tertiaryLabelColor)
-
-    private static func byAppearance(light: NSColor, dark: NSColor) -> NSColor {
-        NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light }
-    }
+    /// Card text greys: what a card says, the note under its rule, and its times and counts. The same in
+    /// light and dark: the system's tertiary grey is about 2:1 on a dark card in every theme, too faint to read.
+    static let bodyColor = NSColor.labelColor
+    static let noteColor = NSColor.secondaryLabelColor
+    static let metaColor = NSColor.secondaryLabelColor
 
     // MARK: people
 
