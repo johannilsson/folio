@@ -74,6 +74,10 @@ pub fn since(sidecar: &Sidecar, since: Option<&str>, exclude_author: Option<&str
     let wanted = |author: &str| exclude_author.is_none_or(|x| author != x);
     let mut out = Vec::new();
     for a in &sidecar.annotations {
+        // The reader's own marks on changes are not news for an agent.
+        if a.kind == AnnotationKind::Reviewed {
+            continue;
+        }
         if newer(&a.created) && wanted(&a.author) {
             out.push(Change {
                 author: Some(a.author.clone()),
@@ -239,6 +243,17 @@ mod tests {
         )
         .unwrap();
         assert_eq!(keys(&since(&s, None, None)), ["new_annotation:n1", "new_annotation:n2"]);
+    }
+
+    #[test]
+    fn the_readers_marks_on_changes_are_not_news_for_an_agent() {
+        let s: Sidecar = serde_json::from_str(
+            r#"{"version":1,"annotations":[
+              {"id":"r1","kind":"reviewed","source":"local","author":"me","context_before":"x","target":"y","created":"2026-01-01T10:00:00Z","resolved":true,"resolved_as":"accepted","resolved_at":"2026-01-01T10:00:00Z"}
+            ]}"#,
+        )
+        .unwrap();
+        assert!(since(&s, None, None).is_empty());
     }
 
     #[test]

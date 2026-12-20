@@ -79,16 +79,20 @@ enum TextSurface {
             func between(_ plain: CGFloat, _ stronger: CGFloat) -> CGFloat { plain + (stronger - plain) * strong }
             switch annotation.kind {
             case .comment, .highlight:
-                var look = MarkLook(background: MarkLook.Paint(.purple, alpha(between(0.22, 0.42))))
+                // Comments and highlights keep a tint, in the theme's comment colour.
+                var look = MarkLook(background: MarkLook.Paint(.comment, alpha(between(0.22, 0.42))))
                 if strong > 0.01 {
-                    look.underline = MarkLook.Line(style: NSUnderlineStyle.thick.rawValue, paint: MarkLook.Paint(.purple, alpha(strong)))
+                    look.underline = MarkLook.Line(style: NSUnderlineStyle.thick.rawValue, paint: MarkLook.Paint(.comment, alpha(strong)))
                 }
                 mark(look, range)
             case .replace, .delete:
-                var look = MarkLook(background: MarkLook.Paint(.red, alpha(between(0.12, 0.28))),
-                                    strikethrough: MarkLook.Line(style: NSUnderlineStyle.single.rawValue, paint: MarkLook.Paint(.red, alpha(1))))
+                // A suggestion is lines, not a block: the words it would take out are struck with a 2 px line in the
+                // red of a removal (a delete is underlined as well). Only the one in focus gets a tint.
+                var look = MarkLook(strikethrough: MarkLook.Line(style: NSUnderlineStyle.thick.rawValue,
+                                                                 paint: MarkLook.Paint(.removed, alpha(between(0.75, 1)))))
+                if strong > 0.01 { look.background = MarkLook.Paint(.removed, alpha(strong * AnnotationStyle.suggestionTint)) }
                 if annotation.kind == .delete {
-                    look.underline = MarkLook.Line(style: NSUnderlineStyle.single.rawValue, paint: MarkLook.Paint(.red, alpha(1)))
+                    look.underline = MarkLook.Line(style: NSUnderlineStyle.single.rawValue, paint: MarkLook.Paint(.removed, alpha(between(0.75, 1))))
                 }
                 mark(look, range)
             case .insert:
@@ -101,7 +105,11 @@ enum TextSurface {
             mark(MarkLook(background: MarkLook.Paint(.accent, 0.18)), pendingRange)
         }
         for ghost in ghosts {
-            runs.append(MarkRuns.Run(range: ghost.range, look: MarkLook(background: MarkLook.Paint(.green, ghost.alpha))))
+            // The words a suggestion would put in, when it is in focus or under the mouse: underlined and tinted green.
+            let focus = min(1, ghost.alpha / 0.3)
+            runs.append(MarkRuns.Run(range: ghost.range, look: MarkLook(background: MarkLook.Paint(.added, focus * AnnotationStyle.suggestionTint),
+                                                                        underline: MarkLook.Line(style: NSUnderlineStyle.single.rawValue,
+                                                                                                 paint: MarkLook.Paint(.added, focus)))))
         }
         // Removing the marks over the whole text has the whole text drawn again: a frame draws again only
         // where they changed.
@@ -272,17 +280,15 @@ final class MarkPainter {
 /// How a run of a mark looks: its background, and the lines through it and under it.
 private struct MarkLook: Hashable {
     enum Tint: Hashable {
-        /// `accent` is the theme's accent (its diagrams' accent).
-        case purple, red, green, accent
-
-        private static let themeAccent = AnnotationStyle.accent
+        /// `comment`, `added` and `removed` are the theme's (design/tokens.json); `accent` is its diagrams' accent.
+        case comment, added, removed, accent
 
         var color: NSColor {
             switch self {
-            case .purple: return .systemPurple
-            case .accent: return Self.themeAccent
-            case .red: return .systemRed
-            case .green: return .systemGreen
+            case .comment: return AnnotationStyle.comment
+            case .added: return AnnotationStyle.added
+            case .removed: return AnnotationStyle.removed
+            case .accent: return AnnotationStyle.accent
             }
         }
     }

@@ -3,6 +3,8 @@ import Foundation
 /// What an annotation proposes. A kind this app does not know still loads, and is written back as it was.
 public enum AnnotationKind: Codable, Equatable {
     case replace, delete, insert, highlight, comment
+    /// The reader kept a change in the file since its last commit (`PreviewChanges`). Written by the app, resolved.
+    case reviewed
     case unknown(String)
 
     public init(name: String) {
@@ -12,6 +14,7 @@ public enum AnnotationKind: Codable, Equatable {
         case "insert": self = .insert
         case "highlight": self = .highlight
         case "comment": self = .comment
+        case "reviewed": self = .reviewed
         default: self = .unknown(name)
         }
     }
@@ -24,6 +27,7 @@ public enum AnnotationKind: Codable, Equatable {
         case .insert: return "insert"
         case .highlight: return "highlight"
         case .comment: return "comment"
+        case .reviewed: return "reviewed"
         case .unknown(let name): return name
         }
     }

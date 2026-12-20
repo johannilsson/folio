@@ -10,6 +10,9 @@ pub enum AnnotationKind {
     Insert,
     Comment,
     Highlight,
+    /// The reader looked at a change in the file since its last commit and kept it. Written by the app, already
+    /// resolved: `target` is the changed text (none for text taken out: the point is after `context_before`).
+    Reviewed,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -40,6 +43,7 @@ impl std::fmt::Display for AnnotationKind {
             Self::Insert => write!(f, "insert"),
             Self::Comment => write!(f, "comment"),
             Self::Highlight => write!(f, "highlight"),
+            Self::Reviewed => write!(f, "reviewed"),
         }
     }
 }

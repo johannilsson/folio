@@ -23,7 +23,16 @@ pub enum Edit {
         author: String,
         source: AnnotationSource,
     },
-    /// Undo of `AddComment`.
+    /// The reader kept a change in the file since its last commit. The entry is written already resolved,
+    /// so it is nobody's to deal with; `target` is the changed text, none for text taken out. Its id and
+    /// time are assigned here. Undo is `Remove`.
+    MarkReviewed {
+        context_before: String,
+        #[serde(default)]
+        target: Option<String>,
+        author: String,
+    },
+    /// Undo of `AddComment` and `MarkReviewed`.
     Remove { id: String },
     /// A reply on a thread. Its id and time are assigned here.
     Reply {
@@ -85,6 +94,24 @@ pub fn apply(mut sidecar: Sidecar, edit: Edit) -> Result<Edited, String> {
                 None,
                 Some(comment),
             ));
+            created = Some(id);
+        }
+        Edit::MarkReviewed { context_before, target, author } => {
+            let id = fresh_id(|c| sidecar.annotations.iter().any(|a| a.id == c), "ann_");
+            let mut entry = Annotation::pending(
+                id.clone(),
+                AnnotationKind::Reviewed,
+                AnnotationSource::Local,
+                author,
+                context_before,
+                target,
+                None,
+                None,
+            );
+            entry.resolved = true;
+            entry.resolved_as = Some(ResolvedAs::Accepted);
+            entry.resolved_at = Some(entry.created.clone());
+            sidecar.annotations.push(entry);
             created = Some(id);
         }
         Edit::Remove { id } => {
@@ -180,6 +207,26 @@ mod tests {
         assert_eq!(ann.comment.as_deref(), Some("note"));
         let out = apply(added.sidecar, Edit::Remove { id }).unwrap().sidecar;
         assert_eq!(out.annotations.len(), 2);
+    }
+
+    #[test]
+    fn a_change_marked_reviewed_is_written_resolved_and_removing_it_undoes_the_mark() {
+        let added = apply(sidecar(), edit(r#"{"op":"mark_reviewed","context_before":"a ","target":"b","author":"me"}"#)).unwrap();
+        let id = added.id.clone().unwrap();
+        let ann = added.sidecar.annotations.last().unwrap();
+        assert_eq!(ann.kind, AnnotationKind::Reviewed);
+        // Nobody's to deal with: resolved from the start, so it is never pending.
+        assert!(ann.resolved && ann.resolved_at.is_some());
+        assert_eq!((ann.target.as_deref(), ann.context_before.as_str()), (Some("b"), "a "));
+        assert_eq!(added.sidecar.annotations.iter().filter(|a| !a.resolved).count(), 2);
+        // Written as "reviewed" and read back the same.
+        let text = serde_json::to_string(&added.sidecar).unwrap();
+        assert!(text.contains(r#""kind":"reviewed""#));
+        assert_eq!(serde_json::from_str::<Sidecar>(&text).unwrap().annotations.last().unwrap().kind, AnnotationKind::Reviewed);
+        assert_eq!(apply(added.sidecar, Edit::Remove { id }).unwrap().sidecar.annotations.len(), 2);
+        // Text taken out has no target: the point after the words before it.
+        let point = apply(sidecar(), edit(r#"{"op":"mark_reviewed","context_before":"a ","author":"me"}"#)).unwrap();
+        assert_eq!(point.sidecar.annotations.last().unwrap().target, None);
     }
 
     #[test]

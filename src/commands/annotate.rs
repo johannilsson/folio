@@ -113,6 +113,8 @@ pub(crate) fn validate_fields(
                 anyhow::bail!("--target is required for kind 'highlight'");
             }
         }
+        // `parse_kind` never gives it: only the app marks a change reviewed.
+        AnnotationKind::Reviewed => anyhow::bail!("kind 'reviewed' is written by the app, when a change is marked reviewed"),
     }
     Ok(())
 }

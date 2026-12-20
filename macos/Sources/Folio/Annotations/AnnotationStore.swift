@@ -97,6 +97,25 @@ final class AnnotationStore {
         return record(id: id, before: nil)
     }
 
+    /// The reader keeps a change in the file since its last commit: a mark on its text, written resolved, so it
+    /// is never pending. `target` is nil for text that was taken out.
+    @discardableResult
+    func markReviewed(contextBefore: String, target: String?) throws -> Entry {
+        var edit: [String: Any] = ["op": "mark_reviewed", "context_before": contextBefore, "author": "me"]
+        if let target { edit["target"] = target }
+        let id = try perform(edit)
+        guard let id else { throw RustError(description: "the change was marked reviewed, but the library returned no id for it") }
+        return record(id: id, before: nil)
+    }
+
+    /// Takes a mark off a change: it counts as unreviewed again.
+    @discardableResult
+    func unmarkReviewed(_ id: String) throws -> Entry {
+        let before = rawAnnotation(id)
+        try perform(["op": "remove", "id": id])
+        return record(id: id, before: before)
+    }
+
     @discardableResult
     func reply(to id: String, body: String) throws -> Entry {
         let before = rawAnnotation(id)
