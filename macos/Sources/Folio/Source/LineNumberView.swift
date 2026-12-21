@@ -123,6 +123,11 @@ final class LineNumberView: NSView {
         let marks = !changes.changes.isEmpty
         layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { lineRect, usedRect, _, glyphRange, _ in
             let characters = layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
+            // A block drawn as a picture: its first number, a "⋮" and its last, in the picture's room, with the bar of its changes.
+            if let swap = textView.swapped.first(where: { NSLocationInRange(characters.location, $0.range) }) {
+                if characters.location == swap.range.location { self.drawSwapped(swap, top: lineRect.minY + origin.y, bottom: lineRect.maxY + origin.y, draw: draw) }
+                return
+            }
             let startsLine = characters.location == 0
                 || (textView.string as NSString).character(at: characters.location - 1) == 0x0A
             // The text's own lines, not the room under them for inline cards.
@@ -152,6 +157,26 @@ final class LineNumberView: NSView {
         if !extra.isEmpty, extra.maxY + origin.y > dirtyRect.minY, extra.minY + origin.y < dirtyRect.maxY, length > 0 {
             if marks { drawMarks(line: lineStarts.count - 1, startsLine: true, top: extra.minY + origin.y, bottom: extra.maxY + origin.y) }
             draw(lineStarts.count, baseline: extra.minY + origin.y + (extra.height + Self.font.ascender) / 2)
+        }
+    }
+
+    /// The numbers of a block that is a picture, from `top` to `bottom`: the first line's, a "⋮" and the last line's (one
+    /// number for one line). `draw` puts a number on a baseline. The bar is of the first of its lines that changed.
+    private func drawSwapped(_ swap: SourceTextView.Swapped, top: CGFloat, bottom: CGFloat, draw: (Int, CGFloat) -> Void) {
+        let first = line(at: swap.range.location), last = line(at: max(swap.range.location, swap.range.upperBound - 1))
+        let step: CGFloat = 13
+        let baseline = top + SourcePictures.Fit.margin + Self.font.ascender
+        draw(first + 1, baseline)
+        if last > first {
+            if last > first + 1 {
+                let dots = NSAttributedString(string: "⋮", attributes: [.font: Self.font, .foregroundColor: NSColor.tertiaryLabelColor])
+                dots.draw(at: NSPoint(x: bounds.width - Self.numberInset - dots.size().width, y: baseline + step - Self.font.ascender))
+            }
+            draw(last + 1, baseline + 2 * step)
+        }
+        if !changes.changes.isEmpty {
+            let changed = (first...last).first { changes.change(onLine: $0) != nil } ?? first
+            drawMarks(line: changed, startsLine: true, top: top, bottom: bottom)
         }
     }
 

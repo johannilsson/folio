@@ -59,6 +59,11 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     /// Room after lines for the cards under them, when the cards are inline.
     private let room = InlineRoom()
     private let tables = TableScroller()
+    /// The diagrams and images written in the text (`SourcePictures`), worked out each time it is styled.
+    private var pictureBlocks: [SourcePicture] = []
+    /// The pictures had, by `PreviewAsset.key`, and those asked for (a picture that could not be had is not asked for again).
+    private var pictures: [String: NSImage] = [:]
+    private var requestedPictures: Set<String> = []
     /// New marks lighting up and gone ones fading out.
     private let marks = MarkMotion()
     /// What the marks drew last, so that their motion draws again only what changed.
@@ -101,6 +106,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         ranges = [:]
         pending = []
         pendingRange = nil
+        pictures = [:]
+        requestedPictures = []
         marks.reset()
         replace(with: (try? document.readFile()) ?? "", keepingSelection: false)
         refreshCommitted()
@@ -226,6 +233,75 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         lineNumbers.lineStarts = starts
         updateChanges()
         applyMarks()
+        pictureBlocks = SourcePictures.find(in: storage.string)
+        showPictures()
+    }
+
+    // MARK: pictures in place of their lines
+
+    private var isDark: Bool {
+        effectiveAppearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua
+    }
+
+    /// Draws each diagram and image of the text as a picture in place of the lines that write it, except where the caret
+    /// is (`SourcePictures.opens`). The lines stay in the text, with no room and no ink, and the first has the picture's
+    /// room. A picture that is not had yet, or cannot be, leaves its lines as they are.
+    private func showPictures() {
+        guard let container = textView.textContainer, container.size.width > 0 else { return }
+        let base = document?.file.deletingLastPathComponent()
+        let selection = textView.selectedRange()
+        let width = container.size.width - 2 * container.lineFragmentPadding
+        var keys: Set<String> = []
+        var swaps: [SourceTextView.Swapped] = []
+        for block in pictureBlocks {
+            guard let asset = block.asset(base: base, plantUML: AppConfig.renderPlantUML) else { continue }
+            keys.insert(asset.key)
+            // What is being edited is not asked for: it would be drawn again with each key typed.
+            guard !SourcePictures.opens(block, selection: selection) else { continue }
+            guard let image = pictures[asset.key] else {
+                if requestedPictures.insert(asset.key).inserted { fetch(asset) }
+                continue
+            }
+            let fit = SourcePictures.Fit(image: image.size, diagram: block.isDiagram, captioned: !block.caption.isEmpty, width: width, zoom: AppConfig.textZoom)
+            swaps.append(.init(range: block.range, image: image, fit: fit, diagram: block.isDiagram, caption: block.caption, label: block.label))
+        }
+        // Pictures of text that is gone are forgotten, so a long session of edits to a diagram does not keep them all.
+        pictures = pictures.filter { keys.contains($0.key) }
+        requestedPictures.formIntersection(keys)
+        textView.swapped = swaps
+        if room.setSwapped(swaps.map { .init(range: $0.range, height: $0.fit.slot) }, in: textView) {
+            lineNumbers.needsDisplay = true
+            relayout()
+            reportAnchors()
+        }
+    }
+
+    private func fetch(_ asset: PreviewAsset) {
+        Task { @MainActor [weak self] in
+            guard let self, let image = await asset.load(dark: isDark) else { return }
+            pictures[asset.key] = image
+            showPictures()
+        }
+    }
+
+    /// Diagrams are drawn in a look, so a change of appearance draws them again.
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        drawDiagramsAgain()
+    }
+
+    /// The theme changed (Folio ▸ Settings…): diagrams are drawn in it again.
+    func themeChanged() {
+        textView.needsDisplay = true
+        drawDiagramsAgain()
+    }
+
+    private func drawDiagramsAgain() {
+        let base = document?.file.deletingLastPathComponent()
+        for block in pictureBlocks {
+            guard case .mermaid = block.kind, let asset = block.asset(base: base, plantUML: false), pictures[asset.key] != nil else { continue }
+            fetch(asset)
+        }
     }
 
     // MARK: change marks
@@ -532,6 +608,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         textView.frame = NSRect(x: Self.gutterWidth, y: 0, width: textWidth, height: max(textView.frame.height, 1))
         // The width moves where a suggestion's text wraps.
         _ = room.setDrawn(textView.drawnRoom(), in: textView)
+        // The width moves how big the pictures are.
+        showPictures()
         let height = contentHeight(minHeight: minHeight)
         textView.frame.size.height = height
         lineNumbers.frame = NSRect(x: 0, y: 0, width: Self.gutterWidth, height: height)
@@ -623,6 +701,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
 
     func textViewDidChangeSelection(_ notification: Notification) {
         reportSelection()
+        // The caret going into a diagram or an image gives its lines back; coming out puts the picture back.
+        showPictures()
     }
 
     private func annotation(hovering index: Int?) -> String? {

@@ -111,6 +111,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTo
             // A new colour, so the window does not keep the one it resolved before.
             window.backgroundColor = AppConfig.color(\.background)
             editor.scrollHost.preview.themeChanged()
+            editor.scrollHost.source.themeChanged()
         }
     }
 

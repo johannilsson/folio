@@ -9,13 +9,31 @@ final class SourceLayoutManager: NSLayoutManager {
         super.fillBackgroundRectArray(rectArray, count: rectCount, forCharacterRange: charRange, color: color)
     }
 
+    /// The lines drawn as a picture (`SourceTextView.swapped`): they are in the text and are not drawn.
+    var hidden: [NSRange] = []
+
     // What is drawn keeps to the text: a table scrolled sideways (`TableScroller`) is cut at its edges.
     override func drawGlyphs(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
-        clipped(at: origin) { super.drawGlyphs(forGlyphRange: glyphsToShow, at: origin) }
+        clipped(at: origin) { shown(glyphsToShow).forEach { super.drawGlyphs(forGlyphRange: $0, at: origin) } }
     }
 
     override func drawBackground(forGlyphRange glyphsToShow: NSRange, at origin: NSPoint) {
-        clipped(at: origin) { super.drawBackground(forGlyphRange: glyphsToShow, at: origin) }
+        clipped(at: origin) { shown(glyphsToShow).forEach { super.drawBackground(forGlyphRange: $0, at: origin) } }
+    }
+
+    /// `glyphs` without those of the hidden lines.
+    private func shown(_ glyphs: NSRange) -> [NSRange] {
+        var pieces = [glyphs]
+        for range in hidden {
+            let cut = glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+            pieces = pieces.flatMap { piece -> [NSRange] in
+                let overlap = NSIntersectionRange(piece, cut)
+                guard overlap.length > 0 else { return [piece] }
+                return [NSRange(location: piece.location, length: overlap.location - piece.location),
+                        NSRange(location: overlap.upperBound, length: piece.upperBound - overlap.upperBound)].filter { $0.length > 0 }
+            }
+        }
+        return pieces
     }
 
     private func clipped(at origin: NSPoint, _ draw: () -> Void) {
@@ -117,6 +135,59 @@ final class SourceTextView: NSTextView {
         didSet { if hoveredRange != oldValue { needsDisplay = true } }
     }
     var hoveredKind = LineChange.Kind.changed
+
+    /// A diagram or an image drawn in place of the lines that write it (`SourcePictures`) while the caret is not in
+    /// them. The lines stay in the text, with no room and no ink; the first line's room is the picture's.
+    struct Swapped: Equatable {
+        let range: NSRange
+        let image: NSImage
+        let fit: SourcePictures.Fit
+        let diagram: Bool
+        let caption: String
+        /// What the hint on hover says it is.
+        let label: String
+    }
+
+    /// The picture the pointer is over: it shows a hint that its source is one click away.
+    private var hoveredSwap: Int? {
+        didSet { if hoveredSwap != oldValue { needsDisplay = true } }
+    }
+
+    private func swapUnder(_ point: NSPoint) -> Int? {
+        guard let layoutManager else { return nil }
+        let origin = textContainerOrigin
+        return swapped.firstIndex { swap in
+            let slot = layoutManager.lineFragmentRect(forGlyphAt: layoutManager.glyphIndexForCharacter(at: swap.range.location), effectiveRange: nil)
+            return point.y >= slot.minY + origin.y && point.y < slot.maxY + origin.y
+        }
+    }
+
+    /// The hint over a picture: the code mark and what it is, at the top right of its frame (or of an image), over a
+    /// background of the text's, so that it reads over any picture.
+    private func drawHint(_ label: String, in area: NSRect) {
+        let text = NSAttributedString(string: "‹› \(label)", attributes: [.font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor])
+        let size = text.size()
+        let chip = NSRect(x: area.maxX - size.width - 16 - 6, y: area.minY + 6, width: size.width + 16, height: 20)
+        NSGraphicsContext.saveGraphicsState()
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(0.25)
+        shadow.shadowBlurRadius = 6
+        shadow.shadowOffset = NSSize(width: 0, height: -2)
+        shadow.set()
+        NSColor.textBackgroundColor.setFill()
+        NSBezierPath(roundedRect: chip, xRadius: 6, yRadius: 6).fill()
+        NSGraphicsContext.restoreGraphicsState()
+        text.draw(at: NSPoint(x: chip.minX + 8, y: chip.midY - size.height / 2))
+    }
+
+    var swapped: [Swapped] = [] {
+        didSet {
+            guard swapped != oldValue else { return }
+            (layoutManager as? SourceLayoutManager)?.hidden = swapped.map(\.range)
+            hoveredSwap = nil
+            needsDisplay = true
+        }
+    }
 
     /// The words an open change has that are new, in the file's UTF-16 offsets: underlined in green.
     var addedWords: [(id: Int, range: NSRange)] = [] {
@@ -263,6 +334,7 @@ final class SourceTextView: NSTextView {
 
     override func mouseMoved(with event: NSEvent) {
         super.mouseMoved(with: event)
+        hoveredSwap = swapUnder(convert(event.locationInWindow, from: nil))
         onHover?(TextSurface.character(at: convert(event.locationInWindow, from: nil), in: self))
         if event.modifierFlags.contains(.command), link(at: event.locationInWindow) != nil { NSCursor.pointingHand.set() }
     }
@@ -283,6 +355,7 @@ final class SourceTextView: NSTextView {
 
     override func mouseExited(with event: NSEvent) {
         super.mouseExited(with: event)
+        hoveredSwap = nil
         onHover?(nil)
     }
 
@@ -606,8 +679,46 @@ final class SourceTextView: NSTextView {
         }
     }
 
+    /// Each swapped block's picture, in the room its first line has: a diagram centred in a frame, an image at the left
+    /// with its alt text under it.
+    private func drawSwapped(in dirtyRect: NSRect) {
+        guard let layoutManager, let container = textContainer else { return }
+        let origin = textContainerOrigin
+        let left = origin.x + container.lineFragmentPadding
+        let width = container.size.width - 2 * container.lineFragmentPadding
+        for (index, swap) in swapped.enumerated() {
+            let slot = layoutManager.lineFragmentRect(forGlyphAt: layoutManager.glyphIndexForCharacter(at: swap.range.location), effectiveRange: nil)
+            let top = slot.minY + origin.y + SourcePictures.Fit.margin
+            guard slot.height > 0, top < dirtyRect.maxY, slot.maxY + origin.y > dirtyRect.minY else { continue }
+            var picture = NSRect(origin: .zero, size: swap.fit.size)
+            var hint = NSRect.zero
+            if swap.diagram {
+                let frame = NSRect(x: left, y: top, width: width, height: swap.fit.size.height + 2 * SourcePictures.Fit.padding)
+                hint = frame
+                NSColor.separatorColor.setStroke()
+                let outline = NSBezierPath(roundedRect: frame.insetBy(dx: 0.5, dy: 0.5), xRadius: 8, yRadius: 8)
+                outline.lineWidth = 1
+                outline.stroke()
+                picture.origin = NSPoint(x: frame.midX - picture.width / 2, y: frame.minY + SourcePictures.Fit.padding)
+            } else {
+                picture.origin = NSPoint(x: left, y: top)
+                hint = picture
+            }
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(roundedRect: picture, xRadius: 6, yRadius: 6).addClip()
+            swap.image.draw(in: picture, from: .zero, operation: .sourceOver, fraction: 1, respectFlipped: true, hints: nil)
+            NSGraphicsContext.restoreGraphicsState()
+            if !swap.diagram, !swap.caption.isEmpty {
+                NSAttributedString(string: swap.caption, attributes: [.font: NSFont.systemFont(ofSize: 11 * AppConfig.textZoom), .foregroundColor: NSColor.secondaryLabelColor])
+                    .draw(at: NSPoint(x: left, y: picture.maxY + 4))
+            }
+            if index == hoveredSwap { drawHint(swap.label, in: hint) }
+        }
+    }
+
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
+        drawSwapped(in: dirtyRect)
         drawTableBars(in: dirtyRect)
         for suggestion in suggestions {
             guard let laid = laid(suggestion), laid.lines.contains(where: { $0.intersects(dirtyRect) }) else { continue }

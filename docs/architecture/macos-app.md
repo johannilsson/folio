@@ -75,6 +75,11 @@ See [the native preview](preview.md).
   - `MarkdownHighlighter.tables` finds the tables; `TableScroll` (FolioKit) is how far one may scroll and where it goes to show the caret.
   - `TableScroller` keeps how far each table is scrolled. `TableContainer` gives a table's row room past the edge, moved left by that much, and `SourceLayoutManager` clips what it draws to the text.
   - `SourceTextView` scrolls a table on a sideways scroll over it, and to the caret when it moves past the edge.
+- A ` ```mermaid ` or ` ```plantuml ` block, and an image alone on its line, is drawn as a picture in place of its lines until the caret (or a selection) is in it; then the lines come back, and the picture returns when the caret leaves ("swap in place", chosen over the other designs for being the simplest).
+  - `SourcePictures` in FolioKit is the rule: which lines are a picture, when the caret opens one (`opens`; the start of the line after the block is not in it), and how big it is and how much room it needs (`Fit`).
+  - The lines stay in the text. `InlineRoom.swapped` gives the first line's fragment the picture's room and the others one point, and `SourceLayoutManager.hidden` leaves their glyphs undrawn, so anchors, the caret and undo still work on the real text. `SourceTextView.drawSwapped` draws the picture; `LineNumberView` shows the block's first number, a "⋮" and its last.
+  - Pictures come from `PreviewAsset.load`, as in the preview. A block whose picture is not had (a mistake in the diagram, no PlantUML, a missing file) stays as text. A block being edited is not drawn again with each key: it is asked for when the caret leaves.
+  - While the pointer is over a picture, a chip at its top right (`‹› mermaid`, `SourceTextView.drawHint`) says it has source behind it; a click anywhere on the picture opens it.
 - It writes the file itself (debounced, `Document.writeFile`).
 - It reloads on outside changes unless there are unsaved edits. Then the save asks whether to keep the typing or the file.
 - It anchors with `Rust.anchor(raw: true)` against its own text.
