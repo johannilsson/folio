@@ -14,6 +14,7 @@ A weekly review of design drift and maintainability in Folio. Each run adds a da
 | [2026-11-30](2026-11-30.md) | Stable | The `folio://` resolution and dead-link rules are still written in both Rust and Swift | [#164](https://github.com/johannilsson/folio/issues/164) | [#148](https://github.com/johannilsson/folio/issues/148) |
 | [2026-12-07](2026-12-07.md) | Stable | The `folio://` resolution and dead-link rules are still written in both Rust and Swift | [#177](https://github.com/johannilsson/folio/issues/177) | none |
 | [2026-12-14](2026-12-14.md) | Worsening | The `folio://` resolution and dead-link rules are still written in both Rust and Swift; new: card motion state and the lost-place rule live in `AnnotationController` | [#196](https://github.com/johannilsson/folio/issues/196)–[#198](https://github.com/johannilsson/folio/issues/198) | none |
+| [2026-12-21](2026-12-21.md) | Worsening | Change review (open runs, the committed text and their rules) is written twice, in `PreviewView` and `SourceEditorView` | [#207](https://github.com/johannilsson/folio/issues/207) | none |
 
 ## How to read a review
 
