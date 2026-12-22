@@ -284,8 +284,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     /// A change's bar in the gutter was tapped (the index of its run, as the gutter counts them): it opens, or closes.
     func toggleChange(_ index: Int) {
         guard runs.runs.indices.contains(index) else { return }
-        let id = runs.runs[index].id
-        if openChanges.contains(id) { openChanges.remove(id) } else { openChanges.insert(id) }
+        openChanges = ChangeReview.toggled(openChanges, runs.runs[index].id)
         showOpenChanges()
     }
 
@@ -296,9 +295,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
 
     /// The run the caret is in, or the next one after it.
     func runAtCaret() -> PreviewChanges.Run? {
-        let caret = textView.selectedRange().location
-        return runs.runs.first(where: { NSLocationInRange(caret, $0.source) || caret == $0.source.upperBound })
-            ?? runs.step(from: nil, caret: caret, forward: true)
+        ChangeReview.atCaret(textView.selectedRange().location, in: runs, place: \.source)
     }
 
     /// The space left after a character for HEAD's words that were taken out just after it, by the character's offset:
@@ -403,7 +400,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     /// After a change was kept: the next run nothing explains opens, from the one kept (at `location`) on, and the
     /// one kept closes. With none left they all close.
     func openNextUnreviewed(after location: Int) -> (top: Double, bottom: Double)? {
-        guard runs.unreviewed > 0, let run = runs.step(from: nil, caret: location, forward: true) else {
+        guard let run = ChangeReview.nextUnreviewed(runs, after: location) else {
             openChanges = []
             showOpenChanges()
             return nil
@@ -487,7 +484,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     func goToChange(forward: Bool) -> Bool {
         let caret = textView.selectedRange().location
         // The run it goes to opens in place and the one it leaves closes, as in the preview.
-        guard let run = runs.step(from: forward ? openChanges.max() : openChanges.min(), caret: caret, forward: forward) else { return false }
+        guard let run = ChangeReview.step(runs, open: openChanges, caret: caret, forward: forward) else { return false }
         _ = open(run)
         textView.scrollRangeToVisible(textView.selectedRange())
         return true
