@@ -1,6 +1,6 @@
 import CoreGraphics
-import Foundation
 import FolioKit
+import Foundation
 import Testing
 
 @Suite struct CardLayoutTests {
@@ -119,32 +119,65 @@ import Testing
     let visible = CGRect(x: 0, y: 1000, width: 800, height: 600)
 
     @Test func floatsBelowTheText() {
-        let origin = CardLayout.floatingOrigin(width: 280, height: 100, left: 50, top: 1100, bottom: 1120,
-                                               visible: visible, textWidth: 800)
+        let origin = CardLayout.floatingOrigin(
+            width: 280,
+            height: 100,
+            left: 50,
+            top: 1100,
+            bottom: 1120,
+            visible: visible,
+            textWidth: 800
+        )
         #expect(origin == CGPoint(x: 50, y: 1126))
     }
 
     @Test func flipsAboveNearTheBottomOfTheVisibleArea() {
-        let origin = CardLayout.floatingOrigin(width: 280, height: 100, left: 50, top: 1500, bottom: 1520,
-                                               visible: visible, textWidth: 800)
+        let origin = CardLayout.floatingOrigin(
+            width: 280,
+            height: 100,
+            left: 50,
+            top: 1500,
+            bottom: 1520,
+            visible: visible,
+            textWidth: 800
+        )
         #expect(origin == CGPoint(x: 50, y: 1500 - 100 - 6))
     }
 
     @Test func fittingNeitherWayStaysInsideWhatIsVisible() {
         // Text at the bottom of the window, too little room above as well.
-        let tall = CardLayout.floatingOrigin(width: 280, height: 590, left: 50, top: 1500, bottom: 1590,
-                                             visible: visible, textWidth: 800)
+        let tall = CardLayout.floatingOrigin(
+            width: 280,
+            height: 590,
+            left: 50,
+            top: 1500,
+            bottom: 1590,
+            visible: visible,
+            textWidth: 800
+        )
         #expect(tall.y == (1000 + 8 as CGFloat))
-        let below = CardLayout.floatingOrigin(width: 280, height: 100, left: 50, top: 1050, bottom: 1580,
-                                              visible: visible, textWidth: 800)
+        let below = CardLayout.floatingOrigin(
+            width: 280,
+            height: 100,
+            left: 50,
+            top: 1050,
+            bottom: 1580,
+            visible: visible,
+            textWidth: 800
+        )
         #expect(below.y == (1600 - 100 - 8 as CGFloat))
     }
 
     // MARK: revealing
 
     private func reveal(_ anchor: (CGFloat, CGFloat), card: (CGFloat, CGFloat)? = nil) -> CGFloat {
-        CardLayout.revealDelta(anchor: (anchor.0, anchor.1), card: card.map { ($0.0, $0.1) },
-                               visible: visible, topMargin: 40, bottomMargin: 24)
+        CardLayout.revealDelta(
+            anchor: (anchor.0, anchor.1),
+            card: card.map { ($0.0, $0.1) },
+            visible: visible,
+            topMargin: 40,
+            bottomMargin: 24
+        )
     }
 
     @Test func revealingWhatIsInViewDoesNotScroll() {
@@ -162,7 +195,7 @@ import Testing
 
     @Test func revealFollowsTheCardWhenBothFit() {
         // The text is in view, its card in the pane is below the window: scroll down to show the card.
-        #expect(reveal((1100, 1120), card: (1100, 1700)) == 0)   // too tall together: the text wins
+        #expect(reveal((1100, 1120), card: (1100, 1700)) == 0)  // too tall together: the text wins
         #expect(reveal((1500, 1520), card: (1500, 1640)) == (1640 - (1600 - 24) as CGFloat))
     }
 
@@ -171,35 +204,88 @@ import Testing
     }
 
     @Test func floatingStaysInsideTheTextColumn() {
-        let right = CardLayout.floatingOrigin(width: 280, height: 100, left: 700, top: 1100, bottom: 1120,
-                                              visible: visible, textWidth: 800)
+        let right = CardLayout.floatingOrigin(
+            width: 280,
+            height: 100,
+            left: 700,
+            top: 1100,
+            bottom: 1120,
+            visible: visible,
+            textWidth: 800
+        )
         #expect(right.x == (800 - 280 - 8 as CGFloat))
-        let left = CardLayout.floatingOrigin(width: 280, height: 100, left: 2, top: 1100, bottom: 1120,
-                                             visible: visible, textWidth: 800)
+        let left = CardLayout.floatingOrigin(
+            width: 280,
+            height: 100,
+            left: 2,
+            top: 1100,
+            bottom: 1120,
+            visible: visible,
+            textWidth: 800
+        )
         #expect(left.x == 8)
-        let narrow = CardLayout.floatingOrigin(width: 280, height: 100, left: 50, top: 1100, bottom: 1120,
-                                               visible: visible, textWidth: 200)
+        let narrow = CardLayout.floatingOrigin(
+            width: 280,
+            height: 100,
+            left: 50,
+            top: 1100,
+            bottom: 1120,
+            visible: visible,
+            textWidth: 200
+        )
         #expect(narrow.x == 8)
     }
 
     @Test func theCommentButtonIsCentredAboveTheSelection() {
-        let origin = CardLayout.adderOrigin(width: 98, height: 32, left: 100, right: 300, top: 1200, bottom: 1220,
-                                            visible: visible, textWidth: 800)
+        let origin = CardLayout.adderOrigin(
+            width: 98,
+            height: 32,
+            left: 100,
+            right: 300,
+            top: 1200,
+            bottom: 1220,
+            visible: visible,
+            textWidth: 800
+        )
         #expect(origin == CGPoint(x: 200 - 49, y: 1200 - 8 - 32))
     }
 
     @Test func theCommentButtonGoesBelowWithNoRoomAbove() {
-        let origin = CardLayout.adderOrigin(width: 98, height: 32, left: 100, right: 300, top: 1020, bottom: 1040,
-                                            visible: visible, textWidth: 800)
+        let origin = CardLayout.adderOrigin(
+            width: 98,
+            height: 32,
+            left: 100,
+            right: 300,
+            top: 1020,
+            bottom: 1040,
+            visible: visible,
+            textWidth: 800
+        )
         #expect(origin.y == (1040 + 8 as CGFloat))
     }
 
     @Test func theCommentButtonStaysInsideTheTextColumn() {
-        let right = CardLayout.adderOrigin(width: 98, height: 32, left: 760, right: 800, top: 1200, bottom: 1220,
-                                           visible: visible, textWidth: 800)
+        let right = CardLayout.adderOrigin(
+            width: 98,
+            height: 32,
+            left: 760,
+            right: 800,
+            top: 1200,
+            bottom: 1220,
+            visible: visible,
+            textWidth: 800
+        )
         #expect(right.x == (800 - 98 - 8 as CGFloat))
-        let left = CardLayout.adderOrigin(width: 98, height: 32, left: 0, right: 10, top: 1200, bottom: 1220,
-                                          visible: visible, textWidth: 800)
+        let left = CardLayout.adderOrigin(
+            width: 98,
+            height: 32,
+            left: 0,
+            right: 10,
+            top: 1200,
+            bottom: 1220,
+            visible: visible,
+            textWidth: 800
+        )
         #expect(left.x == 8)
     }
 

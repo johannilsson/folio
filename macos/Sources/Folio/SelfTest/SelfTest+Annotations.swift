@@ -11,7 +11,10 @@ extension SelfTest {
         replaceSidecar([])
         _ = await until { self.controller.currentStore.annotations.isEmpty }
         for args in [
-            ["--kind", "comment", "--context-before", "Natural wine is made with ", "--target", "no additives", "--comment", "Is this sourced?"],
+            [
+                "--kind", "comment", "--context-before", "Natural wine is made with ", "--target", "no additives", "--comment",
+                "Is this sourced?",
+            ],
             ["--kind", "replace", "--context-before", "in both the ", "--target", "vineyard", "--replacement", "orchard"],
             ["--kind", "comment", "--context-before", "The last ", "--target", "paragraph", "--comment", "Far down"],
         ] { _ = cli(["annotate", name] + args + ["--author", "agent", "--source", "agent"]) }
@@ -36,7 +39,8 @@ extension SelfTest {
         }
 
         // Clicking a card focuses it, which opens its reply field.
-        let commentID = byPosition[0].annotation.id, replaceID = byPosition[1].annotation.id
+        let commentID = byPosition[0].annotation.id
+        let replaceID = byPosition[1].annotation.id
         click(byPosition[0])
         await check("clicking a card focuses it and shows its reply field") {
             let focused = self.pane.focusedID == commentID && byPosition[0].isFocused
@@ -70,7 +74,8 @@ extension SelfTest {
         }
 
         // ⌃J and ⌃K walk through the annotations, wrapping round.
-        let j = keyEvent("j", .control, code: 38), k = keyEvent("k", .control, code: 40)
+        let j = keyEvent("j", .control, code: 38)
+        let k = keyEvent("k", .control, code: 40)
         await check("⌃J focuses the next annotation, ⌃K the previous, wrapping round") {
             let next = self.pane.handleKey(j) && self.pane.focusedID == replaceID
             let previous = self.pane.handleKey(k) && self.pane.focusedID == commentID
@@ -86,8 +91,8 @@ extension SelfTest {
         }
 
         // ⌃⌫ rejects the one in focus; the toast offers to undo it.
-        _ = pane.handleKey(keyEvent("j", .control, code: 38))   // wraps to the first
-        _ = pane.handleKey(keyEvent("j", .control, code: 38))   // the suggestion
+        _ = pane.handleKey(keyEvent("j", .control, code: 38))  // wraps to the first
+        _ = pane.handleKey(keyEvent("j", .control, code: 38))  // the suggestion
         await check("⌃⌫ rejects the focused suggestion") {
             let handled = self.pane.handleKey(self.keyEvent("\u{7f}", .control, code: 51))
             return handled && self.controller.currentStore.annotation(replaceID)?.resolvedAs == "rejected"
@@ -104,7 +109,7 @@ extension SelfTest {
         }
 
         // Edit ▸ Undo, with the preview in front, undoes the last annotation action.
-        press("accept", inCardOf: commentID)   // a comment: Resolve dismisses it
+        press("accept", inCardOf: commentID)  // a comment: Resolve dismisses it
         await check("resolving a comment dismisses it") {
             self.controller.currentStore.annotation(commentID)?.resolvedAs == "dismissed"
         }
@@ -118,9 +123,11 @@ extension SelfTest {
             await self.until { self.controller.currentStore.annotation(commentID)?.resolved == true }
         }
         await check("⌘Z does the same from the keyboard, ⇧⌘Z redoes") {
-            let undone = self.pane.handleKey(self.keyEvent("z", .command, code: 6))
+            let undone =
+                self.pane.handleKey(self.keyEvent("z", .command, code: 6))
                 && self.controller.currentStore.annotation(commentID)?.resolved == false
-            let redone = self.pane.handleKey(self.keyEvent("z", [.command, .shift], code: 6))
+            let redone =
+                self.pane.handleKey(self.keyEvent("z", [.command, .shift], code: 6))
                 && self.controller.currentStore.annotation(commentID)?.resolved == true
             return undone && redone
         }
@@ -156,7 +163,7 @@ extension SelfTest {
                     && (self.button("accept", in: comment) as? NSControl)?.isEnabled == true
             }
         }
-        replaceSidecar([commentJSON("edit", before:"Natural wine is made with ", target: "no additives")])
+        replaceSidecar([commentJSON("edit", before: "Natural wine is made with ", target: "no additives")])
         _ = await until(seconds: 8) { self.pane.cards["edit"] != nil && self.pane.anchors["edit"] != nil }
         self.pane.cards["edit"]?.editComment()
         await check("Edit comment opens the text for editing, and Save keeps it") {
@@ -194,13 +201,22 @@ extension SelfTest {
         defer { AnnotationCardView.openLink = { NSWorkspace.shared.open($0) } }
         func mouseDown(on card: AnnotationCardView, label: NSView) {
             let point = label.convert(NSPoint(x: 3, y: label.bounds.midY), to: nil)
-            let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                          windowNumber: card.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+            let down = NSEvent.mouseEvent(
+                with: .leftMouseDown,
+                location: point,
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: card.window?.windowNumber ?? 0,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: 1
+            )!
             card.mouseDown(with: down)
         }
         await check("clicking a link in a card opens it and does not focus the annotation") {
             guard let card = self.pane.cards["links"],
-                  let label = card.subviews.compactMap({ $0 as? PassthroughLabel }).first(where: { $0.stringValue.contains("the docs") })
+                let label = card.subviews.compactMap({ $0 as? PassthroughLabel }).first(where: { $0.stringValue.contains("the docs") })
             else { return false }
             let before = self.pane.focusedID
             mouseDown(on: card, label: label)
@@ -213,9 +229,12 @@ extension SelfTest {
         func clickedLinks(in comment: String, labelled word: String) async -> [URL]? {
             linked["comment"] = comment
             replaceSidecar([linked])
-            _ = await until(seconds: 8) { self.pane.cards["links"]?.subviews.contains(where: { ($0 as? PassthroughLabel)?.stringValue.contains(word) == true }) == true }
+            _ = await until(seconds: 8) {
+                self.pane.cards["links"]?.subviews.contains(where: { ($0 as? PassthroughLabel)?.stringValue.contains(word) == true })
+                    == true
+            }
             guard let card = self.pane.cards["links"],
-                  let label = card.subviews.compactMap({ $0 as? PassthroughLabel }).first(where: { $0.stringValue.contains(word) })
+                let label = card.subviews.compactMap({ $0 as? PassthroughLabel }).first(where: { $0.stringValue.contains(word) })
             else { return nil }
             opened = []
             mouseDown(on: card, label: label)
@@ -234,7 +253,8 @@ extension SelfTest {
         previewView.textView.setSelectedRange(NSRange(location: 0, length: 0))
         await check("⌃J puts the caret on an annotation whose id has quotes and a backslash") {
             guard self.pane.handleKey(self.keyEvent("j", .control, code: 38)), self.pane.focusedID == quotedID,
-                  let range = self.previewView.ranges[quotedID] else { return false }
+                let range = self.previewView.ranges[quotedID]
+            else { return false }
             return self.previewView.textView.selectedRange().location == range.location
                 && (self.previewText as NSString).substring(with: range) == "no additives"
         }
@@ -257,8 +277,9 @@ extension SelfTest {
         controller.window?.makeFirstResponder(sourceView.textView)
         func menuItemEnabled(_ title: String) -> Bool {
             guard let delegate = NSApp.delegate as? AppDelegate,
-                  let edit = NSApp.mainMenu?.items.compactMap({ $0.submenu }).first(where: { $0.title == "Edit" }),
-                  let item = edit.item(withTitle: title) else { return true }
+                let edit = NSApp.mainMenu?.items.compactMap({ $0.submenu }).first(where: { $0.title == "Edit" }),
+                let item = edit.item(withTitle: title)
+            else { return true }
             return delegate.validateMenuItem(item)
         }
         await check("Edit ▸ Undo and Redo are greyed out in the source when there is nothing to undo or redo") {
@@ -283,7 +304,8 @@ extension SelfTest {
             var item = self.commentJSON("odd", before: "a", target: "b")
             item["kind"] = "mystery"
             guard let data = try? JSONSerialization.data(withJSONObject: ["version": 1, "annotations": [item]]),
-                  let parsed = try? Sidecar.parse(String(decoding: data, as: UTF8.self)) else { return false }
+                let parsed = try? Sidecar.parse(String(decoding: data, as: UTF8.self))
+            else { return false }
             return parsed.annotations.first?.kind == .unknown("mystery")
         }
 
@@ -319,7 +341,10 @@ extension SelfTest {
         for paneOpen in [true, false] {
             if pane.commentsOn != paneOpen {
                 send("toggleComments:")
-                _ = await until { self.pane.commentsOn == paneOpen && (paneOpen ? self.controller.scrollHost.paneWidth > 300 : self.controller.scrollHost.paneWidth == 0) }
+                _ = await until {
+                    self.pane.commentsOn == paneOpen
+                        && (paneOpen ? self.controller.scrollHost.paneWidth > 300 : self.controller.scrollHost.paneWidth == 0)
+                }
             }
             let label = (paneOpen ? "pane open" : "pane closed") + (inSource ? ", source" : "")
             controller.window?.makeFirstResponder(textResponder)
@@ -328,7 +353,9 @@ extension SelfTest {
                 let shown = await self.until { self.pane.selection?.target == "Natural" && !self.pane.adderIsHidden }
                 if !shown {
                     let responder = self.controller.window?.firstResponder
-                    print("    selection \(String(describing: self.pane.selection)) adderHidden \(self.pane.adderIsHidden) form \(self.pane.form != nil) sourceOn \(self.pane.sourceOn) responder \(String(describing: responder.map { type(of: $0) })) inText \((responder as? NSView)?.isDescendant(of: textView) ?? false)")
+                    print(
+                        "    selection \(String(describing: self.pane.selection)) adderHidden \(self.pane.adderIsHidden) form \(self.pane.form != nil) sourceOn \(self.pane.sourceOn) responder \(String(describing: responder.map { type(of: $0) })) inText \((responder as? NSView)?.isDescendant(of: textView) ?? false)"
+                    )
                 }
                 return shown
             }
@@ -345,15 +372,28 @@ extension SelfTest {
             }
             await check("the form is in the pane when it is open, next to the text when closed (\(label))") {
                 guard let form = self.pane.form else { return false }
-                return paneOpen ? form.superview === self.controller.scrollHost.gutter : (form.superview === self.controller.scrollHost.floatingHost && form.isFloating)
+                return paneOpen
+                    ? form.superview === self.controller.scrollHost.gutter
+                    : (form.superview === self.controller.scrollHost.floatingHost && form.isFloating)
             }
             await check("the selected text stays highlighted while the form is open (\(label))") {
                 await highlighted()
             }
             // Esc cancels.
-            _ = self.pane.handleKey(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                                    windowNumber: controller.window?.windowNumber ?? 0, context: nil, characters: "\u{1b}",
-                                                    charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!)
+            _ = self.pane.handleKey(
+                NSEvent.keyEvent(
+                    with: .keyDown,
+                    location: .zero,
+                    modifierFlags: [],
+                    timestamp: ProcessInfo.processInfo.systemUptime,
+                    windowNumber: controller.window?.windowNumber ?? 0,
+                    context: nil,
+                    characters: "\u{1b}",
+                    charactersIgnoringModifiers: "\u{1b}",
+                    isARepeat: false,
+                    keyCode: 53
+                )!
+            )
             await check("Escape cancels the form (\(label))") {
                 let stillHighlighted = await highlighted()
                 return self.pane.form == nil && !stillHighlighted
@@ -368,7 +408,9 @@ extension SelfTest {
             pane.form?.field.submit()
             await check("sending the form adds a local comment anchored to the selection (\(label))") {
                 await self.until(seconds: 8) {
-                    self.controller.currentStore.annotations.contains { $0.comment == "From the form (\(label))" && $0.target == "wine" && $0.author == "me" }
+                    self.controller.currentStore.annotations.contains {
+                        $0.comment == "From the form (\(label))" && $0.target == "wine" && $0.author == "me"
+                    }
                 }
             }
             await check("the CLI anchors the comment the form wrote (\(label))") {
@@ -383,10 +425,15 @@ extension SelfTest {
     func storeChecks() async {
         replaceSidecar([])
         let store = controller.currentStore
-        _ = await until { store.reload(); return store.annotations.isEmpty }
+        _ = await until {
+            store.reload()
+            return store.annotations.isEmpty
+        }
 
-        let first = cli(["annotate", name, "--kind", "comment", "--context-before", "Natural wine is made with ",
-                         "--target", "no additives", "--comment", "First", "--author", "agent", "--source", "agent"])
+        let first = cli([
+            "annotate", name, "--kind", "comment", "--context-before", "Natural wine is made with ",
+            "--target", "no additives", "--comment", "First", "--author", "agent", "--source", "agent",
+        ])
         await check("the store sees an annotation an agent wrote") {
             let seen = await self.until { store.pending.count == 1 }
             return first.status == 0 && seen
@@ -395,8 +442,10 @@ extension SelfTest {
 
         // An agent annotates again, and the reader acts before the store has noticed: the new
         // annotation must survive, because the action is applied to the file, not to the store's copy.
-        let second = cli(["annotate", name, "--kind", "comment", "--context-before", "The last ", "--target", "paragraph",
-                          "--comment", "Second", "--author", "agent", "--source", "agent"])
+        let second = cli([
+            "annotate", name, "--kind", "comment", "--context-before", "The last ", "--target", "paragraph",
+            "--comment", "Second", "--author", "agent", "--source", "agent",
+        ])
         var resolved: AnnotationStore.Entry?
         do { resolved = try store.resolve(firstID) } catch { print("    resolve failed: \(error)") }
         await check("resolving keeps an annotation an agent wrote in the meantime") {

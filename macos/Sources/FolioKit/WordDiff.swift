@@ -36,7 +36,7 @@ public struct WordDiff: Equatable, Sendable {
         var offset = 0
         var current = ""
         var currentAt = 0
-        var kind = 0 // 1 word, 2 space, 0 none
+        var kind = 0  // 1 word, 2 space, 0 none
         func flush() {
             if !current.isEmpty { result.append((current, currentAt)) }
             current = ""
@@ -57,7 +57,8 @@ public struct WordDiff: Equatable, Sendable {
 
     /// The difference between the `committed` text of a run and what is there `now`.
     public init(committed: String, now: String) {
-        let old = Self.tokens(committed), new = Self.tokens(now)
+        let old = Self.tokens(committed)
+        let new = Self.tokens(now)
         var ids: [String: Int] = [:]
         func id(_ token: (text: String, at: Int)) -> Int {
             if let known = ids[token.text] { return known }
@@ -72,7 +73,9 @@ public struct WordDiff: Equatable, Sendable {
         var (fromA, fromB) = (0, 0)
         for (a, b) in alike + [(old.count, new.count)] {
             if a > fromA {
-                removed.append(Removed(text: old[fromA..<a].map(\.text).joined(), at: fromB < new.count ? new[fromB].at : end, was: old[fromA].at))
+                removed.append(
+                    Removed(text: old[fromA..<a].map(\.text).joined(), at: fromB < new.count ? new[fromB].at : end, was: old[fromA].at)
+                )
             }
             if b > fromB {
                 let from = new[fromB].at
@@ -100,17 +103,22 @@ public struct WordDiff: Equatable, Sendable {
             // Runs of words that are alike one after the other, as ranges of `pairs`.
             var runs: [Range<Int>] = []
             var start = 0
-            for index in 1...pairs.count where index == pairs.count || pairs[index].0 != pairs[index - 1].0 + 1 || pairs[index].1 != pairs[index - 1].1 + 1 {
+            for index in 1...pairs.count
+            where index == pairs.count || pairs[index].0 != pairs[index - 1].0 + 1 || pairs[index].1 != pairs[index - 1].1 + 1 {
                 runs.append(start..<index)
                 start = index
             }
             var drop: Range<Int>?
             for (number, run) in runs.enumerated() {
-                let first = pairs[run.lowerBound], last = pairs[run.upperBound - 1]
-                let before = number > 0 ? (pairs[runs[number - 1].upperBound - 1].0 + 1, pairs[runs[number - 1].upperBound - 1].1 + 1) : (0, 0)
+                let first = pairs[run.lowerBound]
+                let last = pairs[run.upperBound - 1]
+                let before =
+                    number > 0 ? (pairs[runs[number - 1].upperBound - 1].0 + 1, pairs[runs[number - 1].upperBound - 1].1 + 1) : (0, 0)
                 let after = number + 1 < runs.count ? pairs[runs[number + 1].lowerBound] : (old.count, new.count)
-                let deletedBefore = length(old[before.0..<first.0]), insertedBefore = length(new[before.1..<first.1])
-                let deletedAfter = length(old[(last.0 + 1)..<after.0]), insertedAfter = length(new[(last.1 + 1)..<after.1])
+                let deletedBefore = length(old[before.0..<first.0])
+                let insertedBefore = length(new[before.1..<first.1])
+                let deletedAfter = length(old[(last.0 + 1)..<after.0])
+                let insertedAfter = length(new[(last.1 + 1)..<after.1])
                 guard deletedBefore + insertedBefore > 0, deletedAfter + insertedAfter > 0 else { continue }
                 // A line break that both have stays: the edits on either side of it are on different lines.
                 guard !old[first.0...last.0].contains(where: { $0.contains("\n") }) else { continue }
@@ -141,7 +149,8 @@ public struct WordDiff: Equatable, Sendable {
                 // One line of the range.
                 var to = from
                 while to < range.upperBound, string.character(at: to) != 0x0A { to += 1 }
-                var low = from, high = to
+                var low = from
+                var high = to
                 while low < high, blank(low) { low += 1 }
                 while high > low, blank(high - 1) { high -= 1 }
                 if high > low { result.append(NSRange(location: low, length: high - low)) }

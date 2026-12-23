@@ -92,7 +92,10 @@ import Testing
     }
 
     @Test func aLongTableLineStaysOneLine() {
-        let storage = NSTextStorage(string: "| a | b |\n|---|---|\n| " + String(repeating: "wide cell ", count: 40) + "| x |\nText " + String(repeating: "that wraps ", count: 40))
+        let storage = NSTextStorage(
+            string: "| a | b |\n|---|---|\n| " + String(repeating: "wide cell ", count: 40) + "| x |\nText "
+                + String(repeating: "that wraps ", count: 40)
+        )
         MarkdownHighlighter.apply(to: storage)
         let layout = NSLayoutManager()
         let container = NSTextContainer(size: NSSize(width: 300, height: CGFloat.greatestFiniteMagnitude))
@@ -102,7 +105,8 @@ import Testing
         func lineCount(_ text: String) -> Int {
             let line = (storage.string as NSString).lineRange(for: NSRange(location: at(text, storage), length: 0))
             var count = 0
-            layout.enumerateLineFragments(forGlyphRange: layout.glyphRange(forCharacterRange: line, actualCharacterRange: nil)) { _, _, _, _, _ in count += 1 }
+            let glyphs = layout.glyphRange(forCharacterRange: line, actualCharacterRange: nil)
+            layout.enumerateLineFragments(forGlyphRange: glyphs) { _, _, _, _, _ in count += 1 }
             return count
         }
         #expect(lineCount("| wide") == 1)

@@ -50,11 +50,21 @@ public struct PreviewBuilder {
     private var blockStart: Int?
 
     /// `zoom` scales the text once it is built (`TextZoom`), and the tables' natural widths with it.
-    public static func build(_ markdown: String, base: URL? = nil, plantUML: Bool, zoom: CGFloat = 1,
-                             linkState: @escaping (URL) -> LinkState = { _ in .live }) -> PreviewText {
+    public static func build(
+        _ markdown: String,
+        base: URL? = nil,
+        plantUML: Bool,
+        zoom: CGFloat = 1,
+        linkState: @escaping (URL) -> LinkState = { _ in .live }
+    ) -> PreviewText {
         let front = PreviewFrontmatter.split(markdown)
-        var builder = PreviewBuilder(markdown, parsed: front.map { Self.blanked(markdown, $0.range) } ?? markdown, base: base, plantUML: plantUML,
-                                     linkState: linkState)
+        var builder = PreviewBuilder(
+            markdown,
+            parsed: front.map { Self.blanked(markdown, $0.range) } ?? markdown,
+            base: base,
+            plantUML: plantUML,
+            linkState: linkState
+        )
         if let front { builder.frontmatterBox(front) }
         let document = Markdown.Document(parsing: builder.markdown)
         builder.blocks(of: document, Context())
@@ -77,10 +87,12 @@ public struct PreviewBuilder {
         self.plantUML = plantUML
         source = original as NSString
         // swift-markdown counts columns in UTF-8 bytes; the app counts UTF-16 units.
-        var byte = 0, unit = 0
+        var byte = 0
+        var unit = 0
         utf16At.reserveCapacity(markdown.utf8.count + 1)
         for scalar in markdown.unicodeScalars {
-            let bytes = UTF8.width(scalar), units = UTF16.width(scalar)
+            let bytes = UTF8.width(scalar)
+            let units = UTF16.width(scalar)
             for _ in 0..<bytes { utf16At.append(unit) }
             if scalar == "\n" { lineStarts.append(byte + 1) }
             byte += bytes
@@ -96,7 +108,9 @@ public struct PreviewBuilder {
     }
 
     private func range(of node: Markup) -> NSRange? {
-        guard let found = node.range, let a = offset(found.lowerBound), let b = offset(found.upperBound), b >= a, b <= source.length else { return nil }
+        guard let found = node.range, let a = offset(found.lowerBound), let b = offset(found.upperBound), b >= a, b <= source.length else {
+            return nil
+        }
         return NSRange(location: a, length: b - a)
     }
 
@@ -105,7 +119,9 @@ public struct PreviewBuilder {
     private mutating func emit(_ string: String, source range: NSRange?, linear: Bool, _ attributes: [NSAttributedString.Key: Any]) {
         guard !string.isEmpty else { return }
         let length = (string as NSString).length
-        result.segments.append(.init(display: NSRange(location: result.text.length, length: length), source: range, linear: linear && range?.length == length))
+        result.segments.append(
+            .init(display: NSRange(location: result.text.length, length: length), source: range, linear: linear && range?.length == length)
+        )
         result.text.append(NSAttributedString(string: string, attributes: attributes))
     }
 
@@ -130,8 +146,10 @@ public struct PreviewBuilder {
     /// map one to one, and only those that differ are mapped as a whole, so an annotation on a few words
     /// is not drawn over the whole run.
     private mutating func aligned(_ string: String, with whole: NSRange, _ attributes: [NSAttributedString.Key: Any]) {
-        let shown = Array(string.unicodeScalars), written = Array(source.substring(with: whole).unicodeScalars)
-        var inserted = Set<Int>(), removed = Set<Int>()
+        let shown = Array(string.unicodeScalars)
+        let written = Array(source.substring(with: whole).unicodeScalars)
+        var inserted = Set<Int>()
+        var removed = Set<Int>()
         for change in shown.difference(from: written) {
             switch change {
             case .insert(let offset, _, _): inserted.insert(offset)
@@ -139,14 +157,19 @@ public struct PreviewBuilder {
             }
         }
         // `i`, `j`: scalars into the shown and written text; `at`: the UTF-16 offset of `j` in the file.
-        var i = 0, j = 0, at = whole.location
+        var i = 0
+        var j = 0
+        var at = whole.location
         func width(_ scalars: ArraySlice<Unicode.Scalar>) -> Int { scalars.reduce(0) { $0 + UTF16.width($1) } }
         func text(_ scalars: ArraySlice<Unicode.Scalar>) -> String { String(String.UnicodeScalarView(scalars)) }
         while i < shown.count || j < written.count {
             let (a, b) = (i, j)
             let same = i < shown.count && j < written.count && !inserted.contains(i) && !removed.contains(j)
             if same {
-                while i < shown.count, j < written.count, !inserted.contains(i), !removed.contains(j) { i += 1; j += 1 }
+                while i < shown.count, j < written.count, !inserted.contains(i), !removed.contains(j) {
+                    i += 1
+                    j += 1
+                }
             } else {
                 while i < shown.count, inserted.contains(i) { i += 1 }
                 while j < written.count, removed.contains(j) { j += 1 }
@@ -310,7 +333,9 @@ public struct PreviewBuilder {
         paragraph(context, heading: heading) { $0.emit(text, source: $0.range(of: node), linear: false, $0.attributes($1)) }
         guard centered else { return }
         let block = NSRange(location: start, length: result.text.length - start)
-        if let style = (result.text.attribute(.paragraphStyle, at: start, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle {
+        if let style = (result.text.attribute(.paragraphStyle, at: start, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy()
+            as? NSMutableParagraphStyle
+        {
             style.alignment = .center
             result.text.addAttribute(.paragraphStyle, value: style, range: block)
         }
@@ -351,14 +376,18 @@ public struct PreviewBuilder {
             builder.codeLines(text, of: code, mono)
         }
         if let language = code.language, !language.isEmpty, !text.isEmpty {
-            result.text.addAttribute(.folioCode, value: PreviewCode(language: language.lowercased(), code: text),
-                                     range: NSRange(location: start, length: (text as NSString).length))
+            result.text.addAttribute(
+                .folioCode,
+                value: PreviewCode(language: language.lowercased(), code: text),
+                range: NSRange(location: start, length: (text as NSString).length)
+            )
         }
         setApart(from: start, "code")
         // Its lines are one block: no paragraph gap between them, and room after the last.
         let block = NSRange(location: start, length: result.text.length - start)
         if let style = (result.text.attribute(.paragraphStyle, at: block.location, effectiveRange: nil) as? NSParagraphStyle)?
-            .mutableCopy() as? NSMutableParagraphStyle {
+            .mutableCopy() as? NSMutableParagraphStyle
+        {
             style.paragraphSpacing = 0
             style.headIndent += 12
             style.firstLineHeadIndent += 12
@@ -367,13 +396,16 @@ public struct PreviewBuilder {
         // A paragraph has the style of its first character, so the whole last line is set, not its line break.
         let lastLine = (result.text.string as NSString).paragraphRange(for: NSRange(location: block.upperBound - 1, length: 0))
         if let last = result.text.attribute(.paragraphStyle, at: lastLine.location, effectiveRange: nil) as? NSParagraphStyle,
-           let spaced = last.mutableCopy() as? NSMutableParagraphStyle {
+            let spaced = last.mutableCopy() as? NSMutableParagraphStyle
+        {
             spaced.paragraphSpacing = 22
             result.text.addAttribute(.paragraphStyle, value: spaced, range: lastLine)
         }
         // Room above the first line for the painted background.
         let firstLine = (result.text.string as NSString).paragraphRange(for: NSRange(location: block.location, length: 0))
-        if let first = (result.text.attribute(.paragraphStyle, at: block.location, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle {
+        if let first = (result.text.attribute(.paragraphStyle, at: block.location, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy()
+            as? NSMutableParagraphStyle
+        {
             first.paragraphSpacingBefore = 16
             result.text.addAttribute(.paragraphStyle, value: first, range: firstLine)
         }
@@ -410,7 +442,11 @@ public struct PreviewBuilder {
             layout.paragraphSpacing = index == front.entries.count - 1 ? 26 : 2
             layout.paragraphSpacingBefore = index == 0 ? 14 : 0
             layout.tabStops = [NSTextTab(textAlignment: .left, location: column)]
-            result.text.addAttribute(.paragraphStyle, value: layout, range: NSRange(location: rowStart, length: result.text.length - rowStart))
+            result.text.addAttribute(
+                .paragraphStyle,
+                value: layout,
+                range: NSRange(location: rowStart, length: result.text.length - rowStart)
+            )
         }
         setApart(from: start, "box")
     }
@@ -451,7 +487,9 @@ public struct PreviewBuilder {
     private mutating func centre(_ range: NSRange) {
         result.text.addAttribute(.folioWide, value: true, range: range)
         result.text.addAttribute(.folioCentered, value: true, range: range)
-        if let style = (result.text.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy() as? NSMutableParagraphStyle {
+        if let style = (result.text.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy()
+            as? NSMutableParagraphStyle
+        {
             style.alignment = .center
             result.text.addAttribute(.paragraphStyle, value: style, range: range)
         }
@@ -504,10 +542,15 @@ public struct PreviewBuilder {
                 style.quoted = context.quoted
                 if c < row.count { inlines(of: row[c], style) }
                 // What the cell needs on one line, and its padding and border.
-                let needed = result.text.attributedSubstring(from: NSRange(location: start, length: result.text.length - start)).size().width
+                let needed = result.text.attributedSubstring(from: NSRange(location: start, length: result.text.length - start)).size()
+                    .width
                 widest[c] = max(widest[c], ceil(needed) + 13)
                 emit("\n", source: nil, linear: false, attributes(style))
-                result.text.addAttribute(.paragraphStyle, value: layout, range: NSRange(location: start, length: result.text.length - start))
+                result.text.addAttribute(
+                    .paragraphStyle,
+                    value: layout,
+                    range: NSRange(location: start, length: result.text.length - start)
+                )
             }
         }
         info.natural = widest.reduce(0, +)
@@ -565,7 +608,8 @@ public struct PreviewBuilder {
     private mutating func wikiLinks(in run: [Text], _ style: Style) -> Bool {
         let string = run.map(\.string).joined()
         guard string.contains("[["), let first = run.first.flatMap({ range(of: $0) }), let last = run.last.flatMap({ range(of: $0) }),
-              last.upperBound >= first.location, last.upperBound <= source.length else { return false }
+            last.upperBound >= first.location, last.upperBound <= source.length
+        else { return false }
         let whole = NSRange(location: first.location, length: last.upperBound - first.location)
         let found = WikiLinks.find(in: string)
         guard !found.isEmpty, source.substring(with: whole) == string else { return false }
@@ -575,7 +619,12 @@ public struct PreviewBuilder {
             plain(NSRange(location: at, length: item.range.location - at), of: text, from: whole.location, style)
             var linked = style
             linked.link = item.link.url
-            emit(item.link.shown, source: NSRange(location: whole.location + item.range.location, length: item.range.length), linear: false, attributes(linked))
+            emit(
+                item.link.shown,
+                source: NSRange(location: whole.location + item.range.location, length: item.range.length),
+                linear: false,
+                attributes(linked)
+            )
             at = item.range.upperBound
         }
         plain(NSRange(location: at, length: text.length - at), of: text, from: whole.location, style)
@@ -585,7 +634,12 @@ public struct PreviewBuilder {
     /// The part of a run of text, which starts at `origin` in the file, as it is written there.
     private mutating func plain(_ part: NSRange, of text: NSString, from origin: Int, _ style: Style) {
         guard part.length > 0 else { return }
-        emit(text.substring(with: part), source: NSRange(location: origin + part.location, length: part.length), linear: true, attributes(style))
+        emit(
+            text.substring(with: part),
+            source: NSRange(location: origin + part.location, length: part.length),
+            linear: true,
+            attributes(style)
+        )
     }
 
     private mutating func inline(_ node: Markup, _ style: Style) {

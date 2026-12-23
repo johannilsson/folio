@@ -39,10 +39,13 @@ private final class ChangeButton: NSButton {
         layer?.cornerRadius = 6
         target = self
         action = #selector(fire)
-        attributedTitle = NSAttributedString(string: title, attributes: [
-            .font: NSFont.systemFont(ofSize: 12, weight: filled ? .semibold : .regular),
-            .foregroundColor: filled ? NSColor.white : NSColor.labelColor,
-        ])
+        attributedTitle = NSAttributedString(
+            string: title,
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 12, weight: filled ? .semibold : .regular),
+                .foregroundColor: filled ? NSColor.white : NSColor.labelColor,
+            ]
+        )
         if filled {
             layer?.backgroundColor = AnnotationStyle.accent.cgColor
         } else {
@@ -70,9 +73,14 @@ final class ChangeCardView: NSView {
     var onComment: (() -> Void)?
 
     private let dot = NSView()
-    private let title = PassthroughLabel(NSAttributedString(string: "Changed since HEAD", attributes: [
-        .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.labelColor,
-    ]))
+    private let title = PassthroughLabel(
+        NSAttributedString(
+            string: "Changed since HEAD",
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.labelColor,
+            ]
+        )
+    )
     private let place = PassthroughLabel(NSAttributedString(string: ""))
     private let summary = PassthroughLabel(NSAttributedString(string: ""))
     /// Where the change came from, when something explains it.
@@ -133,20 +141,27 @@ final class ChangeCardView: NSView {
     func update(_ change: ChangeAnchor) {
         self.change = change
         dot.layer?.backgroundColor = color.cgColor
-        place.attributedStringValue = NSAttributedString(string: "\(change.number) of \(change.total)", attributes: [
-            .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor,
-        ])
+        place.attributedStringValue = NSAttributedString(
+            string: "\(change.number) of \(change.total)",
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor,
+            ]
+        )
         summary.attributedStringValue = NSAttributedString(
             string: change.summary.prefix(1).uppercased() + change.summary.dropFirst() + " · line \(change.line)",
-            attributes: [.font: AnnotationStyle.bodyFont, .foregroundColor: NSColor.secondaryLabelColor])
-        let says: String? = switch change.state {
-        case .unreviewed: nil
-        case .accepted(let author): "Accepted suggestion by \(author)"
-        case .reviewed: "Reviewed"
-        }
+            attributes: [.font: AnnotationStyle.bodyFont, .foregroundColor: NSColor.secondaryLabelColor]
+        )
+        let says: String? =
+            switch change.state {
+            case .unreviewed: nil
+            case .accepted(let author): "Accepted suggestion by \(author)"
+            case .reviewed: "Reviewed"
+            }
         provenance.isHidden = says == nil
         provenance.attributedStringValue = NSAttributedString(
-            string: says ?? "", attributes: [.font: AnnotationStyle.bodyFont, .foregroundColor: NSColor.secondaryLabelColor])
+            string: says ?? "",
+            attributes: [.font: AnnotationStyle.bodyFont, .foregroundColor: NSColor.secondaryLabelColor]
+        )
         // A deletion has no text now to comment on.
         comment.isEnabled = change.kind != .deleted
         comment.alphaValue = comment.isEnabled ? 1 : 0.4
@@ -213,7 +228,9 @@ final class ChangeCardView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         for area in trackingAreas { removeTrackingArea(area) }
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil))
+        addTrackingArea(
+            NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil)
+        )
     }
 
     override func mouseEntered(with event: NSEvent) { onHover?(true) }

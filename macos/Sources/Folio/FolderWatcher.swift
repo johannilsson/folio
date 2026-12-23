@@ -30,7 +30,13 @@ final class FolderWatcher {
 
     private func start() {
         guard !folders.isEmpty else { return }
-        var context = FSEventStreamContext(version: 0, info: Unmanaged.passUnretained(self).toOpaque(), retain: nil, release: nil, copyDescription: nil)
+        var context = FSEventStreamContext(
+            version: 0,
+            info: Unmanaged.passUnretained(self).toOpaque(),
+            retain: nil,
+            release: nil,
+            copyDescription: nil
+        )
         let callback: FSEventStreamCallback = { _, info, count, paths, flags, _ in
             guard let info else { return }
             let watcher = Unmanaged<FolderWatcher>.fromOpaque(info).takeUnretainedValue()
@@ -39,8 +45,16 @@ final class FolderWatcher {
         }
         // Down to files, and told when a watched folder itself moves.
         let options = kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagWatchRoot
-        guard let created = FSEventStreamCreate(nil, callback, &context, folders.map(\.real) as CFArray,
-                                                FSEventStreamEventId(kFSEventStreamEventIdSinceNow), 0.2, FSEventStreamCreateFlags(options))
+        guard
+            let created = FSEventStreamCreate(
+                nil,
+                callback,
+                &context,
+                folders.map(\.real) as CFArray,
+                FSEventStreamEventId(kFSEventStreamEventIdSinceNow),
+                0.2,
+                FSEventStreamCreateFlags(options)
+            )
         else { return }
         stream = created
         FSEventStreamSetDispatchQueue(created, .main)
@@ -51,16 +65,22 @@ final class FolderWatcher {
         var batches: [String: [FolderWatch.Event]] = [:]
         for (path, flag) in zip(paths, flags) {
             func has(_ bit: Int) -> Bool { flag & FSEventStreamEventFlags(bit) != 0 }
-            let lost = has(kFSEventStreamEventFlagMustScanSubDirs) || has(kFSEventStreamEventFlagUserDropped)
+            let lost =
+                has(kFSEventStreamEventFlagMustScanSubDirs) || has(kFSEventStreamEventFlagUserDropped)
                 || has(kFSEventStreamEventFlagKernelDropped) || has(kFSEventStreamEventFlagRootChanged)
             let event = { (local: String) in
-                FolderWatch.Event(path: local, isFolder: has(kFSEventStreamEventFlagItemIsDir),
-                                  moved: has(kFSEventStreamEventFlagItemCreated) || has(kFSEventStreamEventFlagItemRemoved)
-                                      || has(kFSEventStreamEventFlagItemRenamed),
-                                  lost: lost)
+                FolderWatch.Event(
+                    path: local,
+                    isFolder: has(kFSEventStreamEventFlagItemIsDir),
+                    moved: has(kFSEventStreamEventFlagItemCreated) || has(kFSEventStreamEventFlagItemRemoved)
+                        || has(kFSEventStreamEventFlagItemRenamed),
+                    lost: lost
+                )
             }
             // Each folder it is in: one folder of the set can be inside another, and then both list its files.
-            let owners = folders.compactMap { pair in FolderWatch.local(path, realFolder: pair.real, folder: pair.folder).map { (pair.folder, $0) } }
+            let owners = folders.compactMap { pair in
+                FolderWatch.local(path, realFolder: pair.real, folder: pair.folder).map { (pair.folder, $0) }
+            }
             for (folder, local) in owners { batches[folder, default: []].append(event(local)) }
             if owners.isEmpty, lost {
                 // Lost track somewhere above them (the system dropped events, a folder moved): every folder.

@@ -15,7 +15,8 @@ final class AnnotationStore {
         let after: [String: Any]?
 
         static func == (a: Entry, b: Entry) -> Bool {
-            a.id == b.id && (a.before as NSDictionary?) == (b.before as NSDictionary?) && (a.after as NSDictionary?) == (b.after as NSDictionary?)
+            a.id == b.id && (a.before as NSDictionary?) == (b.before as NSDictionary?)
+                && (a.after as NSDictionary?) == (b.after as NSDictionary?)
         }
     }
 

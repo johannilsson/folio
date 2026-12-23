@@ -104,9 +104,16 @@ func draw(_ c: CGContext) {
 
 func png(size: Int) -> Data {
     let rep = NSBitmapImageRep(
-        bitmapDataPlanes: nil, pixelsWide: size, pixelsHigh: size,
-        bitsPerSample: 8, samplesPerPixel: 4, hasAlpha: true, isPlanar: false,
-        colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0
+        bitmapDataPlanes: nil,
+        pixelsWide: size,
+        pixelsHigh: size,
+        bitsPerSample: 8,
+        samplesPerPixel: 4,
+        hasAlpha: true,
+        isPlanar: false,
+        colorSpaceName: .deviceRGB,
+        bytesPerRow: 0,
+        bitsPerPixel: 0
     )!
     let context = NSGraphicsContext(bitmapImageRep: rep)!
     context.cgContext.scaleBy(x: CGFloat(size) / master, y: CGFloat(size) / master)
@@ -115,10 +122,12 @@ func png(size: Int) -> Data {
     return rep.representation(using: .png, properties: [:])!
 }
 
-let output = URL(fileURLWithPath: CommandLine.arguments.count > 1
-    ? CommandLine.arguments[1]
-    : URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("Resources/AppIcon.icns").path)
+let output = URL(
+    fileURLWithPath: CommandLine.arguments.count > 1
+        ? CommandLine.arguments[1]
+        : URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Resources/AppIcon.icns").path
+)
 let iconset = FileManager.default.temporaryDirectory.appendingPathComponent("Folio-\(UUID().uuidString).iconset")
 try FileManager.default.createDirectory(at: iconset, withIntermediateDirectories: true)
 try FileManager.default.createDirectory(at: output.deletingLastPathComponent(), withIntermediateDirectories: true)

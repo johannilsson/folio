@@ -49,9 +49,12 @@ final class CommentAdderView: NSView {
         AnnotationStyle.liftFloatingPill(layer)
         button.isBordered = false
         // The same text as the toast's message.
-        button.attributedTitle = NSAttributedString(string: "Comment", attributes: [
-            .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor,
-        ])
+        button.attributedTitle = NSAttributedString(
+            string: "Comment",
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor,
+            ]
+        )
         button.target = self
         button.action = #selector(clicked)
         button.setAccessibilityIdentifier("comment")

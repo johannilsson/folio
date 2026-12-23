@@ -22,30 +22,51 @@ public enum MarkdownHighlighter {
     // One pass over a line's text for the inline forms. Not a full CommonMark parse: the
     // forms below, in the order they should win.
     private static let inline: [(NSRegularExpression, (NSMutableAttributedString, NSRange) -> Void)] = [
-        (try! NSRegularExpression(pattern: "`[^`\\n]+`"), { text, range in
-            text.addAttribute(.font, value: mono, range: range)
-            text.addAttribute(.foregroundColor, value: code, range: range)
-            text.addAttribute(.backgroundColor, value: NSColor.quaternaryLabelColor, range: range)
-        }),
-        (try! NSRegularExpression(pattern: "\\*\\*[^*\\n]+\\*\\*|__[^_\\n]+__"), { text, range in
-            text.addAttribute(.font, value: strong, range: range)
-        }),
-        (try! NSRegularExpression(pattern: "(?<![*\\w])\\*[^*\\s][^*\\n]*\\*(?![*\\w])|(?<![_\\w])_[^_\\s][^_\\n]*_(?![_\\w])"), { text, range in
-            text.addAttribute(.obliqueness, value: 0.2, range: range)
-        }),
-        (try! NSRegularExpression(pattern: "!?\\[[^\\]\\n]*\\]\\([^)\\n]*\\)"), { text, range in
-            text.addAttribute(.foregroundColor, value: link, range: range)
-        }),
-        (try! NSRegularExpression(pattern: "<https?://[^>\\s]+>"), { text, range in
-            text.addAttribute(.foregroundColor, value: link, range: range)
-        }),
+        (
+            try! NSRegularExpression(pattern: "`[^`\\n]+`"),
+            { text, range in
+                text.addAttribute(.font, value: mono, range: range)
+                text.addAttribute(.foregroundColor, value: code, range: range)
+                text.addAttribute(.backgroundColor, value: NSColor.quaternaryLabelColor, range: range)
+            }
+        ),
+        (
+            try! NSRegularExpression(pattern: "\\*\\*[^*\\n]+\\*\\*|__[^_\\n]+__"),
+            { text, range in
+                text.addAttribute(.font, value: strong, range: range)
+            }
+        ),
+        (
+            try! NSRegularExpression(pattern: "(?<![*\\w])\\*[^*\\s][^*\\n]*\\*(?![*\\w])|(?<![_\\w])_[^_\\s][^_\\n]*_(?![_\\w])"),
+            { text, range in
+                text.addAttribute(.obliqueness, value: 0.2, range: range)
+            }
+        ),
+        (
+            try! NSRegularExpression(pattern: "!?\\[[^\\]\\n]*\\]\\([^)\\n]*\\)"),
+            { text, range in
+                text.addAttribute(.foregroundColor, value: link, range: range)
+            }
+        ),
+        (
+            try! NSRegularExpression(pattern: "<https?://[^>\\s]+>"),
+            { text, range in
+                text.addAttribute(.foregroundColor, value: link, range: range)
+            }
+        ),
         // A bare address, as `SourceLinks` reads it: punctuation at the end is the sentence's.
-        (try! NSRegularExpression(pattern: "https?://[^\\s<>()\\[\\]]*[^\\s<>()\\[\\].,;:!?'\"]"), { text, range in
-            text.addAttribute(.foregroundColor, value: link, range: range)
-        }),
-        (try! NSRegularExpression(pattern: "\\[\\[[^\\[\\]\\n]+\\]\\]"), { text, range in
-            text.addAttribute(.foregroundColor, value: link, range: range)
-        }),
+        (
+            try! NSRegularExpression(pattern: "https?://[^\\s<>()\\[\\]]*[^\\s<>()\\[\\].,;:!?'\"]"),
+            { text, range in
+                text.addAttribute(.foregroundColor, value: link, range: range)
+            }
+        ),
+        (
+            try! NSRegularExpression(pattern: "\\[\\[[^\\[\\]\\n]+\\]\\]"),
+            { text, range in
+                text.addAttribute(.foregroundColor, value: link, range: range)
+            }
+        ),
     ]
 
     private static let heading = try! NSRegularExpression(pattern: "^(#{1,6})([ \\t].*)?$")
@@ -57,7 +78,8 @@ public enum MarkdownHighlighter {
     /// Each line of `text`, without its line break, and where it is.
     private static func lines(of text: NSString) -> [(text: String, range: NSRange)] {
         var lines: [(text: String, range: NSRange)] = []
-        text.enumerateSubstrings(in: NSRange(location: 0, length: text.length), options: [.byLines, .substringNotRequired]) { _, range, _, _ in
+        let whole = NSRange(location: 0, length: text.length)
+        text.enumerateSubstrings(in: whole, options: [.byLines, .substringNotRequired]) { _, range, _, _ in
             lines.append((text.substring(with: range), range))
         }
         return lines
@@ -84,8 +106,11 @@ public enum MarkdownHighlighter {
             }
             var last = index + 1
             while last + 1 < lines.count, lines[last + 1].text.contains("|"),
-                  !lines[last + 1].text.trimmingCharacters(in: .whitespaces).isEmpty { last += 1 }
-            tables.append(NSRange(location: lines[index].range.location, length: lines[last].range.upperBound - lines[index].range.location))
+                !lines[last + 1].text.trimmingCharacters(in: .whitespaces).isEmpty
+            { last += 1 }
+            tables.append(
+                NSRange(location: lines[index].range.location, length: lines[last].range.upperBound - lines[index].range.location)
+            )
             index = last + 1
         }
         return tables
@@ -136,7 +161,11 @@ public enum MarkdownHighlighter {
             if let match = heading.firstMatch(in: line, range: local) {
                 storage.addAttribute(.font, value: strong, range: lineRange)
                 let hashes = match.range(at: 1)
-                storage.addAttribute(.foregroundColor, value: marker, range: NSRange(location: lineRange.location + hashes.location, length: hashes.length))
+                storage.addAttribute(
+                    .foregroundColor,
+                    value: marker,
+                    range: NSRange(location: lineRange.location + hashes.location, length: hashes.length)
+                )
                 continue
             }
             if line.hasPrefix(">") || line.drop(while: { $0 == " " }).hasPrefix(">") {
@@ -144,7 +173,11 @@ public enum MarkdownHighlighter {
             }
             if let match = listMarker.firstMatch(in: line, range: local) {
                 let bullet = match.range(at: 1)
-                storage.addAttribute(.foregroundColor, value: marker, range: NSRange(location: lineRange.location + bullet.location, length: bullet.length))
+                storage.addAttribute(
+                    .foregroundColor,
+                    value: marker,
+                    range: NSRange(location: lineRange.location + bullet.location, length: bullet.length)
+                )
             }
             styleInline()
         }
@@ -154,8 +187,10 @@ public enum MarkdownHighlighter {
 
     /// What typing starts with, before the line is styled: the plain text's look at `zoom`.
     public static func typingAttributes(zoom: CGFloat) -> [NSAttributedString.Key: Any] {
-        [.font: TextZoom.scaled(regular, by: zoom), .foregroundColor: NSColor.labelColor,
-         .paragraphStyle: TextZoom.scaled(paragraph, by: zoom)]
+        [
+            .font: TextZoom.scaled(regular, by: zoom), .foregroundColor: NSColor.labelColor,
+            .paragraphStyle: TextZoom.scaled(paragraph, by: zoom),
+        ]
     }
 
     /// The paragraph style the whole text uses: room between lines.

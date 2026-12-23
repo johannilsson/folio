@@ -179,10 +179,20 @@ final class SelfTest {
     }
 
     /// A key press, as the window would deliver it.
-    func keyEvent(_ characters: String, _ modifiers: NSEvent.ModifierFlags, code: UInt16, in win: EditorWindowController? = nil) -> NSEvent {
-        NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
-                         windowNumber: (win ?? controller!).window?.windowNumber ?? 0, context: nil, characters: characters,
-                         charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
+    func keyEvent(_ characters: String, _ modifiers: NSEvent.ModifierFlags, code: UInt16, in win: EditorWindowController? = nil) -> NSEvent
+    {
+        NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: modifiers,
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: (win ?? controller!).window?.windowNumber ?? 0,
+            context: nil,
+            characters: characters,
+            charactersIgnoringModifiers: characters,
+            isARepeat: false,
+            keyCode: code
+        )!
     }
 
     /// Presses the button titled `title` on the sheet over the window.
@@ -198,8 +208,17 @@ final class SelfTest {
     /// A click on a native view, delivered to it.
     func click(_ view: NSView) {
         let point = view.convert(NSPoint(x: 20, y: 20), to: nil)
-        let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                      windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        let down = NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: point,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: view.window?.windowNumber ?? 0,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 1,
+            pressure: 1
+        )!
         view.mouseDown(with: down)
     }
 
@@ -261,7 +280,8 @@ final class SelfTest {
     /// `folio` built from this checkout (or FOLIO_CLI), run from the document's folder
     /// the way an agent would.
     func cli(_ arguments: [String], in folder: URL? = nil) -> (status: Int32, output: String) {
-        let binary = ProcessInfo.processInfo.environment["FOLIO_CLI"]
+        let binary =
+            ProcessInfo.processInfo.environment["FOLIO_CLI"]
             ?? AppConfig.dist.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("target/debug/folio").path
         let process = Process()
         process.executableURL = URL(fileURLWithPath: binary)
@@ -279,7 +299,8 @@ final class SelfTest {
     func pendingFromCLI() -> Int {
         let result = cli(["review", name, "--json"])
         guard result.status == 0,
-              let list = try? JSONSerialization.jsonObject(with: Data(result.output.utf8)) as? [Any] else { return -1 }
+            let list = try? JSONSerialization.jsonObject(with: Data(result.output.utf8)) as? [Any]
+        else { return -1 }
         return list.count
     }
 

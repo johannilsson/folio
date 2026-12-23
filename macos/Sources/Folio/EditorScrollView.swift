@@ -166,7 +166,8 @@ final class EditorScrollView: NSScrollView {
     }
 
     private func fit() {
-        let textHeight = mode == .source
+        let textHeight =
+            mode == .source
             ? source.layoutContent(width: textWidth, minHeight: contentSize.height)
             : preview.layoutContent(width: textWidth, minHeight: contentSize.height)
         let size = NSSize(width: contentSize.width, height: max(textHeight, gutterExtent))
@@ -193,7 +194,10 @@ final class EditorScrollView: NSScrollView {
         let start = Date()
         let duration = 0.25
         paneTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
-            guard let self else { timer.invalidate(); return }
+            guard let self else {
+                timer.invalidate()
+                return
+            }
             let t = min(1, Date().timeIntervalSince(start) / duration)
             // Ease in and out, like the sidebar.
             let eased = t < 0.5 ? 2 * t * t : 1 - pow(-2 * t + 2, 2) / 2
@@ -212,7 +216,9 @@ final class EditorScrollView: NSScrollView {
         // The blur eases out 32 points below the toolbar (`layoutToolbarBlur`), which `visibleDocumentRect` starts under.
         let delta = CardLayout.revealDelta(anchor: (top, bottom), card: card, visible: visibleDocumentRect, topMargin: 40, bottomMargin: 24)
         guard delta != 0 else { return }
-        let target = contentView.constrainBoundsRect(NSRect(origin: NSPoint(x: 0, y: contentView.bounds.origin.y + delta), size: contentView.bounds.size))
+        let target = contentView.constrainBoundsRect(
+            NSRect(origin: NSPoint(x: 0, y: contentView.bounds.origin.y + delta), size: contentView.bounds.size)
+        )
         contentView.scroll(to: target.origin)
         reflectScrolledClipView(contentView)
     }
@@ -220,7 +226,9 @@ final class EditorScrollView: NSScrollView {
     /// Scrolls down by `delta` (up when negative), as far as the document goes.
     func scroll(by delta: CGFloat) {
         guard abs(delta) >= 0.5 else { return }
-        let target = contentView.constrainBoundsRect(NSRect(origin: NSPoint(x: 0, y: contentView.bounds.origin.y + delta), size: contentView.bounds.size))
+        let target = contentView.constrainBoundsRect(
+            NSRect(origin: NSPoint(x: 0, y: contentView.bounds.origin.y + delta), size: contentView.bounds.size)
+        )
         contentView.scroll(to: target.origin)
         reflectScrolledClipView(contentView)
     }

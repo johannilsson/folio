@@ -1,20 +1,20 @@
 import AppKit
 
-public extension NSAttributedString.Key {
+extension NSAttributedString.Key {
     /// On the character that stands for an image or a diagram; the value is its `PreviewAsset`.
-    static let folioAsset = NSAttributedString.Key("folioAsset")
+    public static let folioAsset = NSAttributedString.Key("folioAsset")
 }
 
-public extension NSAttributedString.Key {
+extension NSAttributedString.Key {
     /// On text the view draws something behind: "box" (frontmatter), "code" (a code block) or "rule".
-    static let folioBlock = NSAttributedString.Key("folioBlock")
+    public static let folioBlock = NSAttributedString.Key("folioBlock")
     /// On quoted text: how deep it is quoted, which is how many bars are drawn beside it.
-    static let folioQuote = NSAttributedString.Key("folioQuote")
+    public static let folioQuote = NSAttributedString.Key("folioQuote")
 }
 
-public extension NSAttributedString.Key {
+extension NSAttributedString.Key {
     /// On the code of a block that has a language; the value is its `PreviewCode`.
-    static let folioCode = NSAttributedString.Key("folioCode")
+    public static let folioCode = NSAttributedString.Key("folioCode")
 }
 
 /// The code of a block with a language, which the view colours once the page has said what is what in it.

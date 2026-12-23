@@ -20,8 +20,11 @@ extension SelfTest {
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? text.write(to: url, atomically: true, encoding: .utf8)
         }
-        write("index.md", "# Index\n\nWIKI INDEX\n\nSee [[oauth]], [[research/rotation-options|the options]] and [[missing]], "
-            + "or [Priya](folio://annotation/c3d4?repo=nowhere&branch=main&path=a.md).\n\nThen [[oauth#Second part]].\n")
+        write(
+            "index.md",
+            "# Index\n\nWIKI INDEX\n\nSee [[oauth]], [[research/rotation-options|the options]] and [[missing]], "
+                + "or [Priya](folio://annotation/c3d4?repo=nowhere&branch=main&path=a.md).\n\nThen [[oauth#Second part]].\n"
+        )
         write("research/oauth.md", "# OAuth\n\nNotes.\n\n## Second part\n\nMore notes.\n")
         write(".obsidian/workspace.md", "hidden\n")
         write("notes.txt", "not markdown\n")
@@ -43,7 +46,9 @@ extension SelfTest {
             sidebar.fileNames == ["index.md"] && sidebar.folderTitles == ["research"] && sidebar.collapsedTitles == ["research"]
         }
         sidebar.toggleFolder(named: "research")
-        await check("and clicking it again unfolds them") { sidebar.fileNames == ["index.md", "oauth.md"] && sidebar.collapsedTitles.isEmpty }
+        await check("and clicking it again unfolds them") {
+            sidebar.fileNames == ["index.md", "oauth.md"] && sidebar.collapsedTitles.isEmpty
+        }
         sidebar.toggleFolder(named: "payments")
         await check("clicking the folder's heading folds the whole folder and keeps the heading") {
             sidebar.fileNames.isEmpty && sidebar.folderTitles.isEmpty && sidebar.headerTitles == ["payments"]
@@ -63,9 +68,11 @@ extension SelfTest {
             let storage = preview.textView.textStorage!
             let at = (storage.string as NSString).range(of: word).location
             guard at != NSNotFound else { return (nil, nil, nil) }
-            return (storage.attribute(.folioLink, at: at, effectiveRange: nil) as? URL,
-                    storage.attribute(.foregroundColor, at: at, effectiveRange: nil) as? NSColor,
-                    storage.attribute(.toolTip, at: at, effectiveRange: nil) as? String)
+            return (
+                storage.attribute(.folioLink, at: at, effectiveRange: nil) as? URL,
+                storage.attribute(.foregroundColor, at: at, effectiveRange: nil) as? NSColor,
+                storage.attribute(.toolTip, at: at, effectiveRange: nil) as? String
+            )
         }
         await check("the page shows each [[link]] as what it names, without the brackets") {
             let text = preview.textView.string
@@ -113,8 +120,10 @@ extension SelfTest {
         await check("the toolbar has Back and Forward after the sidebar's separator, Back on and Forward off") {
             let ids = win.window?.toolbar?.items.map(\.itemIdentifier.rawValue) ?? []
             guard let separator = ids.firstIndex(of: NSToolbarItem.Identifier.sidebarTrackingSeparator.rawValue),
-                  let back = ids.firstIndex(of: "back"), let forward = ids.firstIndex(of: "forward") else { return false }
-            return separator < back && back + 1 == forward && toolbarItem("back")?.isEnabled == true && toolbarItem("forward")?.isEnabled == false
+                let back = ids.firstIndex(of: "back"), let forward = ids.firstIndex(of: "forward")
+            else { return false }
+            return separator < back && back + 1 == forward && toolbarItem("back")?.isEnabled == true
+                && toolbarItem("forward")?.isEnabled == false
         }
         win.goBack(nil)
         await check("Back shows the page the link opened") {
@@ -173,8 +182,10 @@ extension SelfTest {
         }
 
         // A rename is the old name going and the new one coming.
-        try? FileManager.default.moveItem(at: wiki.appendingPathComponent("research/rotation.md"),
-                                          to: wiki.appendingPathComponent("research/rotation-options.md"))
+        try? FileManager.default.moveItem(
+            at: wiki.appendingPathComponent("research/rotation.md"),
+            to: wiki.appendingPathComponent("research/rotation-options.md")
+        )
         await check("a file renamed underneath shows under its new name") {
             await self.until(seconds: 3) { sidebar.fileNames == ["index.md", "oauth.md", "rotation-options.md"] }
         }
@@ -216,7 +227,8 @@ extension SelfTest {
             .appendingPathComponent("folio-selftest-doclinks-\(UUID().uuidString)").resolvingSymlinksInPath()
         dirs.append(folder)
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let first = folder.appendingPathComponent("first.md"), second = folder.appendingPathComponent("second.md")
+        let first = folder.appendingPathComponent("first.md")
+        let second = folder.appendingPathComponent("second.md")
         try? "# First\n\nFIRST DOC\n\nSee [[second#Details]] and [[nowhere]].\n".write(to: first, atomically: true, encoding: .utf8)
         try? "# Second\n\nSECOND DOC\n\n## Details\n\nBack to [[first]].\n".write(to: second, atomically: true, encoding: .utf8)
 
@@ -263,7 +275,8 @@ extension SelfTest {
         let base = FileManager.default.temporaryDirectory
             .appendingPathComponent("folio-selftest-worktrees-\(UUID().uuidString)").resolvingSymlinksInPath()
         dirs.append(base)
-        let main = base.appendingPathComponent("payments-svc"), linked = base.appendingPathComponent("payments-svc-logout")
+        let main = base.appendingPathComponent("payments-svc")
+        let linked = base.appendingPathComponent("payments-svc-logout")
         func write(_ url: URL, _ text: String) {
             try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
             try? text.write(to: url, atomically: true, encoding: .utf8)
@@ -275,7 +288,8 @@ extension SelfTest {
         write(gitDir.appendingPathComponent("commondir"), "../..\n")
         write(linked.appendingPathComponent(".git"), "gitdir: \(gitDir.path)\n")
         let text = "# Token refresh\n\nWe rotate on every use of the token.\n"
-        let mainFile = main.appendingPathComponent("docs/token-refresh.md"), linkedFile = linked.appendingPathComponent("docs/token-refresh.md")
+        let mainFile = main.appendingPathComponent("docs/token-refresh.md")
+        let linkedFile = linked.appendingPathComponent("docs/token-refresh.md")
         write(mainFile, text)
         write(linkedFile, text)
 
@@ -302,10 +316,13 @@ extension SelfTest {
         }
 
         // Each checkout has its own .folio, so an annotation belongs to one copy.
-        let annotate = cli([
-            "annotate", "token-refresh.md", "--kind", "comment", "--context-before", "We ", "--target", "rotate",
-            "--comment", "check", "--author", "agent", "--source", "agent",
-        ], in: linked.appendingPathComponent("docs"))
+        let annotate = cli(
+            [
+                "annotate", "token-refresh.md", "--kind", "comment", "--context-before", "We ", "--target", "rotate",
+                "--comment", "check", "--author", "agent", "--source", "agent",
+            ],
+            in: linked.appendingPathComponent("docs")
+        )
         await check("folio annotate in the worktree succeeds") { annotate.status == 0 }
         await check("only the worktree's copy has the badge") {
             await self.until { sidebar.badge(for: ids[1]) == 1 } && sidebar.badge(for: ids[0]) == 0
@@ -313,7 +330,8 @@ extension SelfTest {
 
         // Links name repo, branch and path, so each finds its own copy, whichever file is open.
         let annotated = cli(["review", "token-refresh.md", "--json"], in: linked.appendingPathComponent("docs"))
-        let annotationID = (try? JSONSerialization.jsonObject(with: Data(annotated.output.utf8)) as? [[String: Any]])?.first?["id"] as? String ?? ""
+        let annotationID =
+            (try? JSONSerialization.jsonObject(with: Data(annotated.output.utf8)) as? [[String: Any]])?.first?["id"] as? String ?? ""
         func link(_ arguments: [String], in folder: URL) -> FolioLink? {
             URL(string: cli(["link", "token-refresh.md"] + arguments, in: folder).output.trimmingCharacters(in: .whitespacesAndNewlines))
                 .flatMap(FolioLink.init)
@@ -341,7 +359,9 @@ extension SelfTest {
         var told: [String] = []
         let tellBefore = AppServer.tell
         AppServer.tell = { told.append($0) }
-        if let gone = URL(string: "folio://annotation/x?repo=payments-svc&branch=fix/gone&path=docs/token-refresh.md").flatMap(FolioLink.init) {
+        if let gone = URL(string: "folio://annotation/x?repo=payments-svc&branch=fix/gone&path=docs/token-refresh.md").flatMap(
+            FolioLink.init
+        ) {
             AppServer.open(gone)
         }
         if let missing = URL(string: "folio://annotation/x?repo=payments-svc&branch=main&path=docs/nope.md").flatMap(FolioLink.init) {
@@ -383,26 +403,33 @@ extension SelfTest {
             return
         }
         let repo = spec.deletingLastPathComponent()
-        let annotate = cli([
-            "annotate", "spec.md", "--kind", "comment", "--context-before", "Natural wine is made with ",
-            "--target", "minimal intervention", "--comment", "check", "--author", "agent", "--source", "agent",
-        ], in: repo)
+        let annotate = cli(
+            [
+                "annotate", "spec.md", "--kind", "comment", "--context-before", "Natural wine is made with ",
+                "--target", "minimal intervention", "--comment", "check", "--author", "agent", "--source", "agent",
+            ],
+            in: repo
+        )
         let review = cli(["review", "spec.md", "--json"], in: repo)
         let id = (try? JSONSerialization.jsonObject(with: Data(review.output.utf8)) as? [[String: Any]])?.first?["id"] as? String ?? ""
         let toAnnotation = cli(["link", "spec.md", id, "--markdown"], in: repo).output.trimmingCharacters(in: .whitespacesAndNewlines)
-        let toPassage = cli(["link", "spec.md", "--passage", "minimal intervention", "--markdown"], in: repo).output.trimmingCharacters(in: .whitespacesAndNewlines)
+        let toPassage = cli(["link", "spec.md", "--passage", "minimal intervention", "--markdown"], in: repo).output.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        )
         await check("folio annotate and folio link make the links a wiki page holds") {
             annotate.status == 0 && !id.isEmpty && toAnnotation.hasPrefix("[") && toPassage.contains("folio://passage?")
         }
 
         let wiki = FileManager.default.temporaryDirectory
-            .appendingPathComponent("folio-selftest-backlinks-\(UUID().uuidString)").appendingPathComponent("notes").resolvingSymlinksInPath()
+            .appendingPathComponent("folio-selftest-backlinks-\(UUID().uuidString)").appendingPathComponent("notes")
+            .resolvingSymlinksInPath()
         dirs.append(wiki.deletingLastPathComponent())
         func write(_ text: String) {
             try? FileManager.default.createDirectory(at: wiki, withIntermediateDirectories: true)
             try? text.write(to: wiki.appendingPathComponent("review.md"), atomically: true, encoding: .utf8)
         }
-        let page = "# Review notes\n\n## T3 · Token replay\n\nAsked about \(toAnnotation) twice.\n\n## T4 · Brute force\n\nSee also \(toPassage).\n"
+        let page =
+            "# Review notes\n\n## T3 · Token replay\n\nAsked about \(toAnnotation) twice.\n\n## T4 · Brute force\n\nSee also \(toPassage).\n"
         write(page)
         let added = cli(["set", "add", "backlinks", spec.path, "--folder", wiki.path], in: repo)
         await check("a set takes the file under review and the wiki folder") { added.status == 0 }
@@ -425,14 +452,18 @@ extension SelfTest {
         await check("the rows are inside the card, below the thread, and the reply field below them") {
             guard let card = card(), let rows = Optional(card.referenceFrames), rows.count == 5 else { return false }
             let reply = card.replyBox.frame
-            return rows.allSatisfy { $0.minX >= 0 && $0.maxX <= card.bounds.width && $0.maxY <= card.bounds.height && $0.maxY <= reply.minY + 0.5 }
+            return rows.allSatisfy {
+                $0.minX >= 0 && $0.maxX <= card.bounds.width && $0.maxY <= card.bounds.height && $0.maxY <= reply.minY + 0.5
+            }
                 && rows.first.map { $0.minY > 40 } == true
         }
         card()?.openReference(at: 0)
         await check("clicking one opens the page with the words of the link selected") {
             await self.until {
                 let preview = win.scrollHost.preview.textView
-                return win.currentID != reviewID && (preview.string as NSString).substring(with: preview.selectedRange()) == "\(toAnnotation.dropFirst().prefix { $0 != "]" })"
+                return win.currentID != reviewID
+                    && (preview.string as NSString).substring(with: preview.selectedRange())
+                        == "\(toAnnotation.dropFirst().prefix { $0 != "]" })"
             }
         }
 
@@ -470,11 +501,15 @@ extension SelfTest {
             let storage = preview.textView.textStorage!
             let at = (storage.string as NSString).range(of: label).location
             guard at != NSNotFound else { return (nil, "no such text") }
-            return (storage.attribute(.foregroundColor, at: at, effectiveRange: nil) as? NSColor,
-                    storage.attribute(.toolTip, at: at, effectiveRange: nil) as? String)
+            return (
+                storage.attribute(.foregroundColor, at: at, effectiveRange: nil) as? NSColor,
+                storage.attribute(.toolTip, at: at, effectiveRange: nil) as? String
+            )
         }
         await check("while their targets are there, the links to an annotation and a passage are live") {
-            await self.until { win.currentID == pageID && link(toAnnotation).tip == nil && link(toPassage).tip == nil && link(toAnnotation).color != nil }
+            await self.until {
+                win.currentID == pageID && link(toAnnotation).tip == nil && link(toPassage).tip == nil && link(toAnnotation).color != nil
+            }
         }
         let rejected = cli(["reject", "spec.md", id], in: repo)
         await check("an annotation resolved underneath greys its link, saying it is not found") {
@@ -484,7 +519,11 @@ extension SelfTest {
             }
         }
         let specText = (try? String(contentsOf: spec, encoding: .utf8)) ?? ""
-        try? specText.replacingOccurrences(of: "minimal intervention", with: "little intervention").write(to: spec, atomically: true, encoding: .utf8)
+        try? specText.replacingOccurrences(of: "minimal intervention", with: "little intervention").write(
+            to: spec,
+            atomically: true,
+            encoding: .utf8
+        )
         await check("a passage edited away greys its link") {
             await self.until(seconds: 4) { link(toPassage).tip == "Not found in spec.md" && link(toPassage).color == .secondaryLabelColor }
         }
@@ -495,7 +534,8 @@ extension SelfTest {
 
         win.performDeleteSet()
         await check("deleting the set leaves the page and the file") {
-            FileManager.default.fileExists(atPath: wiki.appendingPathComponent("review.md").path) && FileManager.default.fileExists(atPath: spec.path)
+            FileManager.default.fileExists(atPath: wiki.appendingPathComponent("review.md").path)
+                && FileManager.default.fileExists(atPath: spec.path)
         }
     }
 }
@@ -518,7 +558,8 @@ extension SelfTest {
         }
         func disk(_ name: String) -> String { (try? String(contentsOf: wiki.appendingPathComponent(name), encoding: .utf8)) ?? "" }
         let mr = "https://github.com/team/svc/pull/42#issuecomment-981"
-        let tasks = "# Tasks\n\n- [ ] Key rotation: asked in review #waiting \(mr)\n- [ ] Rate limit for unauthenticated refresh #waiting https://github.com/team/svc/pull/318\n"
+        let tasks =
+            "# Tasks\n\n- [ ] Key rotation: asked in review #waiting \(mr)\n- [ ] Rate limit for unauthenticated refresh #waiting https://github.com/team/svc/pull/318\n"
             + "- [ ] Token refresh on logout from a second device #investigate\n- [ ] Rotation answered #replied https://github.com/team/svc/pull/42#issuecomment-990\n"
             + "  - Sam: the family is revoked by the gateway since v3\n- [ ] A plain task without a tag\n- [x] Done already #waiting\n"
         write("tasks.md", tasks)
@@ -538,7 +579,9 @@ extension SelfTest {
             sidebar.fileNames.sorted() == ["other.md", "tasks.md"]
         }
         await check("each item knows where it is") {
-            Set(win.openEntries.map { "\($0.page):\($0.item.line)" }) == ["tasks.md:6", "tasks.md:3", "tasks.md:4", "other.md:1", "tasks.md:5"]
+            Set(win.openEntries.map { "\($0.page):\($0.item.line)" }) == [
+                "tasks.md:6", "tasks.md:3", "tasks.md:4", "other.md:1", "tasks.md:5",
+            ]
         }
 
         // Ticking writes the file.
@@ -546,7 +589,8 @@ extension SelfTest {
         await check("ticking an item writes [x] in its file and nowhere else") {
             await self.until {
                 let text = disk("tasks.md")
-                return text.contains("- [x] Key rotation: asked in review #waiting") && text.contains("- [ ] Rate limit for unauthenticated refresh #waiting")
+                return text.contains("- [x] Key rotation: asked in review #waiting")
+                    && text.contains("- [ ] Rate limit for unauthenticated refresh #waiting")
                     && text.contains("- [x] Done already #waiting")
             }
         }
@@ -560,11 +604,14 @@ extension SelfTest {
         if let staleEntry { win.tickOpenItem(staleEntry) }
         await check("an item that moved is not ticked in the place it was") {
             let text = disk("tasks.md")
-            return text.contains("- [ ] Something new on the first line #investigate") && text.contains("- [ ] Rate limit for unauthenticated refresh #waiting")
+            return text.contains("- [ ] Something new on the first line #investigate")
+                && text.contains("- [ ] Rate limit for unauthenticated refresh #waiting")
                 && !text.contains("- [x] Something new")
         }
         await check("and the items are read again") {
-            await self.until(seconds: 4) { win.openEntries.count == 5 && win.openEntries.contains { $0.item.text == "Something new on the first line" } }
+            await self.until(seconds: 4) {
+                win.openEntries.count == 5 && win.openEntries.contains { $0.item.text == "Something new on the first line" }
+            }
         }
 
         // Clicking where an item is opens the file.
@@ -580,7 +627,9 @@ extension SelfTest {
         }
 
         win.performDeleteSet()
-        await check("deleting the set leaves the files") { FileManager.default.fileExists(atPath: wiki.appendingPathComponent("tasks.md").path) }
+        await check("deleting the set leaves the files") {
+            FileManager.default.fileExists(atPath: wiki.appendingPathComponent("tasks.md").path)
+        }
     }
 }
 
@@ -598,16 +647,20 @@ extension SelfTest {
             return
         }
         let repo = spec.deletingLastPathComponent()
-        _ = cli([
-            "annotate", "spec.md", "--kind", "comment", "--context-before", "Natural wine is made with ",
-            "--target", "minimal intervention", "--comment", "check", "--author", "agent", "--source", "agent",
-        ], in: repo)
+        _ = cli(
+            [
+                "annotate", "spec.md", "--kind", "comment", "--context-before", "Natural wine is made with ",
+                "--target", "minimal intervention", "--comment", "check", "--author", "agent", "--source", "agent",
+            ],
+            in: repo
+        )
         let review = cli(["review", "spec.md", "--json"], in: repo)
         let id = (try? JSONSerialization.jsonObject(with: Data(review.output.utf8)) as? [[String: Any]])?.first?["id"] as? String ?? ""
         let link = cli(["link", "spec.md", id, "--markdown"], in: repo).output.trimmingCharacters(in: .whitespacesAndNewlines)
 
         let wiki = FileManager.default.temporaryDirectory
-            .appendingPathComponent("folio-selftest-carditems-\(UUID().uuidString)").appendingPathComponent("notes").resolvingSymlinksInPath()
+            .appendingPathComponent("folio-selftest-carditems-\(UUID().uuidString)").appendingPathComponent("notes")
+            .resolvingSymlinksInPath()
         dirs.append(wiki.deletingLastPathComponent())
         func write(_ text: String) {
             try? FileManager.default.createDirectory(at: wiki, withIntermediateDirectories: true)
@@ -657,16 +710,19 @@ extension SelfTest {
         }
         await check("its button is at the trailing edge, past a tracking separator on the pane's divider; the editor's stay before it") {
             let ids = win.window?.toolbar?.items.map(\.itemIdentifier.rawValue) ?? []
-            let separator = win.window?.toolbar?.items.first { $0.itemIdentifier.rawValue == "openPaneSeparator" } as? NSTrackingSeparatorToolbarItem
+            let separator =
+                win.window?.toolbar?.items.first { $0.itemIdentifier.rawValue == "openPaneSeparator" } as? NSTrackingSeparatorToolbarItem
             guard let at = ids.firstIndex(of: "openPaneSeparator"), let button = ids.firstIndex(of: "openPane"),
-                  let find = ids.firstIndex(of: "find"), let comments = ids.firstIndex(of: "comments") else { return false }
+                let find = ids.firstIndex(of: "find"), let comments = ids.firstIndex(of: "comments")
+            else { return false }
             return separator?.dividerIndex == 1 && comments < at && find < at && at < button && button == ids.count - 1
         }
         let menuItem = NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items)
             .first(where: { $0.action == #selector(SetWindowController.toggleOpenPane(_:)) })
         await check("View has Show Open Items with ⇧⌘O") {
             guard let menuItem, win.validateMenuItem(menuItem) else { return false }
-            return menuItem.title == "Show Open Items" && menuItem.keyEquivalent == "o" && menuItem.keyEquivalentModifierMask == [.command, .shift]
+            return menuItem.title == "Show Open Items" && menuItem.keyEquivalent == "o"
+                && menuItem.keyEquivalentModifierMask == [.command, .shift]
         }
         win.window?.makeKeyAndOrderFront(nil)
         NSApp.sendAction(#selector(SetWindowController.toggleOpenPane(_:)), to: nil, from: nil)
@@ -720,9 +776,10 @@ extension SelfTest {
         pane.choose(tab: .references)
         await check("References lists the page that links to this file, a row for the annotation and one for the document") {
             await self.until {
-                win.paneTab == .references && !pane.scopeShown && pane.referenceTexts == [
-                    "Tracker\nline 3 · an annotation", "Tracker\nline 7 · the document",
-                ]
+                win.paneTab == .references && !pane.scopeShown
+                    && pane.referenceTexts == [
+                        "Tracker\nline 3 · an annotation", "Tracker\nline 7 · the document",
+                    ]
             }
         }
         if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] {
@@ -775,7 +832,9 @@ extension SelfTest {
 
         card()?.tickItem(at: 0)
         await check("ticking the box on the card writes [x] in the page") {
-            await self.until { disk().contains("- [x] Key rotation, asked in PR 42 #replied") && disk().contains("- [ ] Not about this file #waiting") }
+            await self.until {
+                disk().contains("- [x] Key rotation, asked in PR 42 #replied") && disk().contains("- [ ] Not about this file #waiting")
+            }
         }
         await check("and the item leaves the card") {
             await self.until(seconds: 4) { card()?.itemTexts == [] }
@@ -788,7 +847,8 @@ extension SelfTest {
         }
         await check("and the pane and its button follow") {
             await self.until(seconds: 4) {
-                pane.emptyText == "No open items" && win.window?.toolbar?.items.first(where: { $0.itemIdentifier.rawValue == "openPane" })?.toolTip == "Open items"
+                pane.emptyText == "No open items"
+                    && win.window?.toolbar?.items.first(where: { $0.itemIdentifier.rawValue == "openPane" })?.toolTip == "Open items"
             }
         }
         win.toggleOpenPane(nil)
@@ -797,7 +857,8 @@ extension SelfTest {
         }
 
         win.performDeleteSet()
-        await check("deleting the set leaves the page") { FileManager.default.fileExists(atPath: wiki.appendingPathComponent("tracker.md").path) }
+        await check("deleting the set leaves the page") {
+            FileManager.default.fileExists(atPath: wiki.appendingPathComponent("tracker.md").path)
+        }
     }
 }
-

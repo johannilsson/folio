@@ -7,7 +7,8 @@ enum AppConfig {
     /// checkout this was compiled from.
     static var dist: URL = {
         if let bundled = Bundle.main.resourceURL?.appendingPathComponent("dist"),
-           FileManager.default.fileExists(atPath: bundled.appendingPathComponent("diagram.html").path) {
+            FileManager.default.fileExists(atPath: bundled.appendingPathComponent("diagram.html").path)
+        {
             return bundled
         }
         return URL(fileURLWithPath: #filePath)
@@ -23,8 +24,11 @@ enum AppConfig {
     static var plantuml: PlantUMLSettings {
         get {
             let defaults = UserDefaults.standard
-            return PlantUMLSettings(mode: defaults.string(forKey: "PlantUML"), command: defaults.string(forKey: "PlantUMLCommand"),
-                                    server: defaults.string(forKey: "PlantUMLServer"))
+            return PlantUMLSettings(
+                mode: defaults.string(forKey: "PlantUML"),
+                command: defaults.string(forKey: "PlantUMLCommand"),
+                server: defaults.string(forKey: "PlantUMLServer")
+            )
         }
         // Only what is needed is kept, so a mode the other two already imply is not, and `defaults write`
         // of a command or server still works for a reader who never chose one here.

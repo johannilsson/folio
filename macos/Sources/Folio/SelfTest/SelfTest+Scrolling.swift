@@ -19,7 +19,8 @@ extension SelfTest {
         // The document is no wider than the window, and the pane's card is on screen.
         await check("a wide table in the preview does not push the comments pane off screen") {
             let shown = await self.until(seconds: 8) { self.visibleCards().count == 1 }
-            let fits = (host.documentView?.frame.width ?? 9999) <= host.contentSize.width + 1
+            let fits =
+                (host.documentView?.frame.width ?? 9999) <= host.contentSize.width + 1
                 && self.previewView.frame.maxX <= host.contentSize.width - host.paneWidth + 1
             return shown && fits
         }
@@ -27,7 +28,8 @@ extension SelfTest {
         send("toggleSource:")
         await check("a wide table in the source view does not push the comments pane off screen") {
             let shown = await self.until(seconds: 8) { self.controller.sourceOn && self.visibleCards().count == 1 }
-            let fits = (host.documentView?.frame.width ?? 9999) <= host.contentSize.width + 1
+            let fits =
+                (host.documentView?.frame.width ?? 9999) <= host.contentSize.width + 1
                 && self.sourceView.frame.maxX <= host.contentSize.width - host.paneWidth + 1
             return shown && fits
         }
@@ -38,15 +40,21 @@ extension SelfTest {
         let rowStart = text.range(of: "| WWW").location
         let rowEnd = text.lineRange(for: NSRange(location: rowStart, length: 0)).upperBound - 1
         guard let layout = textView.layoutManager, let container = textView.textContainer,
-              let table = textView.tables?.table(at: rowStart) else {
+            let table = textView.tables?.table(at: rowStart)
+        else {
             return await check("the source finds the wide table") { false }
         }
-        func fragment(at index: Int) -> NSRect { layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: index), effectiveRange: nil) }
+        func fragment(at index: Int) -> NSRect {
+            layout.lineFragmentRect(forGlyphAt: layout.glyphIndexForCharacter(at: index), effectiveRange: nil)
+        }
         await check("each row of a wide table in the source is one line, cut at the edge") {
             fragment(at: rowStart).minY == fragment(at: rowEnd - 1).minY
         }
         let scrolledBefore = host.scrollOffset
-        let point = textView.convert(NSPoint(x: textView.textContainerOrigin.x + 40, y: fragment(at: rowStart).midY + textView.textContainerOrigin.y), to: nil)
+        let point = textView.convert(
+            NSPoint(x: textView.textContainerOrigin.x + 40, y: fragment(at: rowStart).midY + textView.textContainerOrigin.y),
+            to: nil
+        )
         if let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: -120, wheel3: 0) {
             // An event made here has no window: its place in the window is where it is on the screen.
             cg.location = CGPoint(x: point.x, y: (NSScreen.screens.first?.frame.height ?? 0) - point.y)
@@ -82,48 +90,50 @@ extension SelfTest {
         let original = disk()
 
         // Markdown the preview renders differently from `folio render` must not shift a highlight.
-        replaceFile("""
-        # Title with `code` and *emph*
+        replaceFile(
+            """
+            # Title with `code` and *emph*
 
-        Escapes: 1\\. not a list, \\*not emph\\*, a\\_b, back\\\\slash.
+            Escapes: 1\\. not a list, \\*not emph\\*, a\\_b, back\\\\slash.
 
-        Entities: &amp; &copy; and emoji 🎉 done.
+            Entities: &amp; &copy; and emoji 🎉 done.
 
-        Autolink <https://example.com> here.
+            Autolink <https://example.com> here.
 
-        Line with trailing backslash\\
-        next line.
+            Line with trailing backslash\\
+            next line.
 
-        A paragraph that is
-        soft wrapped.
+            A paragraph that is
+            soft wrapped.
 
-        **Summary:**
-        After a hard break.
+            **Summary:**
+            After a hard break.
 
-        1) paren list
+            1) paren list
 
-        - [ ] task one
+            - [ ] task one
 
-        > quote one
-        >
-        > > nested quote
+            > quote one
+            >
+            > > nested quote
 
-        Setext heading
-        ==============
+            Setext heading
+            ==============
 
-            indented code block
+                indented code block
 
-        | A | B |
-        |:--|--:|
-        | c \\| d | e |
+            | A | B |
+            |:--|--:|
+            | c \\| d | e |
 
-        Text with <span>inline html</span> and [ref link][r].
+            Text with <span>inline html</span> and [ref link][r].
 
-        [r]: http://ref.com
+            [r]: http://ref.com
 
-        Final target sentence here.
+            Final target sentence here.
 
-        """)
+            """
+        )
         _ = await until(seconds: 8) { self.previewText.contains("Final target sentence") }
         replaceSidecar([commentJSON("pa1", before: "Final ", target: "target sentence")])
         await check("a highlight after markdown the CLI renders differently lands on its target") {
@@ -131,9 +141,17 @@ extension SelfTest {
         }
 
         // Anchors after a hard break (two trailing spaces), written with and without them.
-        replaceFile("# Hard break\n\nA second paragraph gives the tests something else to select and annotate.\n\n**Description:**  \nThe sample application processes incoming requests.\n")
+        replaceFile(
+            "# Hard break\n\nA second paragraph gives the tests something else to select and annotate.\n\n**Description:**  \nThe sample application processes incoming requests.\n"
+        )
         _ = await until(seconds: 8) { self.previewText.contains("The sample application") }
-        replaceSidecar([commentJSON("hb1", before: "A second paragraph gives the tests something else to select and annotate.Description:", target: "The sample application")])
+        replaceSidecar([
+            commentJSON(
+                "hb1",
+                before: "A second paragraph gives the tests something else to select and annotate.Description:",
+                target: "The sample application"
+            )
+        ])
         await check("an annotation after a hard break highlights its target in preview") {
             await self.previewHighlights("The sample application")
         }
@@ -157,7 +175,8 @@ extension SelfTest {
         await selectInPreview("After the code block", from: 10, length: 10)
         await check("the context of a selection after a code block leaves the code out, and anchors") {
             guard await self.until(seconds: 5, { self.pane.selection?.target == "code block" }),
-                  let context = self.pane.selection?.contextBefore, context == "CodeIntro text.After the " else { return false }
+                let context = self.pane.selection?.contextBefore, context == "CodeIntro text.After the "
+            else { return false }
             self.replaceSidecar([self.commentJSON("cb1", before: context, target: "code block")])
             return await self.previewHighlights("code block")
         }
@@ -178,14 +197,24 @@ extension SelfTest {
             host.reflectScrolledClipView(host.contentView)
         }
         func mouse(_ type: NSEvent.EventType, at point: NSPoint) -> NSEvent? {
-            NSEvent.mouseEvent(with: type, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                               windowNumber: win.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)
+            NSEvent.mouseEvent(
+                with: type,
+                location: point,
+                modifierFlags: [],
+                timestamp: ProcessInfo.processInfo.systemUptime,
+                windowNumber: win.window?.windowNumber ?? 0,
+                context: nil,
+                eventNumber: 0,
+                clickCount: 1,
+                pressure: 1
+            )
         }
         let textView = preview ? host.preview.textView : host.source.textView
 
         // The text gets the wheel; it has nothing to scroll by itself, so the scroll view must.
         if let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -400, wheel2: 0, wheel3: 0),
-           let wheel = NSEvent(cgEvent: cg) {
+            let wheel = NSEvent(cgEvent: cg)
+        {
             textView.scrollWheel(with: wheel)
         }
         await check("a wheel event over the \(label) scrolls the window's scroll view") {

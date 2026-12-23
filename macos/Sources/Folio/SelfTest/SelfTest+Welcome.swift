@@ -19,7 +19,8 @@ extension SelfTest {
         defer { unsetenv("FOLIO_SKILL_HOME") }
 
         guard let member = try? tempCopy(named: "member.md"), let kept = try? tempCopy(named: "kept.md"),
-              let dropped = try? tempCopy(named: "dropped.md"), (try? Rust.setAdd("welcome-demo", files: [member])) != nil else {
+            let dropped = try? tempCopy(named: "dropped.md"), (try? Rust.setAdd("welcome-demo", files: [member])) != nil
+        else {
             report("the welcome window's files and set are created", false)
             return
         }
@@ -30,7 +31,9 @@ extension SelfTest {
         func recents() -> [URL] { RecentFiles.list().map { $0.resolvingSymlinksInPath() } }
         let stored = config.appendingPathComponent("recents.json")
         let welcome = app.welcome
-        func files() -> [URL] { welcome.rows.compactMap { if case .file(let url) = $0 { return url.resolvingSymlinksInPath() } else { return nil } } }
+        func files() -> [URL] {
+            welcome.rows.compactMap { if case .file(let url) = $0 { return url.resolvingSymlinksInPath() } else { return nil } }
+        }
 
         app.showWelcome(nil)
         guard let window = welcome.window else {
@@ -59,7 +62,8 @@ extension SelfTest {
         let installed = home.appendingPathComponent(".claude/skills/folio/SKILL.md")
         await check("it offers the agent skill for the agents found, with Install and the Recommended badge") {
             guard let content = window.contentView, let card = self.button("welcome-skill-card", in: content),
-                  let pill = self.button("welcome-skill-install", in: content) as? NSButton else { return false }
+                let pill = self.button("welcome-skill-install", in: content) as? NSButton
+            else { return false }
             return !card.isHidden && pill.title == "Install" && pill.isEnabled && welcome.skill?.badge == "Recommended"
                 && welcome.skill?.agents == "Claude Code" && !FileManager.default.fileExists(atPath: installed.path)
         }
@@ -70,14 +74,18 @@ extension SelfTest {
         }
         app.installSkill(welcome)
         await check("Install writes the skill into Claude Code's folder, and the card then reads Installed") {
-            guard let content = window.contentView, let pill = self.button("welcome-skill-install", in: content) as? NSButton else { return false }
+            guard let content = window.contentView, let pill = self.button("welcome-skill-install", in: content) as? NSButton else {
+                return false
+            }
             return pill.title == "Installed" && !pill.isEnabled && welcome.skill?.state == .current
                 && (try? String(contentsOf: installed, encoding: .utf8))?.hasPrefix("---\nname: folio") == true
         }
         try? "an older skill".write(to: installed, atomically: true, encoding: .utf8)
         app.showWelcome(nil)
         await check("an older copy brings the card back as an Update") {
-            guard let content = window.contentView, let pill = self.button("welcome-skill-install", in: content) as? NSButton else { return false }
+            guard let content = window.contentView, let pill = self.button("welcome-skill-install", in: content) as? NSButton else {
+                return false
+            }
             return pill.title == "Update" && welcome.skill?.badge == "Update available"
         }
         app.installSkill(welcome)
@@ -92,7 +100,9 @@ extension SelfTest {
             let ok = await self.until {
                 !files().contains(member) && !recents().contains(member) && recents().first == kept && files().first == kept
             }
-            if !ok { print("    recents \(recents().prefix(3).map(\.lastPathComponent)), listed \(files().prefix(3).map(\.lastPathComponent))") }
+            if !ok {
+                print("    recents \(recents().prefix(3).map(\.lastPathComponent)), listed \(files().prefix(3).map(\.lastPathComponent))")
+            }
             return ok
         }
 
@@ -117,7 +127,9 @@ extension SelfTest {
         for document in documents.documents { document.close() }
         for win in NSApp.windows where win.windowController is SetWindowController { win.close() }
         await check("closing the last window brings the welcome window back") {
-            await self.until { window.isVisible && !NSApp.windows.contains { $0.isVisible && $0.windowController is EditorWindowController } }
+            await self.until {
+                window.isVisible && !NSApp.windows.contains { $0.isVisible && $0.windowController is EditorWindowController }
+            }
         }
 
         // A drop opens the markdown files among the dropped ones.

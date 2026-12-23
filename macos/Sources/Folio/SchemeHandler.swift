@@ -20,7 +20,8 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
 
         // Never serve anything outside the bundle directory.
         guard file.path.hasPrefix(root.path + "/"),
-              let data = try? Data(contentsOf: file) else {
+            let data = try? Data(contentsOf: file)
+        else {
             respond(task, url: url, status: 404, mime: "text/plain", data: Data("not found".utf8))
             return
         }

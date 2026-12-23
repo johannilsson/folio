@@ -326,18 +326,27 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         return item
     }
 
-    func tableView(_ tableView: NSTableView, validateDrop info: NSDraggingInfo, proposedRow row: Int,
-                   proposedDropOperation dropOperation: NSTableView.DropOperation) -> NSDragOperation {
+    func tableView(
+        _ tableView: NSTableView,
+        validateDrop info: NSDraggingInfo,
+        proposedRow row: Int,
+        proposedDropOperation dropOperation: NSTableView.DropOperation
+    ) -> NSDragOperation {
         guard info.draggingSource as? NSTableView === table,
-              info.draggingPasteboard.string(forType: Self.groupType) != nil else { return [] }
+            info.draggingPasteboard.string(forType: Self.groupType) != nil
+        else { return [] }
         // A group goes between groups: above the next heading, or at the end of the list.
         let target = (min(row, rows.count)..<rows.count).first(where: isHeader) ?? rows.count
         tableView.setDropRow(target, dropOperation: .above)
         return .move
     }
 
-    func tableView(_ tableView: NSTableView, acceptDrop info: NSDraggingInfo, row: Int,
-                   dropOperation: NSTableView.DropOperation) -> Bool {
+    func tableView(
+        _ tableView: NSTableView,
+        acceptDrop info: NSDraggingInfo,
+        row: Int,
+        dropOperation: NSTableView.DropOperation
+    ) -> Bool {
         guard let group = info.draggingPasteboard.string(forType: Self.groupType) else { return false }
         moveGroup(group, toRow: row)
         return true
@@ -363,7 +372,7 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     }
 
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
-        return rows[row].fileID != nil
+        rows[row].fileID != nil
     }
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
@@ -476,8 +485,12 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
 
     /// The fold mark of a folder: pointing right while folded, down while open.
     private static func chevron(folded: Bool) -> NSImageView {
-        let chevron = NSImageView(image: NSImage(systemSymbolName: folded ? "chevron.right" : "chevron.down",
-                                                 accessibilityDescription: folded ? "Folded" : "Unfolded") ?? NSImage())
+        let chevron = NSImageView(
+            image: NSImage(
+                systemSymbolName: folded ? "chevron.right" : "chevron.down",
+                accessibilityDescription: folded ? "Folded" : "Unfolded"
+            ) ?? NSImage()
+        )
         chevron.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 9, weight: .semibold)
         chevron.contentTintColor = .tertiaryLabelColor
         chevron.setContentHuggingPriority(.required, for: .horizontal)

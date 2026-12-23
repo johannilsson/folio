@@ -128,8 +128,13 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         scrollHost.preview.onLink = { [weak self] url in self?.follow(url) }
         scrollHost.preview.onFileLink = { [weak self] url in self?.follow(file: url) }
         scrollHost.preview.load(currentDocument)
-        annotations = AnnotationController(owner: self, host: scrollHost, store: currentStore,
-                                           source: scrollHost.source, preview: scrollHost.preview)
+        annotations = AnnotationController(
+            owner: self,
+            host: scrollHost,
+            store: currentStore,
+            source: scrollHost.source,
+            preview: scrollHost.preview
+        )
         annotations.onPendingChange = { [weak self] in
             self?.syncButtons()
             // Resolved or put back here (our own writes are not reported by the poller): links to it follow.
@@ -190,7 +195,10 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     /// into Folio says why, as the preview does when the mouse rests on it.
     func follow(source url: URL) {
         if url.scheme == nil || url.isFileURL { return follow(file: url) }
-        guard url.scheme == "folio" else { NSWorkspace.shared.open(url); return }
+        guard url.scheme == "folio" else {
+            NSWorkspace.shared.open(url)
+            return
+        }
         if case .dead(let reason) = linkState(url) { return AppServer.tell(reason) }
         follow(url)
     }
@@ -275,7 +283,9 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
             scrollHost.source.goToChange(forward: forward)
             return
         }
-        if let spot = scrollHost.preview.goToChange(forward: forward) { scrollHost.reveal(top: CGFloat(spot.top), bottom: CGFloat(spot.bottom)) }
+        if let spot = scrollHost.preview.goToChange(forward: forward) {
+            scrollHost.reveal(top: CGFloat(spot.top), bottom: CGFloat(spot.bottom))
+        }
     }
 
     /// Go ▸ Toggle Change: the change at the caret opens in place, or closes.
@@ -344,8 +354,13 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         return RecentFiles.list().filter { $0.resolvingSymlinksInPath() != here }.map { url in
             var path = url.path
             if path.hasPrefix(home + "/") { path = "~" + path.dropFirst(home.count) }
-            return Palette.Item(kind: .file, id: "url:" + url.path, title: url.lastPathComponent, searched: path,
-                                detail: (path as NSString).deletingLastPathComponent)
+            return Palette.Item(
+                kind: .file,
+                id: "url:" + url.path,
+                title: url.lastPathComponent,
+                searched: path,
+                detail: (path as NSString).deletingLastPathComponent
+            )
         }
     }
 
@@ -375,10 +390,20 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
             menu.update()
             for (index, item) in menu.items.enumerated() {
                 let place = path + [index]
-                entries.append(Palette.MenuEntry(
-                    title: item.title, menus: menus, path: place, action: item.action.map { NSStringFromSelector($0) },
-                    keyEquivalent: item.keyEquivalent, modifiers: item.keyEquivalentModifierMask, enabled: item.isEnabled,
-                    hidden: item.isHidden, separator: item.isSeparatorItem, submenu: item.hasSubmenu))
+                entries.append(
+                    Palette.MenuEntry(
+                        title: item.title,
+                        menus: menus,
+                        path: place,
+                        action: item.action.map { NSStringFromSelector($0) },
+                        keyEquivalent: item.keyEquivalent,
+                        modifiers: item.keyEquivalentModifierMask,
+                        enabled: item.isEnabled,
+                        hidden: item.isHidden,
+                        separator: item.isSeparatorItem,
+                        submenu: item.hasSubmenu
+                    )
+                )
                 paletteCommands[place.map(String.init).joined(separator: ".")] = item
                 if let submenu = item.submenu { walk(submenu, menus: menus + [submenu.title], path: place) }
             }
@@ -543,12 +568,17 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     /// Slides the field out or folds it into the icon. `completion` runs once it has its width.
     func setFindExpanded(_ on: Bool, completion: (() -> Void)? = nil) {
         let width = on ? findItem.preferredWidthForSearchField : Self.collapsedFindWidth
-        guard findWidth.constant != width else { completion?(); return }
+        guard findWidth.constant != width else {
+            completion?()
+            return
+        }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.2
             context.allowsImplicitAnimation = true
             findWidth.animator().constant = width
-        } completionHandler: { completion?() }
+        } completionHandler: {
+            completion?()
+        }
     }
 
     /// A field with nothing in it folds back into the icon once it is left; one with text stays, so Find Next keeps working.
@@ -590,8 +620,10 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         // The toolbar draws every symbol at its own fixed size (point size, scale and
         // image size are ignored), so the visual weight is chosen by the symbol.
         // The document is "selected" while its rendered preview shows; clicking it switches to the source.
-        sourceItem.image = NSImage(systemSymbolName: sourceOn ? "doc.text" : "doc.text.fill",
-                                   accessibilityDescription: "Preview")
+        sourceItem.image = NSImage(
+            systemSymbolName: sourceOn ? "doc.text" : "doc.text.fill",
+            accessibilityDescription: "Preview"
+        )
         sourceItem.toolTip = sourceOn ? "Show the preview" : "Show the markdown source"
         commentsItem.image = commentsImage()
         commentsItem.toolTip = pendingCount == 0 ? "Comments" : "Comments (\(pendingCount))"
@@ -607,14 +639,20 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     /// (cut out of the filled one), so the count is a quiet detail of the icon itself.
     private func commentsImage() -> NSImage? {
         guard pendingCount > 0 else {
-            return NSImage(systemSymbolName: commentsOn ? "text.bubble.fill" : "text.bubble",
-                           accessibilityDescription: "Comments")
+            return NSImage(
+                systemSymbolName: commentsOn ? "text.bubble.fill" : "text.bubble",
+                accessibilityDescription: "Comments"
+            )
         }
         // The toolbar scales its own symbols up but draws this image as is, so it starts larger
         // to match the other icons.
-        guard let bubble = NSImage(systemSymbolName: commentsOn ? "bubble.fill" : "bubble",
-                                   accessibilityDescription: "Comments")?
-            .withSymbolConfiguration(.init(pointSize: 17.5, weight: .regular)) else { return nil }
+        guard
+            let bubble = NSImage(
+                systemSymbolName: commentsOn ? "bubble.fill" : "bubble",
+                accessibilityDescription: "Comments"
+            )?
+            .withSymbolConfiguration(.init(pointSize: 17.5, weight: .regular))
+        else { return nil }
         let text = pendingCount > 99 ? "99+" : String(pendingCount)
         let size = bubble.size
         let image = NSImage(size: size, flipped: false) { rect in
@@ -624,8 +662,10 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
             // Digits are centered on their own height, not the line box (which has room for
             // descenders), and sit a little above the middle: the bubble's body is above its tail.
             let center = rect.midY + rect.height * 0.07
-            let origin = NSPoint(x: rect.midX - attributed.size().width / 2,
-                                 y: center - font.capHeight / 2 + font.descender)
+            let origin = NSPoint(
+                x: rect.midX - attributed.size().width / 2,
+                y: center - font.capHeight / 2 + font.descender
+            )
             NSGraphicsContext.current?.cgContext.setBlendMode(self.commentsOn ? .destinationOut : .normal)
             attributed.draw(at: origin)
             return true
@@ -638,15 +678,19 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     // MARK: NSToolbarDelegate
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        leadingToolbarItems + [.flexibleSpace, Self.changesID, .space, Self.sourceID, .space, Self.commentsID, .space, Self.findID] + trailingToolbarItems
+        leadingToolbarItems + [.flexibleSpace, Self.changesID, .space, Self.sourceID, .space, Self.commentsID, .space, Self.findID]
+            + trailingToolbarItems
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         toolbarDefaultItemIdentifiers(toolbar)
     }
 
-    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
-                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+    func toolbar(
+        _ toolbar: NSToolbar,
+        itemForItemIdentifier id: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
         switch id {
         case Self.changesID: return changesItem
         case Self.sourceID: return sourceItem
@@ -655,7 +699,6 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         default: return nil
         }
     }
-
 }
 
 /// The toolbar's search field. While it is folded into its icon it does not take the keyboard where

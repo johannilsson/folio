@@ -69,6 +69,7 @@ if ((run_rust)) && [[ "$OS" == "Windows_NT" ]]; then
 fi
 # The macOS app opens real windows, so it needs a logged-in desktop session.
 if [[ "$(uname)" == "Darwin" && " $* " != *" --skip-macos "* ]]; then
+  ((run_macos_build)) && step "swift format" swift format lint --strict --parallel --recursive macos/Sources macos/Tests macos/Package.swift macos/scripts
   ((run_macos_build)) && step "macos build" bash -c 'cargo build --release && swift build --package-path macos'
   ((run_swift_tests)) && step "macos unit tests" swift test --package-path macos
   ((run_selftest)) && step "macos self-test" macos/.build/debug/Folio --self-test ${areas:+--only "$areas"} macos/selftest.md

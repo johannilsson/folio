@@ -17,8 +17,12 @@ final class PalettePanel: NSObject, NSSearchFieldDelegate, NSTableViewDataSource
     private static let shownRows = 8
     private static let fieldArea: CGFloat = 44
 
-    private let panel = KeyPanel(contentRect: NSRect(x: 0, y: 0, width: PalettePanel.width, height: PalettePanel.fieldArea),
-                                 styleMask: [.borderless], backing: .buffered, defer: true)
+    private let panel = KeyPanel(
+        contentRect: NSRect(x: 0, y: 0, width: PalettePanel.width, height: PalettePanel.fieldArea),
+        styleMask: [.borderless],
+        backing: .buffered,
+        defer: true
+    )
     let field = NSSearchField()
     private let table = NSTableView()
     private let scroll = NSScrollView()
@@ -195,9 +199,13 @@ final class PalettePanel: NSObject, NSSearchFieldDelegate, NSTableViewDataSource
         layoutPanel()
         let count = rows.count
         let announcement = line?.title ?? (count == 0 ? "No results" : count == 1 ? "1 result" : "\(count) results")
-        NSAccessibility.post(element: field, notification: .announcementRequested, userInfo: [
-            .announcement: announcement, .priority: NSAccessibilityPriorityLevel.high.rawValue,
-        ])
+        NSAccessibility.post(
+            element: field,
+            notification: .announcementRequested,
+            userInfo: [
+                .announcement: announcement, .priority: NSAccessibilityPriorityLevel.high.rawValue,
+            ]
+        )
     }
 
     /// As tall as its rows, up to `shownRows`, growing down from the top it opened at.
@@ -229,13 +237,23 @@ final class PalettePanel: NSObject, NSSearchFieldDelegate, NSTableViewDataSource
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         if let line {
-            return PaletteRowView(symbol: "arrow.right.to.line", title: NSAttributedString(string: line.title, attributes: Self.titleAttributes),
-                                  detail: line.detail, keys: line.goes ? "↩" : "", dimmed: !line.goes)
+            return PaletteRowView(
+                symbol: "arrow.right.to.line",
+                title: NSAttributedString(string: line.title, attributes: Self.titleAttributes),
+                detail: line.detail,
+                keys: line.goes ? "↩" : "",
+                dimmed: !line.goes
+            )
         }
         guard rows.indices.contains(row) else {
             let typed = field.stringValue.trimmingCharacters(in: .whitespaces)
-            return PaletteRowView(symbol: "magnifyingglass", title: NSAttributedString(string: "Nothing matches “\(typed)”", attributes: Self.titleAttributes),
-                                  detail: "Fewer letters may find it", keys: "", dimmed: true)
+            return PaletteRowView(
+                symbol: "magnifyingglass",
+                title: NSAttributedString(string: "Nothing matches “\(typed)”", attributes: Self.titleAttributes),
+                detail: "Fewer letters may find it",
+                keys: "",
+                dimmed: true
+            )
         }
         let shown = rows[row]
         let symbol: String
@@ -244,11 +262,18 @@ final class PalettePanel: NSObject, NSSearchFieldDelegate, NSTableViewDataSource
         case .annotation: symbol = "text.bubble"
         case .command: symbol = "command"
         }
-        return PaletteRowView(symbol: symbol, title: Self.marked(shown.item.title, shown.marks), detail: shown.item.detail,
-                              keys: shown.item.keys, dimmed: false)
+        return PaletteRowView(
+            symbol: symbol,
+            title: Self.marked(shown.item.title, shown.marks),
+            detail: shown.item.detail,
+            keys: shown.item.keys,
+            dimmed: false
+        )
     }
 
-    private static let titleAttributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor]
+    private static let titleAttributes: [NSAttributedString.Key: Any] = [
+        .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor,
+    ]
 
     /// The title with the letters typed in bold, so they are marked by weight and not by colour alone.
     private static func marked(_ title: String, _ marks: [Int]) -> NSAttributedString {

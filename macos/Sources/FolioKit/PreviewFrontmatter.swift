@@ -19,8 +19,9 @@ public struct PreviewFrontmatter {
 
     public static func split(_ text: String) -> PreviewFrontmatter? {
         guard text.hasPrefix("---"),
-              let block = try? NSRegularExpression(pattern: "^---\\r?\\n([\\s\\S]*?)\\r?\\n---[ \\t]*(?:\\r?\\n|$)"),
-              let pair = try? NSRegularExpression(pattern: "^([^\\s:#-][^:]*):\\s*(.*)$") else { return nil }
+            let block = try? NSRegularExpression(pattern: "^---\\r?\\n([\\s\\S]*?)\\r?\\n---[ \\t]*(?:\\r?\\n|$)"),
+            let pair = try? NSRegularExpression(pattern: "^([^\\s:#-][^:]*):\\s*(.*)$")
+        else { return nil }
         let all = text as NSString
         guard let match = block.firstMatch(in: text, range: NSRange(location: 0, length: all.length)) else { return nil }
         let yaml = match.range(at: 1)
@@ -42,8 +43,14 @@ public struct PreviewFrontmatter {
                     let found = text.range(of: value, options: [], range: rawValue)
                     if found.location != NSNotFound { valueRange = NSRange(location: lineStart + found.location, length: found.length) }
                 }
-                entries.append(Entry(key: key, keyRange: NSRange(location: lineStart + keyAt.location, length: keyAt.length),
-                                     value: value, valueRange: valueRange))
+                entries.append(
+                    Entry(
+                        key: key,
+                        keyRange: NSRange(location: lineStart + keyAt.location, length: keyAt.length),
+                        value: value,
+                        valueRange: valueRange
+                    )
+                )
             }
             // Anything else is a list item or a continuation of a value: not shown.
         }

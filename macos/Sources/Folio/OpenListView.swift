@@ -43,9 +43,14 @@ private final class OpenItemRowView: NSView {
         if compact {
             // Where it is and the address it waits on, as one line under the words.
             let meta = ["\(entry.page):\(item.line)"] + (item.url.map { [OpenList.shortAddress($0)] } ?? [])
-            place = PassthroughLabel(NSAttributedString(string: meta.joined(separator: " · "), attributes: [
-                .font: NSFont.systemFont(ofSize: 10.5), .foregroundColor: NSColor.secondaryLabelColor,
-            ]))
+            place = PassthroughLabel(
+                NSAttributedString(
+                    string: meta.joined(separator: " · "),
+                    attributes: [
+                        .font: NSFont.systemFont(ofSize: 10.5), .foregroundColor: NSColor.secondaryLabelColor,
+                    ]
+                )
+            )
             note = nil
             address = nil
             chip = nil
@@ -57,13 +62,23 @@ private final class OpenItemRowView: NSView {
         note = item.note.map {
             PassthroughLabel(AnnotationStyle.markdown($0, font: .systemFont(ofSize: 12), color: .secondaryLabelColor))
         }
-        place = PassthroughLabel(NSAttributedString(string: "\(entry.page):\(item.line)", attributes: [
-            .font: NSFont.systemFont(ofSize: 11), .foregroundColor: AnnotationStyle.accent,
-        ]))
+        place = PassthroughLabel(
+            NSAttributedString(
+                string: "\(entry.page):\(item.line)",
+                attributes: [
+                    .font: NSFont.systemFont(ofSize: 11), .foregroundColor: AnnotationStyle.accent,
+                ]
+            )
+        )
         address = item.url.map {
-            PassthroughLabel(NSAttributedString(string: OpenList.shortAddress($0), attributes: [
-                .font: NSFont.systemFont(ofSize: 11), .foregroundColor: AnnotationStyle.accent,
-            ]))
+            PassthroughLabel(
+                NSAttributedString(
+                    string: OpenList.shortAddress($0),
+                    attributes: [
+                        .font: NSFont.systemFont(ofSize: 11), .foregroundColor: AnnotationStyle.accent,
+                    ]
+                )
+            )
         }
         chip = item.folio.flatMap { URL(string: $0) }.flatMap(FolioLink.init).map { link in
             let word: String
@@ -72,9 +87,14 @@ private final class OpenItemRowView: NSView {
             case .passage: word = "passage"
             case .document: word = "document"
             }
-            return PassthroughLabel(NSAttributedString(string: word, attributes: [
-                .font: NSFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: NSColor.systemPurple,
-            ]))
+            return PassthroughLabel(
+                NSAttributedString(
+                    string: word,
+                    attributes: [
+                        .font: NSFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: NSColor.systemPurple,
+                    ]
+                )
+            )
         }
         super.init(frame: .zero)
         setUp()
@@ -144,8 +164,10 @@ private final class OpenItemRowView: NSView {
         box.frame = NSRect(x: pad, y: pad - 1, width: 16, height: 16)
         // Measured by the labels' cells, which wrap a little earlier than the bare text would (their padding).
         func height(_ label: PassthroughLabel) -> CGFloat {
-            ceil(label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: mainW, height: .greatestFiniteMagnitude)).height
-                ?? AnnotationStyle.height(of: label.attributedStringValue, width: mainW))
+            ceil(
+                label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: mainW, height: .greatestFiniteMagnitude)).height
+                    ?? AnnotationStyle.height(of: label.attributedStringValue, width: mainW)
+            )
         }
         let textH = height(text)
         text.frame = NSRect(x: mainX, y: pad - 1, width: mainW, height: textH)
@@ -181,7 +203,10 @@ private final class OpenItemRowView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         // A compact row opens where the item is, wherever it is clicked (the box is a button of its own).
-        if compact { onOpen(); return }
+        if compact {
+            onOpen()
+            return
+        }
         let point = convert(event.locationInWindow, from: nil)
         if let address, address.frame.contains(point), let url = entry.item.url.flatMap({ URL(string: $0) }) {
             onLink(url)
@@ -211,12 +236,22 @@ private final class ReferenceRowView: NSView {
     init(reference: FileReference) {
         self.reference = reference
         let backlink = reference.backlink
-        context = PassthroughLabel(NSAttributedString(string: backlink.context, attributes: [
-            .font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.labelColor,
-        ]))
-        meta = PassthroughLabel(NSAttributedString(string: "line \(backlink.line) · \(reference.aimText)", attributes: [
-            .font: NSFont.systemFont(ofSize: 10.5), .foregroundColor: NSColor.secondaryLabelColor,
-        ]))
+        context = PassthroughLabel(
+            NSAttributedString(
+                string: backlink.context,
+                attributes: [
+                    .font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.labelColor,
+                ]
+            )
+        )
+        meta = PassthroughLabel(
+            NSAttributedString(
+                string: "line \(backlink.line) · \(reference.aimText)",
+                attributes: [
+                    .font: NSFont.systemFont(ofSize: 10.5), .foregroundColor: NSColor.secondaryLabelColor,
+                ]
+            )
+        )
         super.init(frame: .zero)
         for label in [context, meta] {
             label.maximumNumberOfLines = 0
@@ -235,8 +270,10 @@ private final class ReferenceRowView: NSView {
         let mainW = max(40, width - 2 * pad)
         // Measured by the labels' cells, which wrap a little earlier than the bare text would (their padding).
         func height(_ label: PassthroughLabel) -> CGFloat {
-            ceil(label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: mainW, height: .greatestFiniteMagnitude)).height
-                ?? AnnotationStyle.height(of: label.attributedStringValue, width: mainW))
+            ceil(
+                label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: mainW, height: .greatestFiniteMagnitude)).height
+                    ?? AnnotationStyle.height(of: label.attributedStringValue, width: mainW)
+            )
         }
         context.frame = NSRect(x: pad, y: pad - 1, width: mainW, height: height(context))
         meta.frame = NSRect(x: pad, y: context.frame.maxY + 2, width: mainW, height: height(meta))
@@ -297,7 +334,12 @@ final class OpenPaneView: NSView {
     }
     /// The tabs say how many each holds: the open items of the set, the links to the file on screen.
     var counts: (open: Int, references: Int) = (0, 0) {
-        didSet { if counts != oldValue { titleTabs(); countFilter() } }
+        didSet {
+            if counts != oldValue {
+                titleTabs()
+                countFilter()
+            }
+        }
     }
     /// The reader chose "This file" or "Whole set".
     var onScope: (OpenList.Scope) -> Void = { _ in }
@@ -368,20 +410,28 @@ final class OpenPaneView: NSView {
         let on = scope == .file
         filter.state = on ? .on : .off
         filter.contentTintColor = on ? AnnotationStyle.accent : .secondaryLabelColor
-        filter.image = NSImage(systemSymbolName: on ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle",
-                               accessibilityDescription: nil)
-        filter.attributedTitle = NSAttributedString(string: "This file", attributes: [
-            .font: NSFont.systemFont(ofSize: 11), .foregroundColor: on ? AnnotationStyle.accent : NSColor.secondaryLabelColor,
-        ])
+        filter.image = NSImage(
+            systemSymbolName: on ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle",
+            accessibilityDescription: nil
+        )
+        filter.attributedTitle = NSAttributedString(
+            string: "This file",
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 11), .foregroundColor: on ? AnnotationStyle.accent : NSColor.secondaryLabelColor,
+            ]
+        )
     }
 
     /// "1 of 2" while the filter is on, else how many items the set has.
     private func countFilter() {
         let shown = rows.count
         let text = scope == .file ? "\(shown) of \(counts.open)" : (shown == 1 ? "1 item" : "\(shown) items")
-        filterCount.attributedStringValue = NSAttributedString(string: text, attributes: [
-            .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor,
-        ])
+        filterCount.attributedStringValue = NSAttributedString(
+            string: text,
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.secondaryLabelColor,
+            ]
+        )
     }
 
     @objc private func tabChanged() {
@@ -423,9 +473,9 @@ final class OpenPaneView: NSView {
     // MARK: content
 
     private func rebuild() {
-        headings.forEach { $0.removeFromSuperview() }
-        rowViews.forEach { $0.removeFromSuperview() }
-        referenceViews.forEach { $0.removeFromSuperview() }
+        for heading in headings { heading.removeFromSuperview() }
+        for row in rowViews { row.removeFromSuperview() }
+        for reference in referenceViews { reference.removeFromSuperview() }
         headings = []
         rowViews = []
         referenceViews = []
@@ -442,17 +492,26 @@ final class OpenPaneView: NSView {
         }
         empty.attributedStringValue = NSAttributedString(
             string: scope == .file ? "Nothing open about this file" : "No open items",
-            attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.secondaryLabelColor])
+            attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.secondaryLabelColor]
+        )
         empty.isHidden = !rows.isEmpty
         let entries = rows.map(\.entry)
         for group in OpenList.byTag(entries, tags: tags) {
             // One font on the line: a dot in the tag's colour, then its name.
             let tag = group.entries.first?.item.tag ?? ""
             let font = NSFont.systemFont(ofSize: 10, weight: .semibold)
-            let title = NSMutableAttributedString(string: "● ", attributes: [.font: font, .foregroundColor: OpenTag.find(tag, in: tags).color])
-            title.append(NSAttributedString(string: group.title.uppercased(), attributes: [
-                .font: font, .foregroundColor: NSColor.secondaryLabelColor, .kern: 0.3,
-            ]))
+            let title = NSMutableAttributedString(
+                string: "● ",
+                attributes: [.font: font, .foregroundColor: OpenTag.find(tag, in: tags).color]
+            )
+            title.append(
+                NSAttributedString(
+                    string: group.title.uppercased(),
+                    attributes: [
+                        .font: font, .foregroundColor: NSColor.secondaryLabelColor, .kern: 0.3,
+                    ]
+                )
+            )
             let label = PassthroughLabel(title)
             label.maximumNumberOfLines = 1
             canvas.addSubview(label)
@@ -474,12 +533,18 @@ final class OpenPaneView: NSView {
     private func rebuildReferences() {
         empty.attributedStringValue = NSAttributedString(
             string: "No page links to this file",
-            attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.secondaryLabelColor])
+            attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.secondaryLabelColor]
+        )
         empty.isHidden = !references.isEmpty
         for group in references {
-            let label = PassthroughLabel(NSAttributedString(string: group.title.uppercased(), attributes: [
-                .font: NSFont.systemFont(ofSize: 10, weight: .semibold), .foregroundColor: NSColor.secondaryLabelColor, .kern: 0.3,
-            ]))
+            let label = PassthroughLabel(
+                NSAttributedString(
+                    string: group.title.uppercased(),
+                    attributes: [
+                        .font: NSFont.systemFont(ofSize: 10, weight: .semibold), .foregroundColor: NSColor.secondaryLabelColor, .kern: 0.3,
+                    ]
+                )
+            )
             label.maximumNumberOfLines = 1
             label.lineBreakMode = .byTruncatingMiddle
             canvas.addSubview(label)
@@ -510,8 +575,10 @@ final class OpenPaneView: NSView {
             filter.sizeToFit()
             filter.frame.origin = NSPoint(x: 8, y: bounds.height - bar + (bar - filter.frame.height) / 2)
             filterCount.sizeToFit()
-            filterCount.frame.origin = NSPoint(x: bounds.width - inset - filterCount.frame.width,
-                                               y: bounds.height - bar + (bar - filterCount.frame.height) / 2)
+            filterCount.frame.origin = NSPoint(
+                x: bounds.width - inset - filterCount.frame.width,
+                y: bounds.height - bar + (bar - filterCount.frame.height) / 2
+            )
         }
         scroll.frame = NSRect(x: 0, y: below, width: bounds.width, height: max(0, bounds.height - below - bar))
         let width = max(100, scroll.contentSize.width - 2 * inset)

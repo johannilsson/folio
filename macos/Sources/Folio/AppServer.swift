@@ -56,7 +56,8 @@ enum AppServer {
 
     fileprivate static func answer(_ text: String) -> String {
         guard let request = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
-              let op = request["op"] as? String else { return reply(error: "not a request") }
+            let op = request["op"] as? String
+        else { return reply(error: "not a request") }
         switch op {
         case "state":
             return reply(ok: state())
@@ -97,20 +98,24 @@ enum AppServer {
     /// they clicked, or stepped to; `selection` is the text they have selected, if any.
     private static func state() -> [String: Any] {
         let current = front
-        return ["windows": editors.map { editor -> [String: Any] in
-            let document = editor.currentDocument
-            var window: [String: Any] = [
-                "front": editor === current,
-                "file": document.file.path,
-                "sidecar": document.sidecar.path,
-                "mode": editor.sourceOn ? "source" : "preview",
-                "pending": editor.pendingCount,
-            ]
-            if let set = editor as? SetWindowController { window["set"] = set.setName }
-            if let focused = editor.annotations.focusedID { window["focused"] = focused }
-            if let selection = editor.annotations.selection, !selection.target.isEmpty { window["selection"] = selectionState(selection) }
-            return window
-        }]
+        return [
+            "windows": editors.map { editor -> [String: Any] in
+                let document = editor.currentDocument
+                var window: [String: Any] = [
+                    "front": editor === current,
+                    "file": document.file.path,
+                    "sidecar": document.sidecar.path,
+                    "mode": editor.sourceOn ? "source" : "preview",
+                    "pending": editor.pendingCount,
+                ]
+                if let set = editor as? SetWindowController { window["set"] = set.setName }
+                if let focused = editor.annotations.focusedID { window["focused"] = focused }
+                if let selection = editor.annotations.selection, !selection.target.isEmpty {
+                    window["selection"] = selectionState(selection)
+                }
+                return window
+            }
+        ]
     }
 
     /// The selection as `annotate` takes it: `text` (cut at 4000 characters) and `context_before`, with the
@@ -212,7 +217,8 @@ enum AppServer {
             document = places[index].document
         case .unknown:
             guard let file = link.file, FileManager.default.fileExists(atPath: file),
-                  let found = try? Document(file: URL(fileURLWithPath: file)) else {
+                let found = try? Document(file: URL(fileURLWithPath: file))
+            else {
                 return FolioLink.message(for: resolution, repo: link.repo) ?? "That file isn't here"
             }
             document = found

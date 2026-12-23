@@ -35,8 +35,16 @@ public enum Rust {
         let tagsJSON = String(decoding: try JSONSerialization.data(withJSONObject: tags), as: UTF8.self)
         let out = try object(folio_open_items(doc, tagsJSON))
         return (out["items"] as? [[String: Any]] ?? []).compactMap { item in
-            guard let line = (item["line"] as? NSNumber)?.intValue, let tag = item["tag"] as? String, let text = item["text"] as? String else { return nil }
-            return OpenItem(line: line, tag: tag, text: text, url: item["url"] as? String, folio: item["folio"] as? String, note: item["note"] as? String)
+            guard let line = (item["line"] as? NSNumber)?.intValue, let tag = item["tag"] as? String, let text = item["text"] as? String
+            else { return nil }
+            return OpenItem(
+                line: line,
+                tag: tag,
+                text: text,
+                url: item["url"] as? String,
+                folio: item["folio"] as? String,
+                note: item["note"] as? String
+            )
         }
     }
 
@@ -45,7 +53,8 @@ public enum Rust {
         let out = try object(folio_references(doc))
         return (out["references"] as? [[String: Any]] ?? []).compactMap { item in
             guard let line = (item["line"] as? NSNumber)?.intValue, let context = item["context"] as? String,
-                  let label = item["label"] as? String, let link = FolioLink(fields: item) else { return nil }
+                let label = item["label"] as? String, let link = FolioLink(fields: item)
+            else { return nil }
             return WikiReferences.Reference(link: link, line: line, context: context, label: label)
         }
     }
@@ -68,7 +77,8 @@ public enum Rust {
     public static func accept(doc: String, sidecarJSON: String, id: String) throws -> (doc: String?, sidecar: String) {
         let out = try take(folio_accept(doc, sidecarJSON, id))
         guard let obj = try JSONSerialization.jsonObject(with: Data(out.utf8)) as? [String: Any],
-              let sidecar = obj["sidecar"] as? String else {
+            let sidecar = obj["sidecar"] as? String
+        else {
             throw RustError(description: "unexpected accept result")
         }
         return (obj["doc"] as? String, sidecar)
@@ -126,7 +136,9 @@ public enum Rust {
             throw RustError(description: "unexpected result from libfolio")
         }
         return list.compactMap { item in
-            guard let name = item["name"] as? String, let hint = item["hint"] as? String, let text = item["text"] as? String else { return nil }
+            guard let name = item["name"] as? String, let hint = item["hint"] as? String, let text = item["text"] as? String else {
+                return nil
+            }
             return Snippet(name: name, hint: hint, text: text, client: item["client"] as? String, config: item["config"] as? String)
         }
     }
@@ -156,7 +168,8 @@ public enum Rust {
     private static func skill(_ ptr: UnsafeMutablePointer<CChar>?) throws -> SkillStatus {
         let out = try object(ptr)
         guard let state = (out["state"] as? String).flatMap(SkillStatus.State.init(rawValue:)),
-              let list = out["places"] as? [[String: Any]] else {
+            let list = out["places"] as? [[String: Any]]
+        else {
             throw RustError(description: "unexpected result from libfolio")
         }
         let places = list.compactMap { item -> SkillStatus.Place? in
@@ -234,17 +247,19 @@ public enum Rust {
             throw RustError(description: "unexpected set result")
         }
         let folders = obj["folders"] as? [[String: Any]] ?? []
-        let tags = (obj["tags"] as? [[String: Any]])?.compactMap { tag -> OpenTag? in
-            guard let name = tag["name"] as? String else { return nil }
-            return OpenTag(name: name, label: tag["label"] as? String, colorName: tag["color"] as? String ?? "gray")
-        } ?? OpenTag.defaults
+        let tags =
+            (obj["tags"] as? [[String: Any]])?.compactMap { tag -> OpenTag? in
+                guard let name = tag["name"] as? String else { return nil }
+                return OpenTag(name: name, label: tag["label"] as? String, colorName: tag["color"] as? String ?? "gray")
+            } ?? OpenTag.defaults
         return SetInfo(
             name: name,
             manifest: URL(fileURLWithPath: manifest),
             files: files.compactMap(setFile),
             folders: folders.compactMap { folder in
                 guard let id = folder["id"] as? String, let name = folder["name"] as? String,
-                      let path = folder["path"] as? String, let files = folder["files"] as? [[String: Any]] else { return nil }
+                    let path = folder["path"] as? String, let files = folder["files"] as? [[String: Any]]
+                else { return nil }
                 return SetFolder(id: id, name: name, path: URL(fileURLWithPath: path), files: files.compactMap(setFile))
             },
             tags: tags
@@ -253,10 +268,19 @@ public enum Rust {
 
     private static func setFile(_ file: [String: Any]) -> SetFile? {
         guard let id = file["id"] as? String, let name = file["name"] as? String,
-              let group = file["group"] as? String, let path = file["path"] as? String,
-              let sidecar = file["folio_path"] as? String, let root = file["root"] as? String else { return nil }
-        return SetFile(id: id, name: name, group: group, path: URL(fileURLWithPath: path), sidecar: URL(fileURLWithPath: sidecar),
-                       root: URL(fileURLWithPath: root), branch: file["branch"] as? String, worktree: file["worktree"] as? Bool ?? false)
+            let group = file["group"] as? String, let path = file["path"] as? String,
+            let sidecar = file["folio_path"] as? String, let root = file["root"] as? String
+        else { return nil }
+        return SetFile(
+            id: id,
+            name: name,
+            group: group,
+            path: URL(fileURLWithPath: path),
+            sidecar: URL(fileURLWithPath: sidecar),
+            root: URL(fileURLWithPath: root),
+            branch: file["branch"] as? String,
+            worktree: file["worktree"] as? Bool ?? false
+        )
     }
 
     /// Adds files to the set, creating it if needed. Files already in it are skipped.
@@ -297,8 +321,9 @@ public enum Rust {
         defer { folio_free(ptr) }
         let text = String(cString: ptr)
         if text.hasPrefix("{\"error\""),
-           let obj = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
-           let message = obj["error"] as? String {
+            let obj = try? JSONSerialization.jsonObject(with: Data(text.utf8)) as? [String: Any],
+            let message = obj["error"] as? String
+        {
             throw RustError(description: message)
         }
         return text

@@ -9,8 +9,12 @@ import Testing
             resolved = color.usingColorSpace(.sRGB)
         }
         let c = resolved!
-        return String(format: "#%02x%02x%02x", Int((c.redComponent * 255).rounded()),
-                      Int((c.greenComponent * 255).rounded()), Int((c.blueComponent * 255).rounded()))
+        return String(
+            format: "#%02x%02x%02x",
+            Int((c.redComponent * 255).rounded()),
+            Int((c.greenComponent * 255).rounded()),
+            Int((c.blueComponent * 255).rounded())
+        )
     }
 
     @Test func aThemesColourFollowsTheAppearance() {

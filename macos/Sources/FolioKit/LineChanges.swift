@@ -55,7 +55,8 @@ public struct LineChanges: Equatable, Sendable {
     /// between them are one (an edit over several paragraphs); the preview works that out itself, after it knows
     /// what explains each.
     public init(committed: String, now: String, merging: Bool = true) {
-        let old = Self.lines(committed), new = Self.lines(now)
+        let old = Self.lines(committed)
+        let new = Self.lines(now)
         // Each distinct line is a number, so the diff compares numbers.
         var ids: [Substring: Int] = [:]
         func id(_ line: Substring) -> Int {
@@ -63,13 +64,15 @@ public struct LineChanges: Equatable, Sendable {
             ids[line] = ids.count
             return ids.count - 1
         }
-        let a = old.map(id), b = new.map(id)
+        let a = old.map(id)
+        let b = new.map(id)
         // The lines alike at the start and at the end are left out of the diff.
         var head = 0
         while head < a.count, head < b.count, a[head] == b[head] { head += 1 }
         var tail = 0
         while tail < a.count - head, tail < b.count - head, a[a.count - 1 - tail] == b[b.count - 1 - tail] { tail += 1 }
-        let middleA = Array(a[head..<(a.count - tail)]), middleB = Array(b[head..<(b.count - tail)])
+        let middleA = Array(a[head..<(a.count - tail)])
+        let middleB = Array(b[head..<(b.count - tail)])
         // The lines alike, as pairs of (committed, now), with the last alike at the start and the first
         // alike at the end.
         var pairs = [(head - 1, head - 1)]
@@ -85,9 +88,13 @@ public struct LineChanges: Equatable, Sendable {
         // not one for each paragraph with the unchanged blank lines left between.
         var merged: [LineChange] = []
         for change in changes {
-            if merging, let last = merged.last, new[last.lines.upperBound..<change.lines.lowerBound].allSatisfy({ $0.allSatisfy(\.isWhitespace) }) {
-                merged[merged.count - 1] = LineChange(lines: last.lines.lowerBound..<change.lines.upperBound,
-                                                      committed: last.committed.lowerBound..<change.committed.upperBound)
+            if merging, let last = merged.last,
+                new[last.lines.upperBound..<change.lines.lowerBound].allSatisfy({ $0.allSatisfy(\.isWhitespace) })
+            {
+                merged[merged.count - 1] = LineChange(
+                    lines: last.lines.lowerBound..<change.lines.upperBound,
+                    committed: last.committed.lowerBound..<change.committed.upperBound
+                )
             } else {
                 merged.append(change)
             }
@@ -98,7 +105,8 @@ public struct LineChanges: Equatable, Sendable {
     /// The lines alike in `a` and `b`, as pairs of indexes, in order: the longest such list the diff finds
     /// within `limit` (Myers' greedy diff). None beyond it.
     static func matches(_ a: [Int], _ b: [Int]) -> [(Int, Int)] {
-        let n = a.count, m = b.count
+        let n = a.count
+        let m = b.count
         guard n > 0, m > 0 else { return [] }
         let most = min(n + m, limit)
         let offset = most + 1
@@ -128,13 +136,15 @@ public struct LineChanges: Equatable, Sendable {
         guard found else { return [] }
         // Back from the end: each round was one line added or removed, after lines alike.
         var pairs: [(Int, Int)] = []
-        var x = n, y = m
+        var x = n
+        var y = m
         for d in stride(from: rounds, through: 1, by: -1) {
             let before = trace[d]
             func at(_ k: Int) -> Int { before[k + d - 1] }
             let k = x - y
             let from = k == -d || (k != d && at(k - 1) < at(k + 1)) ? k + 1 : k - 1
-            let fromX = at(from), fromY = fromX - from
+            let fromX = at(from)
+            let fromY = fromX - from
             // The lines alike after that step.
             let stepX = from == k + 1 ? fromX : fromX + 1
             let stepY = stepX - k
@@ -159,7 +169,8 @@ public struct LineChanges: Equatable, Sendable {
 
     /// The added or changed run that `line` is in, if any.
     public func change(onLine line: Int) -> LineChange? {
-        var low = 0, high = changes.count
+        var low = 0
+        var high = changes.count
         while low < high {
             let mid = (low + high) / 2
             let change = changes[mid]

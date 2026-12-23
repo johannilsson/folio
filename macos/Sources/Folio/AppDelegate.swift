@@ -77,7 +77,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         do {
             var info = try Rust.setLoad(name)
             if info.allFiles.isEmpty {
-                guard let files = chooseMarkdownFiles(message: "“\(name)” has no files yet. Choose some to add."), !files.isEmpty else { return nil }
+                guard let files = chooseMarkdownFiles(message: "“\(name)” has no files yet. Choose some to add."), !files.isEmpty else {
+                    return nil
+                }
                 try Rust.setAdd(name, files: files)
                 info = try Rust.setLoad(name)
             }
@@ -96,7 +98,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     @objc func newSet(_ sender: Any?) {
         let alert = NSAlert()
         alert.messageText = "New Set"
-        alert.informativeText = "A set groups markdown files, from any folders, in one window. Name it with letters, digits, “-”, “_” and “.”."
+        alert.informativeText =
+            "A set groups markdown files, from any folders, in one window. Name it with letters, digits, “-”, “_” and “.”."
         let field = NSTextField(frame: NSRect(x: 0, y: 0, width: 260, height: 24))
         field.placeholderString = "checkout-redesign"
         alert.accessoryView = field
@@ -162,7 +165,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 (note.object as? NSWindow).flatMap { $0.windowController as? EditorWindowController }?.refreshCommitted()
             }
             guard (note.object as? NSWindow)?.windowController is EditorWindowController,
-                  self?.welcome.window?.isVisible == true else { return }
+                self?.welcome.window?.isVisible == true
+            else { return }
             self?.welcome.close()
         }
         // Closing the last one brings it back, in the same turn so the app is never without a
@@ -398,28 +402,56 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             m.addItem(.separator())
             m.addItem(withTitle: "Find…", action: #selector(EditorWindowController.showFind(_:)), keyEquivalent: "f")
             m.addItem(withTitle: "Find Next", action: #selector(EditorWindowController.findNext(_:)), keyEquivalent: "g")
-            let previous = m.addItem(withTitle: "Find Previous", action: #selector(EditorWindowController.findPrevious(_:)), keyEquivalent: "g")
+            let previous = m.addItem(
+                withTitle: "Find Previous",
+                action: #selector(EditorWindowController.findPrevious(_:)),
+                keyEquivalent: "g"
+            )
             previous.keyEquivalentModifierMask = [.command, .shift]
         }
 
         // The panes' items say what they do, Show or Hide, by the window in front (`MenuTitles`).
         _ = add("View") { m in
             // Only set windows have a sidebar, so this is dimmed in the others. The split view names it Show or Hide.
-            let sidebar = m.addItem(withTitle: "Show Sidebar", action: #selector(NSSplitViewController.toggleSidebar(_:)), keyEquivalent: "s")
+            let sidebar = m.addItem(
+                withTitle: "Show Sidebar",
+                action: #selector(NSSplitViewController.toggleSidebar(_:)),
+                keyEquivalent: "s"
+            )
             sidebar.keyEquivalentModifierMask = [.command, .control]
-            let source = m.addItem(withTitle: MenuTitles.mode(sourceOn: false), action: #selector(FolioWindowController.toggleSource(_:)), keyEquivalent: "p")
+            let source = m.addItem(
+                withTitle: MenuTitles.mode(sourceOn: false),
+                action: #selector(FolioWindowController.toggleSource(_:)),
+                keyEquivalent: "p"
+            )
             source.keyEquivalentModifierMask = [.command, .shift]
             // Only set windows have the Open pane, so this is dimmed in the others.
-            let open = m.addItem(withTitle: MenuTitles.pane("Open Items", shown: false), action: #selector(SetWindowController.toggleOpenPane(_:)), keyEquivalent: "o")
+            let open = m.addItem(
+                withTitle: MenuTitles.pane("Open Items", shown: false),
+                action: #selector(SetWindowController.toggleOpenPane(_:)),
+                keyEquivalent: "o"
+            )
             open.keyEquivalentModifierMask = [.command, .shift]
             m.addItem(.separator())
-            let comments = m.addItem(withTitle: MenuTitles.pane("Comments", shown: false), action: #selector(FolioWindowController.toggleComments(_:)), keyEquivalent: "m")
+            let comments = m.addItem(
+                withTitle: MenuTitles.pane("Comments", shown: false),
+                action: #selector(FolioWindowController.toggleComments(_:)),
+                keyEquivalent: "m"
+            )
             comments.keyEquivalentModifierMask = [.command, .shift]
-            let inline = m.addItem(withTitle: "Comments Inline", action: #selector(EditorWindowController.toggleCommentsInline(_:)), keyEquivalent: "i")
+            let inline = m.addItem(
+                withTitle: "Comments Inline",
+                action: #selector(EditorWindowController.toggleCommentsInline(_:)),
+                keyEquivalent: "i"
+            )
             inline.keyEquivalentModifierMask = [.command, .option]
             // Every change since the last commit open in place at once, or all shut again.
             // ⇧⌘D: ⌥⌘D is the system's Show Dock.
-            let allChanges = m.addItem(withTitle: "Show All Changes", action: #selector(EditorWindowController.toggleAllChanges(_:)), keyEquivalent: "d")
+            let allChanges = m.addItem(
+                withTitle: "Show All Changes",
+                action: #selector(EditorWindowController.toggleAllChanges(_:)),
+                keyEquivalent: "d"
+            )
             allChanges.keyEquivalentModifierMask = [.command, .shift]
             // Xcode's keys for folding code: ⌥⌘← and ⌥⌘→. Holding ⇧ turns each into its All form, as in Xcode.
             let left = String(Character(UnicodeScalar(NSLeftArrowFunctionKey)!))
@@ -457,10 +489,18 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             let up = String(Character(UnicodeScalar(NSUpArrowFunctionKey)!))
             let next = m.addItem(withTitle: "Next Change", action: #selector(EditorWindowController.nextChange(_:)), keyEquivalent: down)
             next.keyEquivalentModifierMask = [.option, .command]
-            let previous = m.addItem(withTitle: "Previous Change", action: #selector(EditorWindowController.previousChange(_:)), keyEquivalent: up)
+            let previous = m.addItem(
+                withTitle: "Previous Change",
+                action: #selector(EditorWindowController.previousChange(_:)),
+                keyEquivalent: up
+            )
             previous.keyEquivalentModifierMask = [.option, .command]
             // Opens the change at the caret in place, or closes it; beside the keys that go from change to change.
-            let toggle = m.addItem(withTitle: "Toggle Change", action: #selector(EditorWindowController.toggleChange(_:)), keyEquivalent: "\r")
+            let toggle = m.addItem(
+                withTitle: "Toggle Change",
+                action: #selector(EditorWindowController.toggleChange(_:)),
+                keyEquivalent: "\r"
+            )
             toggle.keyEquivalentModifierMask = [.option, .command]
             // What the card's buttons do, without opening it. Revert has no key: it is chosen on purpose.
             let keep = m.addItem(withTitle: "Keep Change", action: #selector(EditorWindowController.keepChange(_:)), keyEquivalent: "k")

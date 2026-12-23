@@ -36,7 +36,10 @@ final class DiagramPage: NSObject, WKNavigationDelegate {
                 """
                 for (let i = 0; i < 100 && !window.__folioHighlight; i++) await new Promise(resolve => setTimeout(resolve, 100))
                 return window.__folioHighlight(code, language)
-                """, arguments: ["code": code, "language": language], in: nil, contentWorld: .page
+                """,
+                arguments: ["code": code, "language": language],
+                in: nil,
+                contentWorld: .page
             )
         } catch {
             fputs("highlight: \(error)\n", stderr)
@@ -44,7 +47,8 @@ final class DiagramPage: NSObject, WKNavigationDelegate {
         }
         return (answer as? [[Any]] ?? []).compactMap { span in
             guard span.count == 3, let from = (span[0] as? NSNumber)?.intValue, let to = (span[1] as? NSNumber)?.intValue,
-                  let scope = span[2] as? String, to > from else { return nil }
+                let scope = span[2] as? String, to > from
+            else { return nil }
             return (NSRange(location: from, length: to - from), scope)
         }
     }
@@ -57,15 +61,19 @@ final class DiagramPage: NSObject, WKNavigationDelegate {
                 """
                 for (let i = 0; i < 100 && !window.__folioMermaid; i++) await new Promise(resolve => setTimeout(resolve, 100))
                 return await window.__folioMermaid(code, dark, theme)
-                """, arguments: ["code": code, "dark": dark, "theme": theme], in: nil, contentWorld: .page
+                """,
+                arguments: ["code": code, "dark": dark, "theme": theme],
+                in: nil,
+                contentWorld: .page
             )
         } catch {
             fputs("mermaid: \(error)\n", stderr)
             return nil
         }
         guard let size = answer as? [Any], size.count == 2,
-              let width = (size[0] as? NSNumber)?.doubleValue, let height = (size[1] as? NSNumber)?.doubleValue,
-              width > 0, height > 0 else {
+            let width = (size[0] as? NSNumber)?.doubleValue, let height = (size[1] as? NSNumber)?.doubleValue,
+            width > 0, height > 0
+        else {
             fputs("mermaid: no size for the diagram: \(String(describing: answer))\n", stderr)
             return nil
         }
@@ -93,7 +101,12 @@ final class DiagramPage: NSObject, WKNavigationDelegate {
             let view = WKWebView(frame: NSRect(x: 0, y: 0, width: 800, height: 600), configuration: config)
             view.navigationDelegate = self
             // In a window nobody sees, so that it is laid out and drawn like any page.
-            let host = NSWindow(contentRect: NSRect(x: -20000, y: -20000, width: 800, height: 600), styleMask: [.borderless], backing: .buffered, defer: false)
+            let host = NSWindow(
+                contentRect: NSRect(x: -20000, y: -20000, width: 800, height: 600),
+                styleMask: [.borderless],
+                backing: .buffered,
+                defer: false
+            )
             host.contentView = view
             host.isReleasedWhenClosed = false
             host.ignoresMouseEvents = true
@@ -114,7 +127,11 @@ final class DiagramPage: NSObject, WKNavigationDelegate {
     private func finishLoading(_ ok: Bool) {
         loaded = ok
         // A page that did not load is tried again by the next diagram.
-        if !ok { webView = nil; window?.close(); window = nil }
+        if !ok {
+            webView = nil
+            window?.close()
+            window = nil
+        }
         let waiting = loading
         loading = []
         for continuation in waiting { continuation.resume(returning: ok) }

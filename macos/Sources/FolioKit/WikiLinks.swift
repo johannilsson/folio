@@ -25,22 +25,25 @@ public struct WikiLink: Equatable {
         func encoded(_ text: String) -> String {
             text.addingPercentEncoding(withAllowedCharacters: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~/"))) ?? text
         }
-        components.percentEncodedQueryItems = [URLQueryItem(name: "name", value: encoded(name))]
+        components.percentEncodedQueryItems =
+            [URLQueryItem(name: "name", value: encoded(name))]
             + (heading.map { [URLQueryItem(name: "heading", value: encoded($0))] } ?? [])
         return components.url ?? URL(string: "folio://wiki")!
     }
 
     public init?(url: URL) {
         guard url.scheme == "folio", url.host == "wiki",
-              let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
-              let name = items.first(where: { $0.name == "name" })?.value, !name.isEmpty else { return nil }
+            let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems,
+            let name = items.first(where: { $0.name == "name" })?.value, !name.isEmpty
+        else { return nil }
         self.init(name: name, heading: items.first { $0.name == "heading" }?.value)
     }
 }
 
 public enum WikiLinks {
     private static let pattern = try! NSRegularExpression(
-        pattern: "\\[\\[([^\\[\\]\\n|#]+)(?:#([^\\[\\]\\n|]+))?(?:\\|([^\\[\\]\\n]+))?\\]\\]")
+        pattern: "\\[\\[([^\\[\\]\\n|#]+)(?:#([^\\[\\]\\n|]+))?(?:\\|([^\\[\\]\\n]+))?\\]\\]"
+    )
 
     /// The links in `text`, with where each is (UTF-16, brackets included), in order.
     public static func find(in text: String) -> [(range: NSRange, link: WikiLink)] {

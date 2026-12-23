@@ -253,7 +253,8 @@ final class AnnotationController {
         reported = Dictionary(list.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
         var latest = reported
         let pending = Set(store.pending.map(\.id))
-        let lost = anchorsKnown
+        let lost =
+            anchorsKnown
             ? CardMotion.lostAnchors(before: Set(anchors.keys), after: Set(latest.keys), pending: pending, accepting: accepting)
             : []
         // An annotation whose words went may only have been accepted (an agent's `folio accept`): the text
@@ -268,8 +269,15 @@ final class AnnotationController {
         // An accepted suggestion changes the text: the cards in the pane glide to where they go rather than jump.
         let glide = !accepting.isEmpty || leaving.values.contains { $0.accepted }
         let before = glide ? panePlaces() : [:]
-        let moved = before.isEmpty && CardMotion.onlyMoved(before: Set(anchors.keys), after: Set(latest.keys), lost: lost,
-                                                           known: anchorsKnown, placing: placing)
+        let moved =
+            before.isEmpty
+            && CardMotion.onlyMoved(
+                before: Set(anchors.keys),
+                after: Set(latest.keys),
+                lost: lost,
+                known: anchorsKnown,
+                placing: placing
+            )
         anchors = latest
         anchorsKnown = true
         // The room just left for the cards moved the text: the layout that is placing them goes on from where
@@ -455,7 +463,8 @@ final class AnnotationController {
             card.isInline = inlineShown
             let collapse = showsCollapsed(annotation.id)
             if collapse != card.isCollapsed, folds[annotation.id] == nil, card.isInline, card.superview === host.floatingHost,
-               card.frame.height > 0, !reduced {
+                card.frame.height > 0, !reduced
+            {
                 folds[annotation.id] = (card.frame.height, startMotion(), collapse)
             }
             card.isCollapsed = collapse && folds[annotation.id]?.collapsing != true
@@ -528,7 +537,8 @@ final class AnnotationController {
             }
             // Cards of runs that closed fade and close up where they were; the cards below move up with them.
             for gone in changeLeaving.values {
-                gone.view.drawnHeight = gone.from * CGFloat(CardMotion.departure(clock.now - gone.start, accepted: false, reduced: reduced).room)
+                gone.view.drawnHeight =
+                    gone.from * CGFloat(CardMotion.departure(clock.now - gone.start, accepted: false, reduced: reduced).room)
                 items.append(.init(view: gone.view, anchor: CardLayout.Anchor(top: CGFloat(gone.anchor.top), order: gone.anchor.from)))
             }
             if let form, let formSelection, paneShown {
@@ -750,7 +760,9 @@ final class AnnotationController {
             form.isFloating = false
             let height = form.layoutContent(width: column.width)
             views.append(form)
-            items.append(.init(row: surface.row(at: max(formSelection.from, formSelection.to - 1)), order: formSelection.from, height: height))
+            items.append(
+                .init(row: surface.row(at: max(formSelection.from, formSelection.to - 1)), order: formSelection.from, height: height)
+            )
         }
         let laid = CardLayout.inline(items, end: host.contentHeight)
         for (index, top) in laid.placed {
@@ -864,9 +876,10 @@ final class AnnotationController {
             cards[id]?.isCollapsed = showsCollapsed(id)
         }
         let dotsArriving = unseen.values.contains { now - $0 < CardMotion.fadeInDelay + CardMotion.pop }
-        let moving = !(arrivals.isEmpty && grows.isEmpty && newReplies.isEmpty && leaving.isEmpty && glides.isEmpty
-                       && seenAt.isEmpty && folds.isEmpty && popIn == nil && popOut == nil
-                       && changeArrivals.isEmpty && changeGrows.isEmpty && changeLeaving.isEmpty) || dotsArriving
+        let moving =
+            !(arrivals.isEmpty && grows.isEmpty && newReplies.isEmpty && leaving.isEmpty && glides.isEmpty
+            && seenAt.isEmpty && folds.isEmpty && popIn == nil && popOut == nil
+            && changeArrivals.isEmpty && changeGrows.isEmpty && changeLeaving.isEmpty) || dotsArriving
         if folded.isEmpty { layout() } else { refresh() }
         return moving
     }
@@ -925,14 +938,18 @@ final class AnnotationController {
         let now = clock.now
         for (id, card) in cards where popOut?.view !== card {
             var alpha = arrivals[id].map { CGFloat(CardMotion.arrival(now - $0, reduced: reduced).alpha) } ?? 1
-            if let pop = popIn, pop.id == id { alpha = CGFloat(CardMotion.easeOut(CardMotion.progress(now - pop.start, duration: CardMotion.pop))) }
+            if let pop = popIn, pop.id == id {
+                alpha = CGFloat(CardMotion.easeOut(CardMotion.progress(now - pop.start, duration: CardMotion.pop)))
+            }
             card.motionAlpha = alpha
             if let reply = newReplies[id] {
                 let shown = CardMotion.reply(now - reply.start, reduced: reduced)
                 card.moveEntries(from: reply.from, alpha: CGFloat(shown.alpha), rise: shown.rise)
             }
             if let since = unseen[id] {
-                card.dotLevel = CGFloat(CardMotion.easeOut(CardMotion.progress(now - since, delay: CardMotion.fadeInDelay, duration: CardMotion.pop)))
+                card.dotLevel = CGFloat(
+                    CardMotion.easeOut(CardMotion.progress(now - since, delay: CardMotion.fadeInDelay, duration: CardMotion.pop))
+                )
             } else if let since = seenAt[id] {
                 card.dotLevel = CGFloat(1 - CardMotion.easeIn(CardMotion.progress(now - since, duration: CardMotion.pop)))
             } else {
@@ -994,8 +1011,15 @@ final class AnnotationController {
             host.floatingHost.addSubview(card)
             popIn = (id, startMotion())
         }
-        card.frame.origin = CardLayout.floatingOrigin(width: cardWidth, height: height, left: CGFloat(anchor.left), top: CGFloat(anchor.top),
-                                                      bottom: CGFloat(anchor.bottom), visible: host.visibleDocumentRect, textWidth: host.textWidth)
+        card.frame.origin = CardLayout.floatingOrigin(
+            width: cardWidth,
+            height: height,
+            left: CGFloat(anchor.left),
+            top: CGFloat(anchor.top),
+            bottom: CGFloat(anchor.bottom),
+            visible: host.visibleDocumentRect,
+            textWidth: host.textWidth
+        )
         // It settles a few points away from the text into place: below the text it comes down, above it up.
         if let pop = popIn, pop.id == id, !reduced {
             let rest = 1 - CGFloat(CardMotion.easeOut(CardMotion.progress(clock.now - pop.start, duration: CardMotion.pop)))
@@ -1008,9 +1032,15 @@ final class AnnotationController {
         form.isFloating = true
         let height = form.layoutContent(width: cardWidth)
         if form.superview !== host.floatingHost { host.floatingHost.addSubview(form) }
-        form.frame.origin = CardLayout.floatingOrigin(width: cardWidth, height: height, left: CGFloat(formSelection.left),
-                                                      top: CGFloat(formSelection.top), bottom: CGFloat(formSelection.endBottom),
-                                                      visible: host.visibleDocumentRect, textWidth: host.textWidth)
+        form.frame.origin = CardLayout.floatingOrigin(
+            width: cardWidth,
+            height: height,
+            left: CGFloat(formSelection.left),
+            top: CGFloat(formSelection.top),
+            bottom: CGFloat(formSelection.endBottom),
+            visible: host.visibleDocumentRect,
+            textWidth: host.textWidth
+        )
     }
 
     // MARK: the Comment button and the form
@@ -1021,10 +1051,16 @@ final class AnnotationController {
             return
         }
         // Above the first line, centred; below it when there is no room above, near the top of the window.
-        adder.frame.origin = CardLayout.adderOrigin(width: adder.frame.width, height: adder.frame.height,
-                                                    left: CGFloat(selection.left), right: CGFloat(selection.right),
-                                                    top: CGFloat(selection.top), bottom: CGFloat(selection.bottom),
-                                                    visible: host.visibleDocumentRect, textWidth: host.textWidth)
+        adder.frame.origin = CardLayout.adderOrigin(
+            width: adder.frame.width,
+            height: adder.frame.height,
+            left: CGFloat(selection.left),
+            right: CGFloat(selection.right),
+            top: CGFloat(selection.top),
+            bottom: CGFloat(selection.bottom),
+            visible: host.visibleDocumentRect,
+            textWidth: host.textWidth
+        )
         if adder.superview !== host.floatingHost { host.floatingHost.addSubview(adder) }
         adder.isHidden = false
     }
@@ -1101,11 +1137,25 @@ final class AnnotationController {
     }
 
     private func saveEdit(_ id: String, _ text: String) -> Bool {
-        do { try store.editComment(id, to: text); keepOpen(id); return true } catch { fail(error); return false }
+        do {
+            try store.editComment(id, to: text)
+            keepOpen(id)
+            return true
+        } catch {
+            fail(error)
+            return false
+        }
     }
 
     private func reply(_ id: String, _ text: String) -> Bool {
-        do { try store.reply(to: id, body: text); keepOpen(id); return true } catch { fail(error); return false }
+        do {
+            try store.reply(to: id, body: text)
+            keepOpen(id)
+            return true
+        } catch {
+            fail(error)
+            return false
+        }
     }
 
     private func showToast(_ message: String, undo: (() -> Void)? = nil) {
@@ -1152,10 +1202,19 @@ final class AnnotationController {
             if flags == [.command, .shift] { return redo(from: responder) }
         }
         if flags.isEmpty, event.keyCode == 53 {
-            if form != nil { cancelForm(refocusPage: true); return true }
-            if focusedID != nil { changingFocus { focusedID = nil }; return true }
+            if form != nil {
+                cancelForm(refocusPage: true)
+                return true
+            }
+            if focusedID != nil {
+                changingFocus { focusedID = nil }
+                return true
+            }
             // Last, Esc shuts the changes that are open in place (the preview's set is the source's too).
-            if !preview.openChanges.isEmpty { preview.openChanges = []; return true }
+            if !preview.openChanges.isEmpty {
+                preview.openChanges = []
+                return true
+            }
         }
         return false
     }
@@ -1173,7 +1232,8 @@ final class AnnotationController {
             .sorted { $0.1.from < $1.1.from }
         guard !ordered.isEmpty else { return false }
         let current = ordered.firstIndex { $0.0.id == (focusedID ?? lastFocusedID) }
-        let next = current.map { (($0 + direction) % ordered.count + ordered.count) % ordered.count }
+        let next =
+            current.map { (($0 + direction) % ordered.count + ordered.count) % ordered.count }
             ?? (direction > 0 ? 0 : ordered.count - 1)
         return reveal(annotation: ordered[next].0.id)
     }

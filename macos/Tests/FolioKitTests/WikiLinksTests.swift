@@ -1,5 +1,5 @@
-import Foundation
 import FolioKit
+import Foundation
 import Testing
 
 @Suite struct WikiLinksTests {
@@ -14,7 +14,9 @@ import Testing
     @Test func aHeadingAnAliasAndBoth() {
         #expect(links("[[requirements#R4]]") == [WikiLink(name: "requirements", heading: "R4")])
         #expect(links("[[requirements|the requirements]]") == [WikiLink(name: "requirements", alias: "the requirements")])
-        #expect(links("[[research/rotation#Options|rotation]]") == [WikiLink(name: "research/rotation", heading: "Options", alias: "rotation")])
+        #expect(
+            links("[[research/rotation#Options|rotation]]") == [WikiLink(name: "research/rotation", heading: "Options", alias: "rotation")]
+        )
     }
 
     @Test func severalLinksEachWithTheirPlace() {
@@ -81,7 +83,12 @@ import Testing
 
     @Test func ofSeveralTheShortestPathWins() {
         #expect(WikiLinks.resolve("rotation-options", among: paths) == 3)
-        #expect(WikiLinks.resolve("rotation-options", among: ["a/b/r.md", "c/r.md", "d/r.md"].map { $0.replacingOccurrences(of: "r.md", with: "rotation-options.md") }) == 1)
+        #expect(
+            WikiLinks.resolve(
+                "rotation-options",
+                among: ["a/b/r.md", "c/r.md", "d/r.md"].map { $0.replacingOccurrences(of: "r.md", with: "rotation-options.md") }
+            ) == 1
+        )
     }
 
     @Test func aNameIsWholeSegmentsNotAnEndOfAWord() {

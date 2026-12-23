@@ -80,7 +80,9 @@ enum PreviewHTML {
                 flush()
                 guard let source = attributes["src"], !source.isEmpty else { return nil }
                 let width = attributes["width"].flatMap { Double($0.hasSuffix("px") ? String($0.dropLast(2)) : $0) }
-                elements.append(.image(Image(source: decode(source), alt: decode(attributes["alt"] ?? ""), width: width), centered: centered()))
+                elements.append(
+                    .image(Image(source: decode(source), alt: decode(attributes["alt"] ?? ""), width: width), centered: centered())
+                )
             } else if transparent.contains(name) || ignored.contains(name) {
                 if name == "br" { text.append(" ") }
             } else {

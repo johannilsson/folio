@@ -57,7 +57,6 @@ final class TableScroller {
         textView.needsDisplay = true
         return true
     }
-
 }
 
 /// The source's text container. A table's row is given room to run on past the edge, moved left by how far
@@ -72,9 +71,18 @@ final class TableContainer: NSTextContainer {
 
     override var isSimpleRectangularTextContainer: Bool { false }
 
-    override func lineFragmentRect(forProposedRect proposedRect: NSRect, at characterIndex: Int, writingDirection baseWritingDirection: NSWritingDirection,
-                                   remaining remainingRect: UnsafeMutablePointer<NSRect>?) -> NSRect {
-        var rect = super.lineFragmentRect(forProposedRect: proposedRect, at: characterIndex, writingDirection: baseWritingDirection, remaining: remainingRect)
+    override func lineFragmentRect(
+        forProposedRect proposedRect: NSRect,
+        at characterIndex: Int,
+        writingDirection baseWritingDirection: NSWritingDirection,
+        remaining remainingRect: UnsafeMutablePointer<NSRect>?
+    ) -> NSRect {
+        var rect = super.lineFragmentRect(
+            forProposedRect: proposedRect,
+            at: characterIndex,
+            writingDirection: baseWritingDirection,
+            remaining: remainingRect
+        )
         guard let tables, let table = tables.tables.first(where: { NSLocationInRange(characterIndex, $0) }) else { return rect }
         rect.origin.x -= tables.offset(of: table)
         rect.size.width = Self.rowWidth

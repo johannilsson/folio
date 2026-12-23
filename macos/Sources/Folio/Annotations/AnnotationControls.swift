@@ -93,9 +93,12 @@ final class GrowingTextView: NSTextView {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         guard string.isEmpty, !placeholder.isEmpty else { return }
-        placeholder.draw(at: NSPoint(x: textContainerOrigin.x, y: textContainerOrigin.y), withAttributes: [
-            .font: AnnotationStyle.bodyFont, .foregroundColor: NSColor.placeholderTextColor,
-        ])
+        placeholder.draw(
+            at: NSPoint(x: textContainerOrigin.x, y: textContainerOrigin.y),
+            withAttributes: [
+                .font: AnnotationStyle.bodyFont, .foregroundColor: NSColor.placeholderTextColor,
+            ]
+        )
     }
 
     /// Takes the text away, and the height it had.
@@ -183,9 +186,12 @@ final class AvatarView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         AnnotationStyle.avatarColor(for: name).setFill()
         NSBezierPath(ovalIn: bounds).fill()
-        let text = NSAttributedString(string: AnnotationStyle.initials(for: name), attributes: [
-            .font: NSFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: NSColor.white,
-        ])
+        let text = NSAttributedString(
+            string: AnnotationStyle.initials(for: name),
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: NSColor.white,
+            ]
+        )
         let size = text.size()
         text.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2))
     }

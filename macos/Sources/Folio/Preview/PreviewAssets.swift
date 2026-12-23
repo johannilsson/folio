@@ -16,7 +16,8 @@ enum SyntaxColors {
         switch scope {
         case "keyword", "selector-tag", "doctag", "deletion": return keyword
         case "string", "regexp", "addition", "template-variable", "selector-attr": return string
-        case "number", "literal", "symbol", "meta", "attr", "attribute", "variable", "property", "selector-id", "selector-class", "bullet": return number
+        case "number", "literal", "symbol", "meta", "attr", "attribute", "variable", "property", "selector-id", "selector-class", "bullet":
+            return number
         case "comment", "quote": return comment
         case "title", "built_in", "type", "class", "function", "section": return title
         case "tag", "name": return name
@@ -54,10 +55,13 @@ extension PreviewAsset {
         case .image: return nil
         case .plantuml(let text), .mermaid(let text): code = text
         }
-        let text = NSAttributedString(string: code, attributes: [
-            .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
-            .foregroundColor: NSColor.secondaryLabelColor,
-        ])
+        let text = NSAttributedString(
+            string: code,
+            attributes: [
+                .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
+                .foregroundColor: NSColor.secondaryLabelColor,
+            ]
+        )
         let size = NSSize(width: ceil(text.size().width) + 24, height: ceil(text.size().height) + 24)
         return NSImage(size: size, flipped: false) { rect in
             NSColor.labelColor.withAlphaComponent(0.06).setFill()
@@ -78,7 +82,8 @@ extension PreviewAsset {
             var environment = ProcessInfo.processInfo.environment
             environment["PATH"] = PlantUMLSettings.searchPath(environment["PATH"]).joined(separator: ":")
             process.environment = environment
-            let stdin = Pipe(), stdout = Pipe()
+            let stdin = Pipe()
+            let stdout = Pipe()
             process.standardInput = stdin
             process.standardOutput = stdout
             process.standardError = FileHandle.nullDevice

@@ -28,7 +28,8 @@ import Testing
     }
 
     @Test func aPinchPastTheEndDropsTheRest() {
-        let top = TextZoom.pinch(3, gathered: 1), bottom = TextZoom.pinch(0.5, gathered: -1)
+        let top = TextZoom.pinch(3, gathered: 1)
+        let bottom = TextZoom.pinch(0.5, gathered: -1)
         #expect(top.scale == 3 && top.left == 0)
         #expect(bottom.scale == 0.5 && bottom.left == 0)
     }

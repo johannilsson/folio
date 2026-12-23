@@ -16,14 +16,19 @@ extension SelfTest {
         defer { unsetenv("FOLIO_CONFIG_DIR") }
 
         guard let alpha = try? tempCopy(named: "alpha.md"), let beta = try? tempCopy(named: "beta.md"),
-              let gamma = try? tempCopy(named: "gamma.md") else {
+            let gamma = try? tempCopy(named: "gamma.md")
+        else {
             report("set files are created", false)
             return
         }
         // The marker leads, since the source editor only renders what is near the top; the long
         // tail gives the scroll-position check something to scroll.
         let tail = (1...150).map { "Paragraph \($0) of the long file.\n\n" }.joined()
-        try? ("BETA MARKER\n\n" + String(contentsOf: beta, encoding: .utf8) + "\n" + tail).write(to: beta, atomically: false, encoding: .utf8)
+        try? ("BETA MARKER\n\n" + String(contentsOf: beta, encoding: .utf8) + "\n" + tail).write(
+            to: beta,
+            atomically: false,
+            encoding: .utf8
+        )
         do { try Rust.setAdd("demo", files: [alpha, beta]) } catch {
             report("the set is created: \(error)", false)
             return
@@ -32,7 +37,8 @@ extension SelfTest {
             report("the set opens", false)
             return
         }
-        let alphaID = win.sidebar.fileIDs[0], betaID = win.sidebar.fileIDs[1]
+        let alphaID = win.sidebar.fileIDs[0]
+        let betaID = win.sidebar.fileIDs[1]
         let betaDir = beta.deletingLastPathComponent()
         // The window's subtitle is the name of the file it shows.
         func filename() async -> String? { win.window?.subtitle }
@@ -141,10 +147,13 @@ extension SelfTest {
         _ = await until { await filename() == "beta.md" }
 
         // An agent annotates the second file; its badge appears.
-        let annotate = cli([
-            "annotate", "beta.md", "--kind", "comment", "--context-before", "Natural wine is made with ",
-            "--target", "minimal intervention", "--comment", "check", "--author", "agent", "--source", "agent",
-        ], in: betaDir)
+        let annotate = cli(
+            [
+                "annotate", "beta.md", "--kind", "comment", "--context-before", "Natural wine is made with ",
+                "--target", "minimal intervention", "--comment", "check", "--author", "agent", "--source", "agent",
+            ],
+            in: betaDir
+        )
         await check("folio annotate on a set file succeeds") { annotate.status == 0 }
         await check("the sidebar badge counts it") { await self.until { win.sidebar.badge(for: betaID) == 1 } }
         await check("the other file has no badge") { win.sidebar.badge(for: alphaID) == 0 }
@@ -164,10 +173,16 @@ extension SelfTest {
         }
         await check("back on its file, the card is anchored beside its text and the text is marked in the source") {
             await self.until {
-                guard let card = win.annotations.cards.values.first, win.annotations.anchors[card.annotation.id] != nil else { return false }
+                guard let card = win.annotations.cards.values.first, win.annotations.anchors[card.annotation.id] != nil else {
+                    return false
+                }
                 let range = (sv.textView.string as NSString).range(of: "minimal intervention")
                 guard range.location != NSNotFound else { return false }
-                let mark = sv.textView.layoutManager?.temporaryAttribute(.backgroundColor, atCharacterIndex: range.location, effectiveRange: nil)
+                let mark = sv.textView.layoutManager?.temporaryAttribute(
+                    .backgroundColor,
+                    atCharacterIndex: range.location,
+                    effectiveRange: nil
+                )
                 return !card.isUnanchored && mark != nil
             }
         }

@@ -14,9 +14,14 @@ extension SelfTest {
         _ = await until(seconds: 8) { self.previewText.contains("Last line here.") }
         // A thread a collapsed card has something to cut short in: a long comment and a reply.
         var longThread = commentJSON("in3", before: "Last ", target: "line here")
-        longThread["comment"] = "A longer comment, so the collapsed card has more to cut off: it runs past the width of the column, on to a second line."
-        longThread["replies"] = [["id": "in3-r1", "author": "me", "source": "local", "body": "And a reply, which the collapsed card counts.",
-                                  "created": "2026-01-01T00:01:00Z"]]
+        longThread["comment"] =
+            "A longer comment, so the collapsed card has more to cut off: it runs past the width of the column, on to a second line."
+        longThread["replies"] = [
+            [
+                "id": "in3-r1", "author": "me", "source": "local", "body": "And a reply, which the collapsed card counts.",
+                "created": "2026-01-01T00:01:00Z",
+            ]
+        ]
         // A suggestion in a row with cards: what it would put in is drawn on its line, above the cards.
         var suggestion = commentJSON("in2", before: "First paragraph with two ", target: "notes")
         suggestion["kind"] = "replace"
@@ -47,9 +52,12 @@ extension SelfTest {
         /// after a row below its cards.
         func underRows(next: String) -> Bool {
             guard let in1 = card("in1"), let in2 = card("in2"), let in3 = card("in3"),
-                  let row1 = pane.anchors["in1"]?.row, let row3 = pane.anchors["in3"]?.row,
-                  let after = top(of: next) else { return false }
-            let inText = [in1, in2, in3].allSatisfy { $0.superview === canvas && $0.isInline && abs($0.frame.minX - pane.surface.inlineColumn.left) < 1 }
+                let row1 = pane.anchors["in1"]?.row, let row3 = pane.anchors["in3"]?.row,
+                let after = top(of: next)
+            else { return false }
+            let inText = [in1, in2, in3].allSatisfy {
+                $0.superview === canvas && $0.isInline && abs($0.frame.minX - pane.surface.inlineColumn.left) < 1
+            }
             return inText && in1.frame.minY >= row1.bottom && in1.frame.maxY <= in2.frame.minY && in2.frame.maxY < after
                 && in3.frame.minY >= row3.bottom
         }
@@ -85,7 +93,8 @@ extension SelfTest {
         await check("Collapse folds an inline card to its header and one line, the card under it right below") {
             await self.until {
                 guard let in1 = card("in1"), let in2 = card("in2") else { return false }
-                return in1.isCollapsed && in1.frame.height == AnnotationCardView.collapsedHeight && abs(in2.frame.minY - (in1.frame.maxY + 6)) < 1
+                return in1.isCollapsed && in1.frame.height == AnnotationCardView.collapsedHeight
+                    && abs(in2.frame.minY - (in1.frame.maxY + 6)) < 1
             }
         }
         await check("focusing a collapsed card opens it") {
@@ -100,7 +109,8 @@ extension SelfTest {
 
         // A collapsed card in focus is a peek: it folds again when the focus moves on, unless the reader
         // did something with it or expanded it for good.
-        let j = keyEvent("j", .control, code: 38), k = keyEvent("k", .control, code: 40)
+        let j = keyEvent("j", .control, code: 38)
+        let k = keyEvent("k", .control, code: 40)
         await check("the focus moving on folds a collapsed card it opened again") {
             guard await self.until({ card("in1")?.isCollapsed == true }) else { return false }
             self.send("collapseAllComments:")
@@ -108,7 +118,9 @@ extension SelfTest {
             self.pane.reveal(annotation: "in1")
             let peek = await self.until { card("in1")?.isCollapsed == false }
             _ = self.pane.handleKey(j)
-            let folded = await self.until { self.pane.focusedID == "in2" && card("in1")?.isCollapsed == true && card("in2")?.isCollapsed == false }
+            let folded = await self.until {
+                self.pane.focusedID == "in2" && card("in1")?.isCollapsed == true && card("in2")?.isCollapsed == false
+            }
             return peek && folded
         }
         await check("typing a reply in a card opened by the focus keeps it open when the focus moves on") {
@@ -116,7 +128,9 @@ extension SelfTest {
             in2.replyBox.textView.string = "A draft"
             in2.replyBox.textView.didChangeText()
             _ = self.pane.handleKey(j)
-            let kept = await self.until { self.pane.focusedID == "in3" && card("in2")?.isCollapsed == false && card("in3")?.isCollapsed == false }
+            let kept = await self.until {
+                self.pane.focusedID == "in3" && card("in2")?.isCollapsed == false && card("in3")?.isCollapsed == false
+            }
             in2.replyBox.clear()
             return kept
         }
@@ -124,8 +138,10 @@ extension SelfTest {
             let view = NSApp.mainMenu?.items.compactMap(\.submenu).first { $0.title == "View" }
             let foldItem = view?.items.first { $0.action == #selector(EditorWindowController.collapseComment(_:)) }
             let allItem = view?.items.first { $0.action == #selector(EditorWindowController.collapseAllComments(_:)) }
-            guard foldItem?.keyEquivalentModifierMask == [.command, .option], allItem?.keyEquivalentModifierMask == [.command, .option, .shift],
-                  let foldItem, self.controller.validateMenuItem(foldItem) else { return false }
+            guard foldItem?.keyEquivalentModifierMask == [.command, .option],
+                allItem?.keyEquivalentModifierMask == [.command, .option, .shift],
+                let foldItem, self.controller.validateMenuItem(foldItem)
+            else { return false }
             self.send("collapseComment:")
             let folded = await self.until { self.pane.focusedID == nil && card("in3")?.isCollapsed == true }
             _ = self.pane.handleKey(j)
@@ -169,7 +185,8 @@ extension SelfTest {
         await check("in the source, a suggestion's text is drawn on its line, not in the room under it for the cards") {
             await self.until {
                 guard let suggestion = textView.suggestions.first, let box = textView.box(for: suggestion),
-                      let row = self.pane.anchors["in2"]?.row, let in1 = card("in1") else { return false }
+                    let row = self.pane.anchors["in2"]?.row, let in1 = card("in1")
+                else { return false }
                 let bottom = textView.frame.minY + box.maxY
                 return bottom <= row.bottom + 0.5 && bottom < in1.frame.minY
             }
@@ -183,7 +200,9 @@ extension SelfTest {
         send("toggleComments:")
         await check("opening the pane moves the cards into it and gives the text its room back") {
             await self.until {
-                guard let in1 = card("in1"), let next = top(of: "Second paragraph"), let row = self.pane.anchors["in1"]?.row else { return false }
+                guard let in1 = card("in1"), let next = top(of: "Second paragraph"), let row = self.pane.anchors["in1"]?.row else {
+                    return false
+                }
                 return self.controller.scrollHost.paneWidth > 300 && in1.superview === self.controller.scrollHost.gutter && !in1.isInline
                     && abs(next - row.next) < 1
             }
@@ -204,8 +223,10 @@ extension SelfTest {
                 !self.controller.commentsOn && host.paneWidth == 0 && card("in1")?.superview === canvas && abs(onScreen() - shownAt) < 2
             }
             if !kept {
-                print("    the line was \(shownAt) from the top, now \(onScreen()); the window was at \(scrolledTo), now \(host.visibleDocumentRect.minY);"
-                      + " the document is \(host.documentView?.frame.height ?? 0) tall, in1 is in the text: \(card("in1")?.superview === canvas)")
+                print(
+                    "    the line was \(shownAt) from the top, now \(onScreen()); the window was at \(scrolledTo), now \(host.visibleDocumentRect.minY);"
+                        + " the document is \(host.documentView?.frame.height ?? 0) tall, in1 is in the text: \(card("in1")?.superview === canvas)"
+                )
             }
             return kept
         }

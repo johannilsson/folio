@@ -24,8 +24,12 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
 
     init(app: AppDelegate) {
         self.app = app
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 520),
-                              styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 760, height: 520),
+            styleMask: [.titled, .closable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.title = "Welcome to Folio"
@@ -68,14 +72,21 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
 
         let name = NSTextField(labelWithString: "Folio")
         name.font = .systemFont(ofSize: 34, weight: .semibold)
-        let version = NSTextField(labelWithString: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String).map { "Version \($0)" } ?? "")
+        let version = NSTextField(
+            labelWithString: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String).map { "Version \($0)" } ?? ""
+        )
         version.font = .systemFont(ofSize: 13)
         version.textColor = .secondaryLabelColor
         version.isHidden = version.stringValue.isEmpty
 
         let openFile = WelcomeActionButton(title: "Open File…", symbol: "doc.text", target: self, action: #selector(openFile(_:)))
         openFile.setAccessibilityIdentifier("welcome-open")
-        let newSet = WelcomeActionButton(title: "New Set…", symbol: "rectangle.stack.badge.plus", target: self, action: #selector(newSet(_:)))
+        let newSet = WelcomeActionButton(
+            title: "New Set…",
+            symbol: "rectangle.stack.badge.plus",
+            target: self,
+            action: #selector(newSet(_:))
+        )
         newSet.setAccessibilityIdentifier("welcome-new-set")
         let hint = NSTextField(labelWithString: "Or drop markdown files here")
         hint.font = .systemFont(ofSize: 11)
@@ -186,7 +197,10 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
     /// (right after installing, the card says Installed instead of vanishing).
     func showSkill(_ status: SkillStatus?, keep: Bool = false) {
         skill = status
-        guard let status else { skillCard.isHidden = true; return }
+        guard let status else {
+            skillCard.isHidden = true
+            return
+        }
         skillCard.isHidden = !status.needsAttention && !keep
         skillBadge.stringValue = status.badge ?? ""
         skillBadge.isHidden = status.badge == nil
@@ -271,9 +285,20 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
 
     /// Return opens the selection, as a double-click does.
     func pressReturn() {
-        table.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                                             windowNumber: window?.windowNumber ?? 0, context: nil, characters: "\r",
-                                             charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!)
+        table.keyDown(
+            with: NSEvent.keyEvent(
+                with: .keyDown,
+                location: .zero,
+                modifierFlags: [],
+                timestamp: 0,
+                windowNumber: window?.windowNumber ?? 0,
+                context: nil,
+                characters: "\r",
+                charactersIgnoringModifiers: "\r",
+                isARepeat: false,
+                keyCode: 36
+            )!
+        )
     }
 
     func select(_ row: Row) {
@@ -305,12 +330,24 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
                 label.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -4),
             ])
         case .set(let name, let files):
-            fill(cell, icon: NSImage(systemSymbolName: "rectangle.stack", accessibilityDescription: "Set") ?? NSImage(),
-                 tinted: true, title: name, detail: files == 1 ? "1 file" : "\(files) files", tip: name)
+            fill(
+                cell,
+                icon: NSImage(systemSymbolName: "rectangle.stack", accessibilityDescription: "Set") ?? NSImage(),
+                tinted: true,
+                title: name,
+                detail: files == 1 ? "1 file" : "\(files) files",
+                tip: name
+            )
         case .file(let url):
             let folder = (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
-            fill(cell, icon: NSWorkspace.shared.icon(forFile: url.path), tinted: false,
-                 title: url.lastPathComponent, detail: folder, tip: url.path)
+            fill(
+                cell,
+                icon: NSWorkspace.shared.icon(forFile: url.path),
+                tinted: false,
+                title: url.lastPathComponent,
+                detail: folder,
+                tip: url.path
+            )
         }
         return cell
     }
@@ -451,7 +488,10 @@ private final class WelcomeActionButton: NSControl {
     }
 
     override func performClick(_ sender: Any?) { sendAction(action, to: target) }
-    override func accessibilityPerformPress() -> Bool { performClick(nil); return true }
+    override func accessibilityPerformPress() -> Bool {
+        performClick(nil)
+        return true
+    }
 }
 
 /// The window's content: takes dropped markdown files, outlined in the accent color while they hover.

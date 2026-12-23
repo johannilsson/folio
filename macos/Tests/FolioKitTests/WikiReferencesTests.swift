@@ -1,5 +1,5 @@
-import Foundation
 import FolioKit
+import Foundation
 import Testing
 
 @Suite struct WikiReferencesTests {
@@ -90,7 +90,9 @@ import Testing
 
     @Test func aLinkIsToTheFileByRepoBranchAndPath() {
         #expect(link(annotation).points(to: main, file: "/x/docs/t.md"))
-        #expect(!link(annotation).points(to: Candidate(repo: "payments-svc", branch: "fix/logout", path: "docs/t.md"), file: "/x/docs/t.md"))
+        #expect(
+            !link(annotation).points(to: Candidate(repo: "payments-svc", branch: "fix/logout", path: "docs/t.md"), file: "/x/docs/t.md")
+        )
         #expect(!link(annotation).points(to: Candidate(repo: "payments-svc", branch: "main", path: "docs/other.md"), file: "/x/docs/t.md"))
         #expect(!link(annotation).points(to: Candidate(repo: "other", branch: "main", path: "docs/t.md"), file: "/x/docs/t.md"))
     }

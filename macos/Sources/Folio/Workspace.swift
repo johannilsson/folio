@@ -79,14 +79,14 @@ final class Workspace {
     }
 
     func startWatching() {
-        entries.forEach { $0.document.startWatching() }
+        for entry in entries { entry.document.startWatching() }
         guard manifest != nil else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.pollManifest() }
         watchFolders()
     }
 
     func stopWatching() {
-        entries.forEach { $0.document.stopWatching() }
+        for entry in entries { entry.document.stopWatching() }
         timer?.invalidate()
         timer = nil
         watcher?.stop()
@@ -117,8 +117,17 @@ final class Workspace {
         var next: [Entry] = []
         for file in info.allFiles {
             if let kept = current[file.id], kept.document.file == file.path {
-                next.append(Entry(document: kept.document, name: file.name, group: file.group, inFolder: inFolder.contains(file.id),
-                                  root: file.root, branch: file.branch, worktree: file.worktree))
+                next.append(
+                    Entry(
+                        document: kept.document,
+                        name: file.name,
+                        group: file.group,
+                        inFolder: inFolder.contains(file.id),
+                        root: file.root,
+                        branch: file.branch,
+                        worktree: file.worktree
+                    )
+                )
             } else {
                 let entry = Self.entry(file, inFolder: inFolder.contains(file.id))
                 wire(entry)
@@ -207,8 +216,15 @@ final class Workspace {
     }
 
     private static func entry(_ file: Rust.SetFile, inFolder: Bool = false) -> Entry {
-        Entry(document: Document(file: file.path, sidecar: file.sidecar, id: file.id), name: file.name, group: file.group, inFolder: inFolder,
-              root: file.root, branch: file.branch, worktree: file.worktree)
+        Entry(
+            document: Document(file: file.path, sidecar: file.sidecar, id: file.id),
+            name: file.name,
+            group: file.group,
+            inFolder: inFolder,
+            root: file.root,
+            branch: file.branch,
+            worktree: file.worktree
+        )
     }
 
     /// What the window shows of an entry: when it changes, the sidebar is rebuilt.

@@ -78,7 +78,9 @@ public enum Palette {
         let ranked = found.sorted { a, b in
             if a.match.score != b.match.score { return a.match.score > b.match.score }
             if (a.item.kind == .command) != (b.item.kind == .command) { return a.item.kind != .command }
-            if a.item.searched.utf16.count != b.item.searched.utf16.count { return a.item.searched.utf16.count < b.item.searched.utf16.count }
+            if a.item.searched.utf16.count != b.item.searched.utf16.count {
+                return a.item.searched.utf16.count < b.item.searched.utf16.count
+            }
             return a.index < b.index
         }
         return ranked.prefix(limit).map { Row(item: $0.item, marks: titleMarks($0.match.offsets, item: $0.item)) }
@@ -137,9 +139,18 @@ public enum Palette {
         /// It opens a menu of its own, whose items are entries of their own.
         public var submenu: Bool
 
-        public init(title: String, menus: [String], path: [Int], action: String?, keyEquivalent: String = "",
-                    modifiers: NSEvent.ModifierFlags = [], enabled: Bool = true, hidden: Bool = false,
-                    separator: Bool = false, submenu: Bool = false) {
+        public init(
+            title: String,
+            menus: [String],
+            path: [Int],
+            action: String?,
+            keyEquivalent: String = "",
+            modifiers: NSEvent.ModifierFlags = [],
+            enabled: Bool = true,
+            hidden: Bool = false,
+            separator: Bool = false,
+            submenu: Bool = false
+        ) {
             self.title = title
             self.menus = menus
             self.path = path
@@ -165,10 +176,16 @@ public enum Palette {
         let leftOutMenus: Set<String> = ["Services", "Open Recent"]
         return entries.compactMap { entry in
             guard entry.enabled, !entry.hidden, !entry.separator, !entry.submenu, !entry.title.isEmpty,
-                  let action = entry.action, !leftOut.contains(action), !own.contains(action),
-                  entry.menus.allSatisfy({ !leftOutMenus.contains($0) }) else { return nil }
-            return Item(kind: .command, id: entry.path.map(String.init).joined(separator: "."), title: entry.title,
-                        detail: entry.menus.joined(separator: " ▸ "), keys: keys(entry.keyEquivalent, entry.modifiers))
+                let action = entry.action, !leftOut.contains(action), !own.contains(action),
+                entry.menus.allSatisfy({ !leftOutMenus.contains($0) })
+            else { return nil }
+            return Item(
+                kind: .command,
+                id: entry.path.map(String.init).joined(separator: "."),
+                title: entry.title,
+                detail: entry.menus.joined(separator: " ▸ "),
+                keys: keys(entry.keyEquivalent, entry.modifiers)
+            )
         }
     }
 

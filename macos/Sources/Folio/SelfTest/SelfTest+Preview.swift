@@ -10,11 +10,14 @@ extension SelfTest {
     func previewChecks() async {
         let textView = previewView.textView
         await check("the preview shows the document") {
-            await self.until { self.previewView.window != nil && !self.previewView.isHidden && self.previewText.contains("The last paragraph.") }
+            await self.until {
+                self.previewView.window != nil && !self.previewView.isHidden && self.previewText.contains("The last paragraph.")
+            }
         }
         await check("the toolbar shows the preview as current") { !self.controller.sourceOn }
         await check("markdown syntax is not shown: no heading mark, no fences, and diagrams are pictures, not their code") {
-            self.previewText.hasPrefix("Self-test document") && !self.previewText.contains("```") && !self.previewText.contains("flowchart TD")
+            self.previewText.hasPrefix("Self-test document") && !self.previewText.contains("```")
+                && !self.previewText.contains("flowchart TD")
         }
         await check("the heading is larger than the text") {
             let storage = textView.textStorage!
@@ -47,12 +50,17 @@ extension SelfTest {
         send("toggleComments:")
         _ = await until { self.controller.commentsOn && self.controller.scrollHost.paneWidth > 300 }
         for args in [
-            ["--kind", "comment", "--context-before", "Natural wine is made with ", "--target", "minimal intervention", "--comment", "Is this claim sourced anywhere?"],
+            [
+                "--kind", "comment", "--context-before", "Natural wine is made with ", "--target", "minimal intervention", "--comment",
+                "Is this claim sourced anywhere?",
+            ],
             ["--kind", "replace", "--context-before", "vineyard and the ", "--target", "cellar", "--replacement", "cave"],
             ["--kind", "highlight", "--context-before", "The last ", "--target", "paragraph"],
         ] { _ = cli(["annotate", name] + args + ["--author", "agent", "--source", "agent"]) }
         await check("the annotations are anchored, with a card in the pane for each") {
-            await self.until(seconds: 10) { self.visibleCards().count == 3 && self.previewView.ranges.count == 3 && self.pane.anchors.count == 3 }
+            await self.until(seconds: 10) {
+                self.visibleCards().count == 3 && self.previewView.ranges.count == 3 && self.pane.anchors.count == 3
+            }
         }
         func pendingID(_ kind: AnnotationKind) -> String { self.controller.currentStore.pending.first { $0.kind == kind }?.id ?? "" }
         func attribute(_ key: NSAttributedString.Key, at index: Int) -> Any? {
@@ -61,11 +69,14 @@ extension SelfTest {
         await check("each range is the text its annotation is about") {
             let text = self.previewText as NSString
             guard let comment = self.previewView.ranges[pendingID(.comment)], let replace = self.previewView.ranges[pendingID(.replace)],
-                  let highlight = self.previewView.ranges[pendingID(.highlight)] else { return false }
-            return text.substring(with: comment) == "minimal intervention" && text.substring(with: replace) == "cellar" && text.substring(with: highlight) == "paragraph"
+                let highlight = self.previewView.ranges[pendingID(.highlight)]
+            else { return false }
+            return text.substring(with: comment) == "minimal intervention" && text.substring(with: replace) == "cellar"
+                && text.substring(with: highlight) == "paragraph"
         }
         await check("a comment is tinted, a replaced word struck through") {
-            guard let comment = self.previewView.ranges[pendingID(.comment)], let replace = self.previewView.ranges[pendingID(.replace)] else { return false }
+            guard let comment = self.previewView.ranges[pendingID(.comment)], let replace = self.previewView.ranges[pendingID(.replace)]
+            else { return false }
             return attribute(.backgroundColor, at: comment.location) != nil && attribute(.strikethroughStyle, at: comment.location) == nil
                 && attribute(.strikethroughStyle, at: replace.location) != nil
         }
@@ -122,7 +133,8 @@ extension SelfTest {
         await check("the new comment is anchored on the same words") {
             await self.until(seconds: 8) {
                 guard let id = self.controller.currentStore.pending.first(where: { $0.comment == "A preview comment" })?.id,
-                      let range = self.previewView.ranges[id] else { return false }
+                    let range = self.previewView.ranges[id]
+                else { return false }
                 return (self.previewText as NSString).substring(with: range) == "Natural wine"
             }
         }
@@ -162,7 +174,10 @@ extension SelfTest {
         await check("accepting shows a toast") { self.pane.toastMessage == "Accepted replace" }
 
         // An insertion matches the same place before and after it is applied.
-        _ = cli(["annotate", name, "--kind", "insert", "--context-before", "Natural wine is made ", "--replacement", "only ", "--author", "agent", "--source", "agent"])
+        _ = cli([
+            "annotate", name, "--kind", "insert", "--context-before", "Natural wine is made ", "--replacement", "only ", "--author",
+            "agent", "--source", "agent",
+        ])
         _ = await until { self.previewText.contains("made only with") }
         press("accept", inCardOf: pendingID(.insert))
         await check("accepting an insertion shows the text once, as plain text") {
@@ -175,7 +190,10 @@ extension SelfTest {
         }
 
         // Rejecting a suggestion takes its preview out of the text, and a preview shown before is not left behind.
-        _ = cli(["annotate", name, "--kind", "insert", "--context-before", "Natural wine is made only ", "--replacement", "mostly ", "--author", "agent", "--source", "agent"])
+        _ = cli([
+            "annotate", name, "--kind", "insert", "--context-before", "Natural wine is made only ", "--replacement", "mostly ", "--author",
+            "agent", "--source", "agent",
+        ])
         _ = await until { self.previewText.contains("only mostly with") }
         _ = try? controller.currentStore.resolve(pendingID(.insert))
         await check("rejecting an insertion takes its preview out of the text") {
@@ -196,19 +214,25 @@ extension SelfTest {
         }
         send("undoEdit:")
         await check("Undo takes the rejection back, and the mark returns") {
-            await self.until { self.controller.currentStore.annotation(highlightID)?.resolved == false && self.previewView.ranges[highlightID] != nil }
+            await self.until {
+                self.controller.currentStore.annotation(highlightID)?.resolved == false && self.previewView.ranges[highlightID] != nil
+            }
         }
 
         // The source and back.
         send("toggleSource:")
         await check("the source replaces the preview, and the comments stay") {
-            await self.until(seconds: 8) { self.controller.sourceOn && self.previewView.isHidden && !self.sourceView.isHidden && self.visibleCards().count > 0 }
+            await self.until(seconds: 8) {
+                self.controller.sourceOn && self.previewView.isHidden && !self.sourceView.isHidden && self.visibleCards().count > 0
+            }
         }
         sourceView.textView.insertText("ZZ", replacementRange: NSRange(location: 0, length: 0))
         _ = await until { self.disk().hasPrefix("ZZ") }
         send("toggleSource:")
         await check("back in the preview, what was typed in the source is shown") {
-            await self.until(seconds: 8) { !self.controller.sourceOn && !self.previewView.isHidden && self.previewText.hasPrefix("ZZ# Self-test document") }
+            await self.until(seconds: 8) {
+                !self.controller.sourceOn && !self.previewView.isHidden && self.previewText.hasPrefix("ZZ# Self-test document")
+            }
         }
 
         await blockChecks()
@@ -281,44 +305,44 @@ extension SelfTest {
             try? png.write(to: dir.appendingPathComponent("pic.png"))
         }
         let md = """
-        ---
-        title: Hello there
-        tags: [wine, notes]
-        ---
+            ---
+            title: Hello there
+            tags: [wine, notes]
+            ---
 
-        # Blocks
+            # Blocks
 
-        ![a picture](pic.png)
+            ![a picture](pic.png)
 
-        | Name | Count |
-        |:-----|------:|
-        | one  | 1 |
-        | two  | 2 |
+            | Name | Count |
+            |:-----|------:|
+            | one  | 1 |
+            | two  | 2 |
 
-        > quoted text
-        >
-        > > deeper
+            > quoted text
+            >
+            > > deeper
 
-        ---
+            ---
 
-        1. first
-        2. second
+            1. first
+            2. second
 
-        - [x] done
-        - [ ] open
+            - [x] done
+            - [ ] open
 
-        ```js
-        const x = 'a' // note
-        ```
+            ```js
+            const x = 'a' // note
+            ```
 
-        ```plantuml
-        @startuml
-        Alice -> Bob: hello
-        @enduml
-        ```
+            ```plantuml
+            @startuml
+            Alice -> Bob: hello
+            @enduml
+            ```
 
-        After.
-        """
+            After.
+            """
         replaceFile(md)
         await check("the frontmatter is a box of rows, not markdown: no rules, no heading, the values shown") {
             await self.until(seconds: 8) { self.previewText.hasPrefix("title\tHello there\ntags\twine, notes\n") }
@@ -332,14 +356,18 @@ extension SelfTest {
             let heading = (storage.attribute(.font, at: text.range(of: "Blocks").location, effectiveRange: nil) as? NSFont)?.pointSize ?? 0
             return box == "box" && small < 14 && heading > 20
         }
-        await check("a quote has its bars (two deep for the inner one), a rule and a code block are painted, and no rule characters are typed") {
+        await check(
+            "a quote has its bars (two deep for the inner one), a rule and a code block are painted, and no rule characters are typed"
+        ) {
             guard let storage = textView.textStorage else { return false }
             let text = self.previewText as NSString
             let quoted = storage.attribute(.folioQuote, at: text.range(of: "quoted").location, effectiveRange: nil) as? Int
             let deeper = storage.attribute(.folioQuote, at: text.range(of: "deeper").location, effectiveRange: nil) as? Int
             let code = storage.attribute(.folioBlock, at: text.range(of: "const").location, effectiveRange: nil) as? String
             var rules = 0
-            storage.enumerateAttribute(.folioBlock, in: NSRange(location: 0, length: storage.length)) { value, _, _ in if value as? String == "rule" { rules += 1 } }
+            storage.enumerateAttribute(.folioBlock, in: NSRange(location: 0, length: storage.length)) { value, _, _ in
+                if value as? String == "rule" { rules += 1 }
+            }
             return quoted == 1 && deeper == 2 && code == "code" && rules == 1 && !self.previewText.contains("─")
         }
         await check("a table is drawn as cells, without its pipes and rule row") {
@@ -349,7 +377,8 @@ extension SelfTest {
         await check("each cell is in a table block of the text view") {
             let at = (self.previewText as NSString).range(of: "two").location
             guard at != NSNotFound,
-                  let style = textView.textStorage?.attribute(.paragraphStyle, at: at, effectiveRange: nil) as? NSParagraphStyle else { return false }
+                let style = textView.textStorage?.attribute(.paragraphStyle, at: at, effectiveRange: nil) as? NSParagraphStyle
+            else { return false }
             return !style.textBlocks.isEmpty
         }
         await check("a selection in a cell maps to its words in the file") {
@@ -378,7 +407,9 @@ extension SelfTest {
             storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
                 guard value != nil, storage.attribute(.folioAsset, at: range.location, effectiveRange: nil) != nil else { return }
                 let style = storage.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle
-                if style?.alignment == .center, storage.attribute(.folioCentered, at: range.location, effectiveRange: nil) != nil { centred = true }
+                if style?.alignment == .center, storage.attribute(.folioCentered, at: range.location, effectiveRange: nil) != nil {
+                    centred = true
+                }
             }
             return centred
         }
@@ -391,7 +422,8 @@ extension SelfTest {
                     return at == NSNotFound ? nil : storage.attribute(.foregroundColor, at: at + offset, effectiveRange: nil) as? NSColor
                 }
                 guard let keyword = color("const x"), let string = color("'a'"), let comment = color("// note"),
-                      let plain = color("const x", offset: 6) else { return false }
+                    let plain = color("const x", offset: 6)
+                else { return false }
                 return !keyword.isEqual(plain) && !string.isEqual(plain) && !comment.isEqual(plain) && !keyword.isEqual(string)
             }
         }
@@ -404,9 +436,20 @@ extension SelfTest {
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("folio-plantuml-\(UUID().uuidString)")
             try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             defer { try? FileManager.default.removeItem(at: folder) }
-            let png = folder.appendingPathComponent("out.png"), script = folder.appendingPathComponent("plantuml.sh")
-            let bitmap = NSBitmapImageRep(bitmapDataPlanes: nil, pixelsWide: 40, pixelsHigh: 20, bitsPerSample: 8, samplesPerPixel: 4,
-                                          hasAlpha: true, isPlanar: false, colorSpaceName: .deviceRGB, bytesPerRow: 0, bitsPerPixel: 0)!
+            let png = folder.appendingPathComponent("out.png")
+            let script = folder.appendingPathComponent("plantuml.sh")
+            let bitmap = NSBitmapImageRep(
+                bitmapDataPlanes: nil,
+                pixelsWide: 40,
+                pixelsHigh: 20,
+                bitsPerSample: 8,
+                samplesPerPixel: 4,
+                hasAlpha: true,
+                isPlanar: false,
+                colorSpaceName: .deviceRGB,
+                bytesPerRow: 0,
+                bitsPerPixel: 0
+            )!
             try? bitmap.representation(using: .png, properties: [:])?.write(to: png)
             try? "#!/bin/sh\ncat '\(png.path)'\n".write(to: script, atomically: true, encoding: .utf8)
             try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: script.path)
@@ -416,11 +459,15 @@ extension SelfTest {
             settings.show(.diagrams)
             settings.diagrams.choose(PlantUMLSettings(mode: .command, command: script.path))
             report("the settings say where the command is", settings.diagrams.hintText.contains(script.path))
-            report("a PlantUML block is drawn by the command chosen in Settings",
-                   await until(seconds: 20) { self.previewView.picture("plantuml:")?.size.width == 40 })
+            report(
+                "a PlantUML block is drawn by the command chosen in Settings",
+                await until(seconds: 20) { self.previewView.picture("plantuml:")?.size.width == 40 }
+            )
             settings.diagrams.choose(PlantUMLSettings(mode: .off, command: script.path))
-            report("turning PlantUML off in Settings makes the block code again",
-                   await until(seconds: 5) { self.previewView.picture("plantuml:") == nil })
+            report(
+                "turning PlantUML off in Settings makes the block code again",
+                await until(seconds: 5) { self.previewView.picture("plantuml:") == nil }
+            )
             settings.close()
             DiagramSettingsPane.save(kept)
         }
@@ -430,7 +477,8 @@ extension SelfTest {
             await snapshot("\(base)-blocks.png")
         }
         // Mermaid sizes a diagram as 100% of a box that shrinks to fit it: a wide one came out a fraction of its size.
-        replaceFile("""
+        replaceFile(
+            """
             ```mermaid
             sequenceDiagram
                 participant Client as Mobile client application
@@ -443,9 +491,12 @@ extension SelfTest {
                 Auth->>Billing: Check that the account is in good standing
             ```
 
-            """)
-        report("a wide diagram is drawn at its own size, not a fraction of it",
-               await until(seconds: 40) { self.previewView.pictures("mermaid:").contains { $0.size.width > 900 } })
+            """
+        )
+        report(
+            "a wide diagram is drawn at its own size, not a fraction of it",
+            await until(seconds: 40) { self.previewView.pictures("mermaid:").contains { $0.size.width > 900 } }
+        )
     }
 
     /// Tables and pictures may be wider than the text column, up to the right side of a wide window;
@@ -467,20 +518,20 @@ extension SelfTest {
         }
         let headers = (1...8).map { "Alphabetical\($0)" }
         let md = """
-        # Wide
+            # Wide
 
-        A paragraph of text that stays in its column however wide the window is, so that its margins can be compared.
+            A paragraph of text that stays in its column however wide the window is, so that its margins can be compared.
 
-        ![wide](wide.png)
+            ![wide](wide.png)
 
-        | \(headers.joined(separator: " | ")) |
-        |\(String(repeating: "---|", count: 8))
-        | \((1...8).map { "value-number-\($0)" }.joined(separator: " | ")) |
+            | \(headers.joined(separator: " | ")) |
+            |\(String(repeating: "---|", count: 8))
+            | \((1...8).map { "value-number-\($0)" }.joined(separator: " | ")) |
 
-        | Short | Table |
-        |---|---|
-        | a | b |
-        """
+            | Short | Table |
+            |---|---|
+            | a | b |
+            """
         replaceFile(md)
         _ = await until(seconds: 8) { self.previewText.contains("Alphabetical8") }
         guard let layout = textView.layoutManager, let container = textView.textContainer else {
@@ -491,7 +542,10 @@ extension SelfTest {
         func extent(_ word: String) -> (min: CGFloat, max: CGFloat)? {
             let at = (self.previewText as NSString).range(of: word)
             guard at.location != NSNotFound else { return nil }
-            let rect = layout.boundingRect(forGlyphRange: layout.glyphRange(forCharacterRange: at, actualCharacterRange: nil), in: container)
+            let rect = layout.boundingRect(
+                forGlyphRange: layout.glyphRange(forCharacterRange: at, actualCharacterRange: nil),
+                in: container
+            )
             return (rect.minX + origin.x, rect.maxX + origin.x)
         }
         let column: CGFloat = 760
@@ -518,7 +572,8 @@ extension SelfTest {
                 print("    cells not found")
                 return false
             }
-            let left = first.min - origin.x, right = origin.x + container.size.width - last.max
+            let left = first.min - origin.x
+            let right = origin.x + container.size.width - last.max
             let ok = first.min < textLeft - 20 && last.max > textLeft + column + 20 && abs(left - right) < 16
             if !ok { print("    text left \(textLeft), first cell \(first), last cell \(last), container \(container.size.width)") }
             return ok

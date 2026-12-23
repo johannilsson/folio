@@ -1,5 +1,5 @@
-import Foundation
 import FolioKit
+import Foundation
 import Testing
 
 @Suite struct SourceDiffTests {
@@ -52,7 +52,8 @@ import Testing
 
     @Test func aLongStretchTakenOutIsNotMadeInlineAndTheWholeOldLineIsShownAbove() {
         // The paragraph from a real review: one short edit and one long removal on the same line of HEAD.
-        let was = "Tokens expire after one hour. Refresh them when a request returns 401. Old tokens can be reused for five minutes after a refresh."
+        let was =
+            "Tokens expire after one hour. Refresh them when a request returns 401. Old tokens can be reused for five minutes after a refresh."
         let now = "Tokens expire after 15 minutes. Refresh them with `POST /auth/refresh` before they run out.\n"
         let result = SourceDiff(committed: was + "\n", now: now, at: 0, in: now)
         // No gap wider than a line, and not the short edit inline either: HEAD's line is shown above, once.

@@ -20,8 +20,8 @@ private final class SendButton: NSView {
     }
 }
 
-private extension NSImage {
-    func tinted(_ color: NSColor) -> NSImage {
+extension NSImage {
+    fileprivate func tinted(_ color: NSColor) -> NSImage {
         let copy = NSImage(size: size, flipped: false) { rect in
             self.draw(in: rect)
             color.set()
@@ -88,8 +88,12 @@ final class ReplyBoxView: NSView {
         frame.size = NSSize(width: width, height: height)
         avatar.frame.origin = NSPoint(x: 0, y: 4)
         let textH = textView.fittingHeight(width: textWidth(width))
-        textView.frame = NSRect(x: Self.fieldInset + Self.sideInsets.left, y: (height - textH) / 2,
-                                width: textWidth(width), height: textH)
+        textView.frame = NSRect(
+            x: Self.fieldInset + Self.sideInsets.left,
+            y: (height - textH) / 2,
+            width: textWidth(width),
+            height: textH
+        )
         send.frame = NSRect(x: width - 31, y: height - 31, width: 26, height: 26)
         needsDisplay = true
     }
@@ -434,7 +438,10 @@ final class AnnotationCardView: NSView {
     func update(_ annotation: Annotation) {
         guard annotation != self.annotation else { return }
         // An edit in progress belongs to the text it started from.
-        if annotation.comment != self.annotation.comment { editor?.removeFromSuperview(); editor = nil }
+        if annotation.comment != self.annotation.comment {
+            editor?.removeFromSuperview()
+            editor = nil
+        }
         self.annotation = annotation
         setAccessibilityLabel(annotation.summary)
         rebuild()
@@ -448,23 +455,42 @@ final class AnnotationCardView: NSView {
 
     private func entry(name: String, created: String, bodies: [NSAttributedString], ruled: Bool, isComment: Bool = false) -> Entry {
         let who = AnnotationStyle.displayName(name)
-        let nameLabel = label(NSAttributedString(string: who, attributes: [
-            .font: AnnotationStyle.authorFont, .foregroundColor: NSColor.labelColor,
-        ]))
-        let timeLabel = label(NSAttributedString(string: AnnotationStyle.time(created), attributes: [
-            .font: AnnotationStyle.timeFont, .foregroundColor: AnnotationStyle.metaColor,
-        ]))
-        for l in [nameLabel, timeLabel] { l.maximumNumberOfLines = 1; l.lineBreakMode = .byTruncatingTail }
-        return Entry(avatar: AvatarView(name: name), name: nameLabel, time: timeLabel,
-                     bodies: bodies.map(label), ruled: ruled, isComment: isComment)
+        let nameLabel = label(
+            NSAttributedString(
+                string: who,
+                attributes: [
+                    .font: AnnotationStyle.authorFont, .foregroundColor: NSColor.labelColor,
+                ]
+            )
+        )
+        let timeLabel = label(
+            NSAttributedString(
+                string: AnnotationStyle.time(created),
+                attributes: [
+                    .font: AnnotationStyle.timeFont, .foregroundColor: AnnotationStyle.metaColor,
+                ]
+            )
+        )
+        for l in [nameLabel, timeLabel] {
+            l.maximumNumberOfLines = 1
+            l.lineBreakMode = .byTruncatingTail
+        }
+        return Entry(
+            avatar: AvatarView(name: name),
+            name: nameLabel,
+            time: timeLabel,
+            bodies: bodies.map(label),
+            ruled: ruled,
+            isComment: isComment
+        )
     }
 
     private func rebuild() {
         for entry in entries {
             for view in [entry.avatar, entry.name, entry.time] + entry.bodies { view.removeFromSuperview() }
         }
-        [badge, accept, more, collapseButton, gist, replyCount].forEach { $0?.removeFromSuperview() }
-        referenceViews.forEach { $0.view.removeFromSuperview() }
+        for view in [badge, accept, more, collapseButton, gist, replyCount] { view?.removeFromSuperview() }
+        for reference in referenceViews { reference.view.removeFromSuperview() }
         referenceViews = []
         referenceRows = []
         itemHeading?.removeFromSuperview()
@@ -483,9 +509,14 @@ final class AnnotationCardView: NSView {
         replyCount = nil
 
         if isUnanchored {
-            badge = label(NSAttributedString(string: "Not found in document", attributes: [
-                .font: NSFont.systemFont(ofSize: 10), .foregroundColor: AnnotationStyle.metaColor,
-            ]))
+            badge = label(
+                NSAttributedString(
+                    string: "Not found in document",
+                    attributes: [
+                        .font: NSFont.systemFont(ofSize: 10), .foregroundColor: AnnotationStyle.metaColor,
+                    ]
+                )
+            )
             addSubview(badge!)
         } else {
             badge = nil
@@ -498,16 +529,30 @@ final class AnnotationCardView: NSView {
         } else {
             var texts = [NSAttributedString(string: annotation.summary, attributes: bodyAttributes(AnnotationStyle.bodyColor))]
             if let comment = annotation.comment, !comment.isEmpty {
-                texts.append(AnnotationStyle.markdown(comment, font: AnnotationStyle.bodyFont, color: AnnotationStyle.noteColor, italic: true))
+                texts.append(
+                    AnnotationStyle.markdown(comment, font: AnnotationStyle.bodyFont, color: AnnotationStyle.noteColor, italic: true)
+                )
             }
             primary = texts
         }
-        entries.append(entry(name: annotation.author, created: annotation.created, bodies: primary,
-                             ruled: !annotation.isComment && primary.count > 1, isComment: annotation.isComment))
+        entries.append(
+            entry(
+                name: annotation.author,
+                created: annotation.created,
+                bodies: primary,
+                ruled: !annotation.isComment && primary.count > 1,
+                isComment: annotation.isComment
+            )
+        )
         for reply in annotation.replies ?? [] {
-            entries.append(entry(name: reply.author, created: reply.created,
-                                 bodies: [AnnotationStyle.markdown(reply.body, font: AnnotationStyle.bodyFont, color: AnnotationStyle.bodyColor)],
-                                 ruled: false))
+            entries.append(
+                entry(
+                    name: reply.author,
+                    created: reply.created,
+                    bodies: [AnnotationStyle.markdown(reply.body, font: AnnotationStyle.bodyFont, color: AnnotationStyle.bodyColor)],
+                    ruled: false
+                )
+            )
         }
         if isCollapsed, let first = entries.first {
             // The open card's header, and the first line of what it says where its text is.
@@ -520,9 +565,14 @@ final class AnnotationCardView: NSView {
             self.gist = gist
             // How many replies, and the references and open items an open card would list.
             if let counts = CardCounts.line(replies: annotation.replies?.count ?? 0, references: references.count, open: items.count) {
-                let count = label(NSAttributedString(string: "·  \(counts)", attributes: [
-                    .font: AnnotationStyle.timeFont, .foregroundColor: AnnotationStyle.metaColor,
-                ]))
+                let count = label(
+                    NSAttributedString(
+                        string: "·  \(counts)",
+                        attributes: [
+                            .font: AnnotationStyle.timeFont, .foregroundColor: AnnotationStyle.metaColor,
+                        ]
+                    )
+                )
                 count.maximumNumberOfLines = 1
                 count.lineBreakMode = .byTruncatingTail
                 addSubview(count)
@@ -549,18 +599,28 @@ final class AnnotationCardView: NSView {
     private func buildReferences() {
         guard !references.isEmpty || !items.isEmpty else { return }
         if !isFocused {
-            let count = label(NSAttributedString(string: CardCounts.line(references: references.count, open: items.count) ?? "", attributes: [
-                .font: AnnotationStyle.timeFont, .foregroundColor: AnnotationStyle.metaColor,
-            ]))
+            let count = label(
+                NSAttributedString(
+                    string: CardCounts.line(references: references.count, open: items.count) ?? "",
+                    attributes: [
+                        .font: AnnotationStyle.timeFont, .foregroundColor: AnnotationStyle.metaColor,
+                    ]
+                )
+            )
             count.maximumNumberOfLines = 1
             addSubview(count)
             referenceViews = [(count, 4)]
             return
         }
         func heading(_ title: String) -> PassthroughLabel {
-            let heading = label(NSAttributedString(string: title, attributes: [
-                .font: NSFont.systemFont(ofSize: 10, weight: .semibold), .foregroundColor: AnnotationStyle.metaColor, .kern: 0.4,
-            ]))
+            let heading = label(
+                NSAttributedString(
+                    string: title,
+                    attributes: [
+                        .font: NSFont.systemFont(ofSize: 10, weight: .semibold), .foregroundColor: AnnotationStyle.metaColor, .kern: 0.4,
+                    ]
+                )
+            )
             heading.maximumNumberOfLines = 1
             addSubview(heading)
             return heading
@@ -569,14 +629,24 @@ final class AnnotationCardView: NSView {
         guard !references.isEmpty else { return }
         referenceViews = [(heading("REFERENCED IN"), 4)]
         for backlink in references {
-            let page = label(NSAttributedString(string: backlink.page, attributes: [
-                .font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: AnnotationStyle.accent,
-            ]))
+            let page = label(
+                NSAttributedString(
+                    string: backlink.page,
+                    attributes: [
+                        .font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: AnnotationStyle.accent,
+                    ]
+                )
+            )
             page.maximumNumberOfLines = 1
             page.lineBreakMode = .byTruncatingTail
-            let context = label(NSAttributedString(string: backlink.context, attributes: [
-                .font: AnnotationStyle.timeFont, .foregroundColor: NSColor.secondaryLabelColor,
-            ]))
+            let context = label(
+                NSAttributedString(
+                    string: backlink.context,
+                    attributes: [
+                        .font: AnnotationStyle.timeFont, .foregroundColor: NSColor.secondaryLabelColor,
+                    ]
+                )
+            )
             for view in [page, context] { addSubview(view) }
             referenceViews.append((page, 1))
             referenceViews.append((context, 6))
@@ -593,14 +663,27 @@ final class AnnotationCardView: NSView {
             box.tag = index
             addSubview(box)
             let tag = OpenTag.find(entry.item.tag, in: tags)
-            let text = NSMutableAttributedString(string: tag.label.uppercased() + "  ", attributes: [
-                .font: NSFont.systemFont(ofSize: 9.5, weight: .bold), .foregroundColor: tag.color,
-            ])
-            text.append(NSAttributedString(string: entry.item.text, attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.labelColor]))
+            let text = NSMutableAttributedString(
+                string: tag.label.uppercased() + "  ",
+                attributes: [
+                    .font: NSFont.systemFont(ofSize: 9.5, weight: .bold), .foregroundColor: tag.color,
+                ]
+            )
+            text.append(
+                NSAttributedString(
+                    string: entry.item.text,
+                    attributes: [.font: NSFont.systemFont(ofSize: 12), .foregroundColor: NSColor.labelColor]
+                )
+            )
             let row = label(text)
             addSubview(row)
             let note = entry.item.note.map {
-                label(NSAttributedString(string: $0, attributes: [.font: AnnotationStyle.timeFont, .foregroundColor: NSColor.secondaryLabelColor]))
+                label(
+                    NSAttributedString(
+                        string: $0,
+                        attributes: [.font: AnnotationStyle.timeFont, .foregroundColor: NSColor.secondaryLabelColor]
+                    )
+                )
             }
             if let note { addSubview(note) }
             itemRows.append((box, row, note))
@@ -683,8 +766,14 @@ final class AnnotationCardView: NSView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         trackingAreas.forEach(removeTrackingArea)
-        addTrackingArea(NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
-                                       owner: self, userInfo: nil))
+        addTrackingArea(
+            NSTrackingArea(
+                rect: .zero,
+                options: [.mouseEnteredAndExited, .activeAlways, .inVisibleRect],
+                owner: self,
+                userInfo: nil
+            )
+        )
     }
 
     /// Whether the mouse is over the card, read from where it is now: a card that scrolls or is
@@ -795,7 +884,12 @@ final class AnnotationCardView: NSView {
             let actionsW: CGFloat = index == 0 ? (collapseButton == nil ? 48 : 70) : 0
             let nameW = min(entry.name.frame.width, mainW - actionsW - entry.time.frame.width - 6)
             entry.name.frame = NSRect(x: Self.mainX, y: top, width: max(nameW, 20), height: entry.name.frame.height)
-            entry.time.frame = NSRect(x: entry.name.frame.maxX + 6, y: top + 2, width: entry.time.frame.width, height: entry.time.frame.height)
+            entry.time.frame = NSRect(
+                x: entry.name.frame.maxX + 6,
+                y: top + 2,
+                width: entry.time.frame.width,
+                height: entry.time.frame.height
+            )
 
             var bodyY = top + 20
             for (i, body) in entry.bodies.enumerated() {
@@ -902,7 +996,12 @@ final class AnnotationCardView: NSView {
         if let replyCount {
             replyCount.sizeToFit()
             let x = first.time.frame.maxX + 6
-            replyCount.frame = NSRect(x: x, y: pad + 2, width: max(20, min(replyCount.frame.width, width - pad - x)), height: replyCount.frame.height)
+            replyCount.frame = NSRect(
+                x: x,
+                y: pad + 2,
+                width: max(20, min(replyCount.frame.width, width - pad - x)),
+                height: replyCount.frame.height
+            )
         }
         gist.frame = NSRect(x: Self.mainX, y: pad + 20, width: mainW, height: 18)
         lines = []
@@ -941,7 +1040,9 @@ final class AnnotationCardView: NSView {
         if dotLevel > 0, let after = replyCount ?? entries.first?.time {
             AnnotationStyle.accent.withAlphaComponent(dotLevel).setFill()
             let size: CGFloat = 6 * (0.6 + 0.4 * dotLevel)
-            NSBezierPath(ovalIn: NSRect(x: after.frame.maxX + 6 + (6 - size) / 2, y: after.frame.midY - size / 2, width: size, height: size)).fill()
+            NSBezierPath(
+                ovalIn: NSRect(x: after.frame.maxX + 6 + (6 - size) / 2, y: after.frame.midY - size / 2, width: size, height: size)
+            ).fill()
         }
         NSColor.separatorColor.setFill()
         // Opening or folding in the text, the card is its header and text sliding: the thread line and the
@@ -962,17 +1063,25 @@ final class AnnotationCardView: NSView {
         NSColor.systemGreen.setFill()
         NSBezierPath(ovalIn: disc.insetBy(dx: size / 2 * (1 - grown), dy: size / 2 * (1 - grown))).fill()
         // The tick, in two strokes: down to the corner, then up; drawn as far as `progress` has got.
-        let points = [NSPoint(x: disc.minX + 5.5, y: disc.midY + 0.5), NSPoint(x: disc.minX + 8.5, y: disc.midY + 3.5),
-                      NSPoint(x: disc.maxX - 5, y: disc.midY - 3.5)]
-        let lengths = [hypot(points[1].x - points[0].x, points[1].y - points[0].y), hypot(points[2].x - points[1].x, points[2].y - points[1].y)]
+        let points = [
+            NSPoint(x: disc.minX + 5.5, y: disc.midY + 0.5), NSPoint(x: disc.minX + 8.5, y: disc.midY + 3.5),
+            NSPoint(x: disc.maxX - 5, y: disc.midY - 3.5),
+        ]
+        let lengths = [
+            hypot(points[1].x - points[0].x, points[1].y - points[0].y), hypot(points[2].x - points[1].x, points[2].y - points[1].y),
+        ]
         var left = (lengths[0] + lengths[1]) * max(0, progress * 1.4 - 0.4)
         guard left > 0 else { return }
         let tick = NSBezierPath()
         tick.move(to: points[0])
         for (index, length) in lengths.enumerated() {
             let part = min(1, left / length)
-            tick.line(to: NSPoint(x: points[index].x + (points[index + 1].x - points[index].x) * part,
-                                  y: points[index].y + (points[index + 1].y - points[index].y) * part))
+            tick.line(
+                to: NSPoint(
+                    x: points[index].x + (points[index + 1].x - points[index].x) * part,
+                    y: points[index].y + (points[index + 1].y - points[index].y) * part
+                )
+            )
             left -= length
             if left <= 0 { break }
         }
@@ -1025,9 +1134,14 @@ final class NewCommentView: NSView {
     }
     var onResize: (() -> Void)?
 
-    private let title = PassthroughLabel(NSAttributedString(string: "New comment", attributes: [
-        .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.labelColor,
-    ]))
+    private let title = PassthroughLabel(
+        NSAttributedString(
+            string: "New comment",
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 13, weight: .semibold), .foregroundColor: NSColor.labelColor,
+            ]
+        )
+    )
 
     init() {
         super.init(frame: .zero)

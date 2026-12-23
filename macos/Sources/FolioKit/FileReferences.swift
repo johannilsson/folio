@@ -56,7 +56,13 @@ public enum FileReferences {
                 case .annotation(let id): aim = .annotation(id)
                 case .passage(let text, _): aim = .passage(text)
                 }
-                let backlink = Backlink(pageID: page.id, page: page.name, context: reference.context, label: reference.label, line: reference.line)
+                let backlink = Backlink(
+                    pageID: page.id,
+                    page: page.name,
+                    context: reference.context,
+                    label: reference.label,
+                    line: reference.line
+                )
                 found.append(FileReference(backlink: backlink, aim: aim))
             }
         }

@@ -107,8 +107,14 @@ import Testing
             .init(title: "Hide Folio", menus: ["Folio"], path: [0, 4], action: "hide:", keyEquivalent: "h", modifiers: .command),
             .init(title: "Settings…", menus: ["Folio"], path: [0, 2], action: "showSettings:", keyEquivalent: ",", modifiers: .command),
             .init(title: "", menus: ["View"], path: [4, 3], action: nil, separator: true),
-            .init(title: "Show Comments", menus: ["View"], path: [4, 4], action: "toggleComments:", keyEquivalent: "m",
-                  modifiers: [.command, .shift]),
+            .init(
+                title: "Show Comments",
+                menus: ["View"],
+                path: [4, 4],
+                action: "toggleComments:",
+                keyEquivalent: "m",
+                modifiers: [.command, .shift]
+            ),
             .init(title: "Show Sidebar", menus: ["View"], path: [4, 0], action: "toggleSidebar:", enabled: false),
             .init(title: "Open Recent", menus: ["File"], path: [1, 1], action: "submenuAction:", submenu: true),
             .init(title: "spec.md", menus: ["File", "Open Recent"], path: [1, 1, 0], action: "openRecent:"),

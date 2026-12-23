@@ -4,9 +4,12 @@ import Testing
 
 @Suite struct PreviewBuilderTests {
     /// The self-test's document, `macos/selftest.md`.
-    let fixture = try! String(contentsOf: URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("selftest.md"), encoding: .utf8)
+    let fixture = try! String(
+        contentsOf: URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("selftest.md"),
+        encoding: .utf8
+    )
 
     func attribute(_ key: NSAttributedString.Key, at text: String, in built: PreviewText) -> Any? {
         let at = (built.text.string as NSString).range(of: text).location
@@ -96,30 +99,30 @@ import Testing
     // MARK: blocks
 
     let blocks = """
-    ---
-    title: Hello there
-    tags: [wine, notes]
-    ---
+        ---
+        title: Hello there
+        tags: [wine, notes]
+        ---
 
-    # Blocks
+        # Blocks
 
-    | Name | Count |
-    |:-----|------:|
-    | one  | 1 |
-    | two  | 2 |
+        | Name | Count |
+        |:-----|------:|
+        | one  | 1 |
+        | two  | 2 |
 
-    > quoted text
-    >
-    > > deeper
+        > quoted text
+        >
+        > > deeper
 
-    ---
+        ---
 
-    ```js
-    const x = 'a' // note
-    ```
+        ```js
+        const x = 'a' // note
+        ```
 
-    After.
-    """
+        After.
+        """
 
     @Test func theFrontmatterIsABoxOfRows() {
         let built = PreviewBuilder.build(blocks, plantUML: false)
@@ -172,14 +175,14 @@ import Testing
 
     @Test func aCentredHeadingAndImageFromHTMLAreDrawnNotShownAsTags() {
         let html = """
-        <p align="center">
-          <img src="icon.png" width="128" alt="App icon">
-        </p>
+            <p align="center">
+              <img src="icon.png" width="128" alt="App icon">
+            </p>
 
-        <h1 align="center">Folio</h1>
+            <h1 align="center">Folio</h1>
 
-        After.
-        """
+            After.
+            """
         let built = PreviewBuilder.build(html, base: folder, plantUML: false)
         #expect(!built.text.string.contains("<"))
         let size = (attribute(.font, at: "Folio", in: built) as? NSFont)?.pointSize ?? 0
@@ -194,11 +197,11 @@ import Testing
 
     @Test func aPictureElementShowsItsImage() {
         let html = """
-        <picture>
-          <source media="(prefers-color-scheme: dark)" srcset="dark.png">
-          <img src="light.png" alt="A screenshot">
-        </picture>
-        """
+            <picture>
+              <source media="(prefers-color-scheme: dark)" srcset="dark.png">
+              <img src="light.png" alt="A screenshot">
+            </picture>
+            """
         let built = PreviewBuilder.build(html, base: folder, plantUML: false)
         #expect(assets(in: built) == ["image:file:///docs/light.png"])
         #expect(!built.text.string.contains("srcset"))
@@ -218,7 +221,8 @@ import Testing
 
     // MARK: links into Folio
 
-    let page = "See [[oauth]] and [[research/rotation|the options]], then [Priya](folio://annotation/c3d4?repo=svc&path=a.md) and [web](https://example.com)."
+    let page =
+        "See [[oauth]] and [[research/rotation|the options]], then [Priya](folio://annotation/c3d4?repo=svc&path=a.md) and [web](https://example.com)."
 
     func link(_ text: String, in built: PreviewText) -> URL? { attribute(.folioLink, at: text, in: built) as? URL }
 
@@ -261,9 +265,13 @@ import Testing
     }
 
     @Test func aDeadLinkIsGreyWithItsReasonOnHover() {
-        let built = PreviewBuilder.build(page, plantUML: false, linkState: { url in
-            url.host == "wiki" ? .dead("not in the wiki") : .live
-        })
+        let built = PreviewBuilder.build(
+            page,
+            plantUML: false,
+            linkState: { url in
+                url.host == "wiki" ? .dead("not in the wiki") : .live
+            }
+        )
         #expect(attribute(.foregroundColor, at: "oauth", in: built) as? NSColor == .secondaryLabelColor)
         #expect(attribute(.toolTip, at: "oauth", in: built) as? String == "not in the wiki")
         #expect(attribute(.foregroundColor, at: "Priya", in: built) as? NSColor == .systemPurple)

@@ -66,14 +66,19 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
     // sidebar button sits in its top strip, and the toolbar after the tracking separator
     // belongs to the editor.
     // Back and forward come first over the editor, as in Finder.
-    override var leadingToolbarItems: [NSToolbarItem.Identifier] { [.toggleSidebar, .sidebarTrackingSeparator, Self.backID, Self.forwardID] }
+    override var leadingToolbarItems: [NSToolbarItem.Identifier] {
+        [.toggleSidebar, .sidebarTrackingSeparator, Self.backID, Self.forwardID]
+    }
     // The Open pane is an inspector, as in Xcode: a second tracking separator follows its divider, so the
     // editor's buttons stay over the editor and the pane's button sits at the trailing edge, over the pane
     // while it is open.
     override var trailingToolbarItems: [NSToolbarItem.Identifier] { [Self.openPaneSeparatorID, .flexibleSpace, Self.openPaneID] }
 
-    override func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
-                          willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+    override func toolbar(
+        _ toolbar: NSToolbar,
+        itemForItemIdentifier id: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
         if id == .sidebarTrackingSeparator, let split {
             return NSTrackingSeparatorToolbarItem(identifier: id, splitView: split.splitView, dividerIndex: 0)
         }
@@ -252,7 +257,8 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
         let removed = folderNames.keys.filter { now[$0] == nil }.sorted()
         for id in added { marks[id] = .new }
         for id in removed { marks[id] = nil }
-        if let text = SidebarTree.notice(added: added.compactMap { now[$0] }, removed: removed.compactMap { folderNames[$0] }, changed: []) {
+        if let text = SidebarTree.notice(added: added.compactMap { now[$0] }, removed: removed.compactMap { folderNames[$0] }, changed: [])
+        {
             sidebar.showNotice(text)
         }
         folderNames = now
@@ -318,7 +324,9 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
         var entries: [OpenEntry] = []
         for entry in workspace.entries {
             let id = entry.document.id
-            if pageItems[id] == nil { pageItems[id] = (try? Rust.openItems(in: (try? entry.document.readFile()) ?? "", tags: workspace.tags.map(\.name))) ?? [] }
+            if pageItems[id] == nil {
+                pageItems[id] = (try? Rust.openItems(in: (try? entry.document.readFile()) ?? "", tags: workspace.tags.map(\.name))) ?? []
+            }
             entries += (pageItems[id] ?? []).map { OpenEntry(pageID: id, page: entry.name, item: $0) }
         }
         openEntries = entries
@@ -382,14 +390,19 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
 
     private func openPaneImage(count: Int) -> NSImage? {
         let name = openPaneOn ? "checklist.checked" : "checklist.unchecked"
-        guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: "Open items")
-                ?? NSImage(systemSymbolName: "checklist", accessibilityDescription: "Open items") else { return nil }
+        guard
+            let symbol = NSImage(systemSymbolName: name, accessibilityDescription: "Open items")
+                ?? NSImage(systemSymbolName: "checklist", accessibilityDescription: "Open items")
+        else { return nil }
         guard count > 0 else { return symbol }
         // The toolbar scales its own symbols up but draws this image as is, so it starts larger to match.
         let glyph = symbol.withSymbolConfiguration(.init(pointSize: 15, weight: .regular)) ?? symbol
-        let text = NSAttributedString(string: count > 99 ? "99+" : String(count), attributes: [
-            .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.black,
-        ])
+        let text = NSAttributedString(
+            string: count > 99 ? "99+" : String(count),
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.black,
+            ]
+        )
         let gap: CGFloat = 3
         let textSize = text.size()
         let size = NSSize(width: ceil(glyph.size.width + gap + textSize.width), height: ceil(max(glyph.size.height, textSize.height)))
@@ -418,7 +431,9 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
             guard let self else { return }
             do {
                 let text = try document.readFile()
-                if try Rust.openItems(in: text, tags: workspace.tags.map(\.name)).contains(where: { $0.line == entry.item.line && $0.text == entry.item.text }) {
+                if try Rust.openItems(in: text, tags: workspace.tags.map(\.name)).contains(where: {
+                    $0.line == entry.item.line && $0.text == entry.item.text
+                }) {
                     try document.writeFile(try Rust.tickItem(in: text, line: entry.item.line))
                     // Our own write is not reported back by the poller.
                     if document === currentDocument {
@@ -465,7 +480,9 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
 
     private func computeFileReferences() -> [FileReference] {
         guard let here = linkTarget() else { return [] }
-        let pages = workspace.entries.filter(\.inFolder).map { FileReferences.Page(id: $0.document.id, name: $0.name, references: links(in: $0)) }
+        let pages = workspace.entries.filter(\.inFolder).map {
+            FileReferences.Page(id: $0.document.id, name: $0.name, references: links(in: $0))
+        }
         return FileReferences.collect(pages, candidate: here.candidate, file: here.file)
     }
 
@@ -503,7 +520,9 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
     /// The file on screen as a link names it: its checkout (nil when it is in none) and its path on disk.
     private func linkTarget() -> (candidate: FolioLink.Candidate?, file: String)? {
         guard let current = workspace.entries.first(where: { $0.document.id == currentID }) else { return nil }
-        return (current.checkout.map { FolioLink.Candidate(repo: $0.repo, branch: $0.branch, path: current.name) }, current.document.file.path)
+        return (
+            current.checkout.map { FolioLink.Candidate(repo: $0.repo, branch: $0.branch, path: current.name) }, current.document.file.path
+        )
     }
 
     /// Opens the page at the link: the page, then the words of the link selected.
@@ -535,7 +554,13 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
         var found: [String: [Backlink]] = [:]
         for page in pages {
             for reference in links(in: page) where reference.link.points(to: candidate, file: file) {
-                let backlink = Backlink(pageID: page.document.id, page: page.name, context: reference.context, label: reference.label, line: reference.line)
+                let backlink = Backlink(
+                    pageID: page.document.id,
+                    page: page.name,
+                    context: reference.context,
+                    label: reference.label,
+                    line: reference.line
+                )
                 switch reference.link.target {
                 case .document:
                     // Not on a card; the References tab lists it.
@@ -585,8 +610,13 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
     override var paletteFiles: [Palette.Item] {
         workspace.entries.filter { $0.document.id != currentID }.map { entry in
             let folder = (entry.name as NSString).deletingLastPathComponent
-            return Palette.Item(kind: .file, id: "set:" + entry.document.id, title: (entry.name as NSString).lastPathComponent,
-                                searched: entry.name, detail: folder.isEmpty ? entry.group : folder + " · " + entry.group)
+            return Palette.Item(
+                kind: .file,
+                id: "set:" + entry.document.id,
+                title: (entry.name as NSString).lastPathComponent,
+                searched: entry.name,
+                detail: folder.isEmpty ? entry.group : folder + " · " + entry.group
+            )
         }
     }
 
@@ -598,7 +628,8 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
 
     private func subtitle(of entry: Workspace.Entry) -> String {
         SidebarTree.subtitle(
-            name: entry.name, checkout: entry.checkout,
+            name: entry.name,
+            checkout: entry.checkout,
             others: workspace.entries.compactMap { other in other.checkout.map { (name: other.name, checkout: $0) } }
         )
     }
@@ -654,7 +685,8 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
     /// it is in the set because it is in the folder.
     func remove(_ id: String, completion: (() -> Void)? = nil) {
         guard workspace.entries.count > 1, let document = workspace.document(id: id),
-              workspace.entries.first(where: { $0.document.id == id })?.inFolder == false else {
+            workspace.entries.first(where: { $0.document.id == id })?.inFolder == false
+        else {
             completion?()
             return
         }

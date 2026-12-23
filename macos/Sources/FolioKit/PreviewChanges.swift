@@ -24,8 +24,18 @@ public struct PreviewChanges: Equatable {
         public let lineRange: Range<Int>
         public let committedRange: Range<Int>
 
-        public init(range: NSRange, kind: LineChange.Kind, id: Int = 0, committed: String = "", source: NSRange = NSRange(location: 0, length: 0),
-                    line: Int = 1, lines: Int = 0, state: ChangeState = .unreviewed, lineRange: Range<Int> = 0..<0, committedRange: Range<Int> = 0..<0) {
+        public init(
+            range: NSRange,
+            kind: LineChange.Kind,
+            id: Int = 0,
+            committed: String = "",
+            source: NSRange = NSRange(location: 0, length: 0),
+            line: Int = 1,
+            lines: Int = 0,
+            state: ChangeState = .unreviewed,
+            lineRange: Range<Int> = 0..<0,
+            committedRange: Range<Int> = 0..<0
+        ) {
             self.range = range
             self.kind = kind
             self.id = id
@@ -40,14 +50,34 @@ public struct PreviewChanges: Equatable {
 
         /// The same run, shown at `range`.
         public func shown(at range: NSRange) -> Run {
-            Run(range: range, kind: kind, id: id, committed: committed, source: source, line: line, lines: lines, state: state,
-                lineRange: lineRange, committedRange: committedRange)
+            Run(
+                range: range,
+                kind: kind,
+                id: id,
+                committed: committed,
+                source: source,
+                line: line,
+                lines: lines,
+                state: state,
+                lineRange: lineRange,
+                committedRange: committedRange
+            )
         }
 
         /// The same run, in `state`.
         func with(state: ChangeState) -> Run {
-            Run(range: range, kind: kind, id: id, committed: committed, source: source, line: line, lines: lines, state: state,
-                lineRange: lineRange, committedRange: committedRange)
+            Run(
+                range: range,
+                kind: kind,
+                id: id,
+                committed: committed,
+                source: source,
+                line: line,
+                lines: lines,
+                state: state,
+                lineRange: lineRange,
+                committedRange: committedRange
+            )
         }
 
         /// Whether one of `marks` (where the reader's marks of changes as reviewed are in `markdown`) is on the run:
@@ -62,15 +92,18 @@ public struct PreviewChanges: Equatable {
                 return CharacterSet.whitespacesAndNewlines.contains(scalar)
             }
             // The run's words, without the blank space round them.
-            var from = source.location, to = source.upperBound
+            var from = source.location
+            var to = source.upperBound
             while from < to, blank(from) { from += 1 }
             while to > from, blank(to - 1) { to -= 1 }
             return marks.contains { mark in
-                var low = mark.location, high = mark.upperBound
+                var low = mark.location
+                var high = mark.upperBound
                 while low > 0, blank(low - 1) { low -= 1 }
                 while high < text.length, blank(high) { high += 1 }
-                return to > from ? NSIntersectionRange(NSRange(location: low, length: high - low), NSRange(location: from, length: to - from)).length > 0
-                                 : (low <= source.location && source.location <= high)
+                return to > from
+                    ? NSIntersectionRange(NSRange(location: low, length: high - low), NSRange(location: from, length: to - from)).length > 0
+                    : (low <= source.location && source.location <= high)
             }
         }
 
@@ -87,7 +120,8 @@ public struct PreviewChanges: Equatable {
             }
             // The edit and the blank space on either side of it.
             let spans: [NSRange] = edits.map { edit in
-                var from = edit.location, to = edit.upperBound
+                var from = edit.location
+                var to = edit.upperBound
                 while from > 0, blank(from - 1) { from -= 1 }
                 while to < text.length, blank(to) { to += 1 }
                 return NSRange(location: from, length: to - from)
@@ -98,7 +132,8 @@ public struct PreviewChanges: Equatable {
             var first: Int?
             for added in diff.added {
                 // The words, not the blank space round them.
-                var from = added.location, to = added.upperBound
+                var from = added.location
+                var to = added.upperBound
                 while from < to, blank(from) { from += 1 }
                 while to > from, blank(to - 1) { to -= 1 }
                 guard to > from else { continue }
@@ -135,8 +170,10 @@ public struct PreviewChanges: Equatable {
         public func wordDiff(in markdown: String) -> WordDiff {
             let now = (markdown as NSString).substring(with: source)
             let diff = WordDiff(committed: committed, now: now)
-            return WordDiff(removed: diff.removed.map { .init(text: $0.text, at: $0.at + source.location, was: $0.was) },
-                            added: diff.added.map { NSRange(location: $0.location + source.location, length: $0.length) })
+            return WordDiff(
+                removed: diff.removed.map { .init(text: $0.text, at: $0.at + source.location, was: $0.was) },
+                added: diff.added.map { NSRange(location: $0.location + source.location, length: $0.length) }
+            )
         }
     }
 
@@ -153,8 +190,14 @@ public struct PreviewChanges: Equatable {
     /// file as committed, which the changes were made against. `accepted` is where the text of accepted
     /// suggestions is in `markdown` (a point for one that took words out): a run they explain is `accepted`. `reviewed`
     /// is where the reader's marks are: a run one is on is `reviewed`.
-    public init(_ changes: LineChanges, committed: String, markdown: String, preview: PreviewText?, accepted: [NSRange] = [],
-                reviewed: [NSRange] = []) {
+    public init(
+        _ changes: LineChanges,
+        committed: String,
+        markdown: String,
+        preview: PreviewText?,
+        accepted: [NSRange] = [],
+        reviewed: [NSRange] = []
+    ) {
         guard !changes.changes.isEmpty else {
             self.init(runs: [])
             return
@@ -173,9 +216,17 @@ public struct PreviewChanges: Equatable {
             if change.kind == .deleted {
                 // With no preview (the source) the change is where it is in the file.
                 guard let at = preview.map({ $0.displayLocation(forSource: from, end: false) }) ?? from else { return nil }
-                return Run(range: NSRange(location: at, length: 0), kind: .deleted, id: id, committed: was,
-                           source: NSRange(location: from, length: 0), line: change.lines.lowerBound + 1, lines: 0,
-                           lineRange: change.lines, committedRange: change.committed)
+                return Run(
+                    range: NSRange(location: at, length: 0),
+                    kind: .deleted,
+                    id: id,
+                    committed: was,
+                    source: NSRange(location: from, length: 0),
+                    line: change.lines.lowerBound + 1,
+                    lines: 0,
+                    lineRange: change.lines,
+                    committedRange: change.committed
+                )
             }
             // To the end of the last line, without its line break.
             let to = max(from, start(change.lines.upperBound) - (change.lines.upperBound < starts.count ? 1 : 0))
@@ -183,9 +234,17 @@ public struct PreviewChanges: Equatable {
             guard let shown = preview.map({ $0.displayRange(forSource: inFile) }) ?? inFile else { return nil }
             let through = start(change.lines.upperBound)
             let lines = text.substring(with: NSRange(location: from, length: through - from))
-            return Run(range: shown, kind: change.kind, id: id, committed: was,
-                       source: NSRange(location: from, length: through - from), line: change.lines.lowerBound + 1,
-                       lines: Run.countLines(lines), lineRange: change.lines, committedRange: change.committed)
+            return Run(
+                range: shown,
+                kind: change.kind,
+                id: id,
+                committed: was,
+                source: NSRange(location: from, length: through - from),
+                line: change.lines.lowerBound + 1,
+                lines: Run.countLines(lines),
+                lineRange: change.lines,
+                committedRange: change.committed
+            )
         }
         // What explains each change on its own first, so that an edit the reader accepted is not lost in the
         // unreviewed ones beside it...
@@ -202,9 +261,14 @@ public struct PreviewChanges: Equatable {
             // ...and runs of the same kind with only blank lines between them are one: an edit over several
             // paragraphs is one change, not one for each paragraph.
             if let last = groups.last, last.state == state,
-               now[last.change.lines.upperBound..<change.lines.lowerBound].allSatisfy({ $0.allSatisfy(\.isWhitespace) }) {
-                groups[groups.count - 1] = (LineChange(lines: last.change.lines.lowerBound..<change.lines.upperBound,
-                                                       committed: last.change.committed.lowerBound..<change.committed.upperBound), state)
+                now[last.change.lines.upperBound..<change.lines.lowerBound].allSatisfy({ $0.allSatisfy(\.isWhitespace) })
+            {
+                groups[groups.count - 1] = (
+                    LineChange(
+                        lines: last.change.lines.lowerBound..<change.lines.upperBound,
+                        committed: last.change.committed.lowerBound..<change.committed.upperBound
+                    ), state
+                )
             } else {
                 groups.append((change, state))
             }
@@ -227,7 +291,8 @@ public struct PreviewChanges: Equatable {
     /// comment's selection is; no words for text taken out, only the words before the gap. Nil when nothing of it shows.
     public static func reviewMark(of run: Run, in markdown: String) -> (contextBefore: String, target: String?)? {
         let text = markdown as NSString
-        var from = run.source.location, to = run.source.upperBound
+        var from = run.source.location
+        var to = run.source.upperBound
         func blank(_ index: Int) -> Bool {
             guard let scalar = Unicode.Scalar(text.character(at: index)) else { return false }
             return CharacterSet.whitespacesAndNewlines.contains(scalar)
@@ -240,7 +305,8 @@ public struct PreviewChanges: Equatable {
         // Text taken out: the words just before the gap are all there is to find it by.
         let start = max(0, run.source.location - 120)
         guard run.source.location > start,
-              let before = try? Rust.renderedSelection(doc: markdown, range: NSRange(location: start, length: run.source.location - start)) else { return nil }
+            let before = try? Rust.renderedSelection(doc: markdown, range: NSRange(location: start, length: run.source.location - start))
+        else { return nil }
         return (String((before.contextBefore + before.target).suffix(30)), nil)
     }
 
@@ -251,11 +317,13 @@ public struct PreviewChanges: Equatable {
         guard !candidates.isEmpty else { return nil }
         if let id, let index = runs.firstIndex(where: { $0.id == id }) {
             let here = runs[index].range.location
-            return forward ? (candidates.first { $0.range.location > here && $0.id != id } ?? candidates.first)
-                           : (candidates.last { $0.range.location < here && $0.id != id } ?? candidates.last)
+            return forward
+                ? (candidates.first { $0.range.location > here && $0.id != id } ?? candidates.first)
+                : (candidates.last { $0.range.location < here && $0.id != id } ?? candidates.last)
         }
-        return forward ? (candidates.first { $0.range.location > caret } ?? candidates.first)
-                       : (candidates.last { $0.range.location < caret } ?? candidates.last)
+        return forward
+            ? (candidates.first { $0.range.location > caret } ?? candidates.first)
+            : (candidates.last { $0.range.location < caret } ?? candidates.last)
     }
 
     /// The first run that starts after the displayed `location`, round to the first after the last; nil with none.

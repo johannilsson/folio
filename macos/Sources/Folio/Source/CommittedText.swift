@@ -1,5 +1,5 @@
-import Foundation
 import FolioKit
+import Foundation
 
 /// The committed text of the file a view shows (the source's or the preview's), read again only when HEAD
 /// has moved since it was read (a commit, a checkout): what its change marks compare with.

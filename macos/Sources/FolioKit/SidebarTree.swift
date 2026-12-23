@@ -93,7 +93,8 @@ public enum SidebarTree {
     /// set, in the same repo on another branch or worktree ("docs/a.md · also on fix/logout").
     public static func subtitle(name: String, checkout: Checkout?, others: [(name: String, checkout: Checkout)]) -> String {
         guard let checkout else { return name }
-        let elsewhere = others
+        let elsewhere =
+            others
             .filter { $0.name == name && $0.checkout.repo == checkout.repo && $0.checkout.root != checkout.root }
             .map { $0.checkout.label }
         let labels = Array(Set(elsewhere)).sorted()

@@ -4,10 +4,20 @@ import FolioKit
 /// A layout manager whose text backgrounds (inline code, marks, suggestions) stay where the text is:
 /// the stock ones run to the edge of the line at a line break and a wrap, outside the text column.
 final class PreviewLayoutManager: NSLayoutManager {
-    override func fillBackgroundRectArray(_ rectArray: UnsafePointer<NSRect>, count rectCount: Int, forCharacterRange charRange: NSRange, color: NSColor) {
+    override func fillBackgroundRectArray(
+        _ rectArray: UnsafePointer<NSRect>,
+        count rectCount: Int,
+        forCharacterRange charRange: NSRange,
+        color: NSColor
+    ) {
         let color = AnnotationStyle.textBackground(color)
         // A table's cells are painted the same way and are not text: the stock fill.
-        let style = textStorage?.attribute(.paragraphStyle, at: min(charRange.location, max(0, (textStorage?.length ?? 1) - 1)), effectiveRange: nil) as? NSParagraphStyle
+        let style =
+            textStorage?.attribute(
+                .paragraphStyle,
+                at: min(charRange.location, max(0, (textStorage?.length ?? 1) - 1)),
+                effectiveRange: nil
+            ) as? NSParagraphStyle
         guard let container = textContainers.first, style?.textBlocks.isEmpty ?? true else {
             color.setFill()
             super.fillBackgroundRectArray(rectArray, count: rectCount, forCharacterRange: charRange, color: color)
@@ -21,8 +31,10 @@ final class PreviewLayoutManager: NSLayoutManager {
             // One rectangle may cover several lines (and the empty ones between paragraphs): each line on its own.
             let local = rect.offsetBy(dx: -origin.x, dy: -origin.y)
             enumerateLineFragments(forGlyphRange: glyphRange(forBoundingRect: local, in: container)) { line, used, _, _, _ in
-                let top = max(local.minY, line.minY), bottom = min(local.maxY, line.maxY)
-                let left = max(local.minX, used.minX), right = min(local.maxX, used.maxX)
+                let top = max(local.minY, line.minY)
+                let bottom = min(local.maxY, line.maxY)
+                let left = max(local.minX, used.minX)
+                let right = min(local.maxX, used.maxX)
                 guard bottom > top, right > left else { return }
                 NSRect(x: left + origin.x, y: top + origin.y, width: right - left, height: bottom - top).fill()
             }
@@ -119,10 +131,14 @@ final class PreviewTextView: NSTextView {
         super.drawBackground(in: rect)
         guard let storage = textStorage, let layoutManager, let container = textContainer, storage.length > 0 else { return }
         let origin = textContainerOrigin
-        let left = origin.x + columnInset, right = origin.x + container.size.width - columnInset
+        let left = origin.x + columnInset
+        let right = origin.x + container.size.width - columnInset
         let whole = NSRange(location: 0, length: storage.length)
         func box(_ range: NSRange) -> NSRect {
-            var found = layoutManager.boundingRect(forGlyphRange: layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil), in: container)
+            var found = layoutManager.boundingRect(
+                forGlyphRange: layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil),
+                in: container
+            )
             found.origin.x += origin.x
             found.origin.y += origin.y
             return found
@@ -215,14 +231,20 @@ final class PreviewTextView: NSTextView {
     private func drawChanges(in rect: NSRect, left: CGFloat) {
         for (run, found) in changeBars() where found.insetBy(dx: -4, dy: -4).intersects(rect) {
             let open = openChanges.contains(run.id)
-            let emphasis: AnnotationStyle.Emphasis = open || run.id == hoveredChange ? .strong
+            let emphasis: AnnotationStyle.Emphasis =
+                open || run.id == hoveredChange
+                ? .strong
                 : (run.state != .unreviewed ? .faded : .rest)
             AnnotationStyle.bar(run.kind, open ? .strong : emphasis).setFill()
             if run.kind == .deleted && run.range.length == 0 {
-                NSBezierPath(roundedRect: NSRect(x: found.minX, y: found.midY - 1, width: found.width, height: 2), xRadius: 1, yRadius: 1).fill()
+                NSBezierPath(roundedRect: NSRect(x: found.minX, y: found.midY - 1, width: found.width, height: 2), xRadius: 1, yRadius: 1)
+                    .fill()
             } else {
                 var bar = found
-                if open { bar.origin.x -= 1; bar.size.width = Self.openBarWidth }
+                if open {
+                    bar.origin.x -= 1
+                    bar.size.width = Self.openBarWidth
+                }
                 NSBezierPath(roundedRect: bar, xRadius: 1, yRadius: 1).fill()
             }
         }
@@ -256,8 +278,12 @@ final class PreviewTextView: NSTextView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let hoverArea { removeTrackingArea(hoverArea) }
-        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                                  owner: self, userInfo: nil)
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
         addTrackingArea(area)
         hoverArea = area
     }
@@ -268,9 +294,11 @@ final class PreviewTextView: NSTextView {
         let index = TextSurface.character(at: point, in: self)
         onHover?(index)
         // A change's bar, or the text of one that is open.
-        let over = changeBar(at: point)?.id ?? index.flatMap { index in
-            changes.runs.first { openChanges.contains($0.id) && NSLocationInRange(index, $0.range) }?.id
-        }
+        let over =
+            changeBar(at: point)?.id
+            ?? index.flatMap { index in
+                changes.runs.first { openChanges.contains($0.id) && NSLocationInRange(index, $0.range) }?.id
+            }
         if over != overChange {
             overChange = over
             onHoverChange?(over)

@@ -48,10 +48,15 @@ public struct FuzzyMatch: Equatable {
             if index == 0 {
                 bonus += textStart
             } else {
-                let before = letters[index - 1], this = letters[index]
-                if before == "/" { bonus += pathStart }
-                else if " -_.:()[]".contains(before) { bonus += wordStart }
-                else if before.isLowercase && this.isUppercase { bonus += wordStart }
+                let before = letters[index - 1]
+                let this = letters[index]
+                if before == "/" {
+                    bonus += pathStart
+                } else if " -_.:()[]".contains(before) {
+                    bonus += wordStart
+                } else if before.isLowercase && this.isUppercase {
+                    bonus += wordStart
+                }
             }
             if path && index >= nameStart { bonus += inName }
             return bonus

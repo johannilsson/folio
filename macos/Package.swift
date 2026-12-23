@@ -15,7 +15,7 @@ let package = Package(
     name: "Folio",
     platforms: [.macOS("13.3")],
     dependencies: [
-        .package(url: "https://github.com/swiftlang/swift-markdown.git", from: "0.5.0"),
+        .package(url: "https://github.com/swiftlang/swift-markdown.git", from: "0.5.0")
     ],
     targets: [
         .target(name: "CFolio"),
@@ -39,7 +39,7 @@ let package = Package(
             dependencies: ["FolioKit"],
             swiftSettings: [.swiftLanguageMode(.v5)],
             linkerSettings: [
-                .unsafeFlags(["-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist", "-Xlinker", infoPlist]),
+                .unsafeFlags(["-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist", "-Xlinker", infoPlist])
             ]
         ),
         .testTarget(name: "FolioKitTests", dependencies: ["FolioKit"], swiftSettings: [.swiftLanguageMode(.v5)]),

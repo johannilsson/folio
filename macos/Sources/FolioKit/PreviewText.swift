@@ -1,24 +1,24 @@
 import AppKit
 
-public extension NSAttributedString.Key {
+extension NSAttributedString.Key {
     /// On a paragraph that may be wider than the text column (a picture): it starts where the text does
     /// and may run on to the right edge of the window.
-    static let folioWide = NSAttributedString.Key("folioWide")
+    public static let folioWide = NSAttributedString.Key("folioWide")
 
     /// On a paragraph that is a diagram: centred between the sides of the text container, whatever the
     /// text column is.
-    static let folioCentered = NSAttributedString.Key("folioCentered")
+    public static let folioCentered = NSAttributedString.Key("folioCentered")
 
     /// Marks the preview of a suggestion (the text a `replace` or `insert` would put in). The value is
     /// the annotation's id. The text is in the view but not in the file.
-    static let folioGhost = NSAttributedString.Key("folioGhost")
+    public static let folioGhost = NSAttributedString.Key("folioGhost")
 
     /// On the words an open change has that are new: the change's id. They take their green as the change opens.
-    static let folioAdded = NSAttributedString.Key("folioAdded")
+    public static let folioAdded = NSAttributedString.Key("folioAdded")
 
     /// On a link into Folio (to an annotation, a passage, or a wiki page): the URL it names. A click is
     /// handled by the view, which asks whether it is live; the text view's own link handling stays out.
-    static let folioLink = NSAttributedString.Key("folioLink")
+    public static let folioLink = NSAttributedString.Key("folioLink")
 }
 
 /// A table of the text. Its width and its place are the view's to set once it knows how wide the window is
@@ -77,7 +77,8 @@ public struct PreviewText {
     /// The displayed range of the file's `range`, or nil when none of it is shown.
     public func displayRange(forSource range: NSRange) -> NSRange? {
         guard let start = displayLocation(forSource: range.location, end: false),
-              let end = displayLocation(forSource: range.upperBound, end: true), end > start else { return nil }
+            let end = displayLocation(forSource: range.upperBound, end: true), end > start
+        else { return nil }
         return NSRange(location: start, length: end - start)
     }
 
@@ -104,10 +105,15 @@ public struct PreviewText {
     public func sourceRange(forDisplay range: NSRange) -> NSRange? {
         let list = sourced
         guard let first = list.first(where: { $0.display.upperBound > range.location }),
-              let last = list.last(where: { $0.display.location < range.upperBound }) else { return nil }
-        let a = first.source!, b = last.source!
-        let start = range.location <= first.display.location || !first.linear ? a.location : a.location + range.location - first.display.location
-        let end = range.upperBound >= last.display.upperBound || !last.linear ? b.upperBound : b.location + range.upperBound - last.display.location
+            let last = list.last(where: { $0.display.location < range.upperBound })
+        else { return nil }
+        let a = first.source!
+        let b = last.source!
+        let start =
+            range.location <= first.display.location || !first.linear ? a.location : a.location + range.location - first.display.location
+        let end =
+            range.upperBound >= last.display.upperBound || !last.linear
+            ? b.upperBound : b.location + range.upperBound - last.display.location
         return end > start ? NSRange(location: start, length: end - start) : nil
     }
 
@@ -117,26 +123,41 @@ public struct PreviewText {
     public mutating func insertGhost(_ ghost: NSAttributedString, at location: Int) {
         var location = location
         // Inside a segment that cannot be cut, the preview goes after it.
-        if let inside = segments.first(where: { $0.display.location < location && location < $0.display.upperBound }), !inside.linear || inside.source == nil {
+        if let inside = segments.first(where: { $0.display.location < location && location < $0.display.upperBound }),
+            !inside.linear || inside.source == nil
+        {
             location = inside.display.upperBound
         }
         var result: [Segment] = []
         var added = false
         for segment in segments {
             if segment.display.location >= location {
-                if !added { result.append(Segment(display: NSRange(location: location, length: ghost.length), source: nil, linear: false)); added = true }
+                if !added {
+                    result.append(Segment(display: NSRange(location: location, length: ghost.length), source: nil, linear: false))
+                    added = true
+                }
                 var moved = segment
                 moved.display.location += ghost.length
                 result.append(moved)
             } else if segment.display.upperBound > location, let source = segment.source {
                 // Linear, and cut at the position: the two halves around the preview.
                 let cut = location - segment.display.location
-                result.append(Segment(display: NSRange(location: segment.display.location, length: cut),
-                                      source: NSRange(location: source.location, length: cut), linear: true))
+                result.append(
+                    Segment(
+                        display: NSRange(location: segment.display.location, length: cut),
+                        source: NSRange(location: source.location, length: cut),
+                        linear: true
+                    )
+                )
                 result.append(Segment(display: NSRange(location: location, length: ghost.length), source: nil, linear: false))
                 added = true
-                result.append(Segment(display: NSRange(location: location + ghost.length, length: segment.display.length - cut),
-                                      source: NSRange(location: source.location + cut, length: source.length - cut), linear: true))
+                result.append(
+                    Segment(
+                        display: NSRange(location: location + ghost.length, length: segment.display.length - cut),
+                        source: NSRange(location: source.location + cut, length: source.length - cut),
+                        linear: true
+                    )
+                )
             } else {
                 result.append(segment)
             }
@@ -158,12 +179,14 @@ public struct PreviewText {
         let index = min(max(0, index), text.length - 1)
         var end = string.paragraphRange(for: NSRange(location: index, length: 0)).upperBound - 1
         var run = NSRange()
-        let kind = text.attribute(.folioBlock, at: index, longestEffectiveRange: &run, in: NSRange(location: 0, length: text.length)) as? String
+        let kind =
+            text.attribute(.folioBlock, at: index, longestEffectiveRange: &run, in: NSRange(location: 0, length: text.length)) as? String
         let painted = kind == "code" || kind == "box"
         // The block is marked up to its last line break, which ends it.
         if painted { end = min(run.upperBound, text.length - 1) }
         while end + 1 < text.length, let style = text.attribute(.paragraphStyle, at: end, effectiveRange: nil) as? NSParagraphStyle,
-              !style.textBlocks.isEmpty {
+            !style.textBlocks.isEmpty
+        {
             end = string.paragraphRange(for: NSRange(location: end + 1, length: 0)).upperBound - 1
         }
         return (end, painted)

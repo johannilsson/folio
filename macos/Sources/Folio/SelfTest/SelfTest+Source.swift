@@ -17,7 +17,9 @@ extension SelfTest {
         // The View menu switches to the source editor.
         send("toggleSource:")
         await check("the source editor opens from the menu and the toolbar follows") {
-            let shown = await self.until { self.controller.sourceOn && !self.sourceView.isHidden && self.sourceView.window != nil && self.previewView.isHidden }
+            let shown = await self.until {
+                self.controller.sourceOn && !self.sourceView.isHidden && self.sourceView.window != nil && self.previewView.isHidden
+            }
             return shown && self.sourceText.contains("The last paragraph.")
         }
         await check("the source text starts close under the title bar") {
@@ -118,12 +120,15 @@ extension SelfTest {
         // An agent replies to an existing annotation by rewriting the sidecar (temp file, rename).
         let sidecarURL = controller.files.sidecar
         if let data = try? Data(contentsOf: sidecarURL),
-           var obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           var anns = obj["annotations"] as? [[String: Any]], !anns.isEmpty {
-            anns[0]["replies"] = [[
-                "id": "reply-selftest", "author": "agent", "source": "agent",
-                "body": "Reply from the agent", "created": "2026-01-02T00:00:00Z",
-            ]]
+            var obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            var anns = obj["annotations"] as? [[String: Any]], !anns.isEmpty
+        {
+            anns[0]["replies"] = [
+                [
+                    "id": "reply-selftest", "author": "agent", "source": "agent",
+                    "body": "Reply from the agent", "created": "2026-01-02T00:00:00Z",
+                ]
+            ]
             obj["annotations"] = anns
             let tmp = sidecarURL.deletingLastPathComponent().appendingPathComponent("incoming-sidecar.tmp")
             try? JSONSerialization.data(withJSONObject: obj).write(to: tmp)
@@ -211,14 +216,17 @@ extension SelfTest {
         func runGit(_ arguments: [String]) -> Bool {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: git)
-            process.arguments = ["-C", folder.path, "-c", "user.name=Folio", "-c", "user.email=selftest@folio.invalid", "-c", "commit.gpgsign=false"] + arguments
+            process.arguments =
+                ["-C", folder.path, "-c", "user.name=Folio", "-c", "user.email=selftest@folio.invalid", "-c", "commit.gpgsign=false"]
+                + arguments
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
             guard (try? process.run()) != nil else { return false }
             process.waitUntilExit()
             return process.terminationStatus == 0
         }
-        let committed = (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil
+        let committed =
+            (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil
             && (try? "# Changes\n\nOne.\n\nTwo.\n".write(to: file, atomically: true, encoding: .utf8)) != nil
             && runGit(["init", "-q"]) && runGit(["add", "changes.md"]) && runGit(["commit", "-q", "-m", "start"])
         guard committed, let window = await app.openForSelfTest(file) else {
@@ -268,19 +276,24 @@ extension SelfTest {
             ["--kind", "insert", "--context-before", "The last paragraph", "--replacement", " (end)"],
         ] { _ = cli(["annotate", name] + args + ["--author", "agent", "--source", "agent"]) }
         await check("every kind of annotation is anchored in the source, with a card in the pane") {
-            await self.until(seconds: 10) { self.visibleCards().count == 5 && self.sourceView.ranges.count == 5 && self.pane.anchors.count == 5 }
+            await self.until(seconds: 10) {
+                self.visibleCards().count == 5 && self.sourceView.ranges.count == 5 && self.pane.anchors.count == 5
+            }
         }
 
         func attribute(_ key: NSAttributedString.Key, at index: Int) -> Any? {
             textView.layoutManager?.temporaryAttribute(key, atCharacterIndex: index, effectiveRange: nil)
         }
         func range(of kind: String) -> NSRange? {
-            guard let annotation = self.controller.currentStore.pending.first(where: { $0.kind == AnnotationKind(name: kind) }) else { return nil }
+            guard let annotation = self.controller.currentStore.pending.first(where: { $0.kind == AnnotationKind(name: kind) }) else {
+                return nil
+            }
             return self.sourceView.ranges[annotation.id]
         }
         await check("comments and highlights are tinted, replaced and deleted text struck through, a deletion underlined too") {
             guard let comment = range(of: "comment"), let highlight = range(of: "highlight"),
-                  let replace = range(of: "replace"), let delete = range(of: "delete") else { return false }
+                let replace = range(of: "replace"), let delete = range(of: "delete")
+            else { return false }
             return attribute(.backgroundColor, at: comment.location) != nil && attribute(.strikethroughStyle, at: comment.location) == nil
                 && attribute(.backgroundColor, at: highlight.location) != nil
                 && attribute(.strikethroughStyle, at: replace.location) != nil && attribute(.underlineStyle, at: replace.location) == nil
@@ -298,8 +311,11 @@ extension SelfTest {
         if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] { await snapshot("\(base)-source-suggestions.png") }
         await check("each range is the text the annotation is about") {
             let text = self.sourceText as NSString
-            guard let comment = range(of: "comment"), let delete = range(of: "delete"), let highlight = range(of: "highlight") else { return false }
-            return text.substring(with: comment) == "no additives" && text.substring(with: delete) == "cave" && text.substring(with: highlight) == "paragraph"
+            guard let comment = range(of: "comment"), let delete = range(of: "delete"), let highlight = range(of: "highlight") else {
+                return false
+            }
+            return text.substring(with: comment) == "no additives" && text.substring(with: delete) == "cave"
+                && text.substring(with: highlight) == "paragraph"
         }
 
         // Typing earlier in the text moves the annotations with the words they are about.
@@ -454,18 +470,27 @@ extension SelfTest {
         replaceSidecar([])
         replaceFile("# Wrap\n\nThe last paragraph.\n\nThe text after it.\n")
         _ = await until { self.sourceText.contains("The text after it.") }
-        _ = cli(["annotate", name, "--kind", "replace", "--context-before", "The last ", "--target", "paragraph",
-                 "--replacement", String(repeating: "wrapping suggestion ", count: 20), "--author", "agent", "--source", "agent"])
+        _ = cli([
+            "annotate", name, "--kind", "replace", "--context-before", "The last ", "--target", "paragraph",
+            "--replacement", String(repeating: "wrapping suggestion ", count: 20), "--author", "agent", "--source", "agent",
+        ])
         await check("a long suggestion in the source wraps on its line's baseline and pushes the text after it down") {
             await self.until {
                 guard let suggestion = textView.suggestions.first, let box = textView.box(for: suggestion),
-                      let layout = textView.layoutManager else { return false }
+                    let layout = textView.layoutManager
+                else { return false }
                 let at = layout.glyphIndexForCharacter(at: max(0, suggestion.at - 1))
                 let line = layout.lineFragmentRect(forGlyphAt: at, effectiveRange: nil).offsetBy(dx: 0, dy: textView.textContainerOrigin.y)
-                let next = NSMaxRange(layout.glyphRange(forCharacterRange: (textView.string as NSString).lineRange(for: NSRange(location: suggestion.at, length: 0)),
-                                                        actualCharacterRange: nil))
-                let below = next < layout.numberOfGlyphs
-                    ? layout.lineFragmentRect(forGlyphAt: next, effectiveRange: nil).minY + textView.textContainerOrigin.y : .greatestFiniteMagnitude
+                let next = NSMaxRange(
+                    layout.glyphRange(
+                        forCharacterRange: (textView.string as NSString).lineRange(for: NSRange(location: suggestion.at, length: 0)),
+                        actualCharacterRange: nil
+                    )
+                )
+                let below =
+                    next < layout.numberOfGlyphs
+                    ? layout.lineFragmentRect(forGlyphAt: next, effectiveRange: nil).minY + textView.textContainerOrigin.y
+                    : .greatestFiniteMagnitude
                 return abs(box.minY - line.minY) < 0.5 && box.height > 2 * 22 && box.maxX <= textView.bounds.maxX + 2 && below >= box.maxY
             }
         }

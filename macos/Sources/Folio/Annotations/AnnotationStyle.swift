@@ -29,11 +29,12 @@ enum AnnotationStyle {
     /// A change's bar beside the text, at half strength: a reworded line is the label colour (so only what is new is
     /// green, and a file with many edits has no stripe of orange), a removal is red.
     static func bar(_ kind: LineChange.Kind, _ emphasis: Emphasis = .rest) -> NSColor {
-        let (rest, faded, strong): (CGFloat, CGFloat, CGFloat) = switch kind {
-        case .added: (0.55, 0.25, 0.9)
-        case .changed: (0.2, 0.1, 0.55)
-        case .deleted: (0.6, 0.25, 0.9)
-        }
+        let (rest, faded, strong): (CGFloat, CGFloat, CGFloat) =
+            switch kind {
+            case .added: (0.55, 0.25, 0.9)
+            case .changed: (0.2, 0.1, 0.55)
+            case .deleted: (0.6, 0.25, 0.9)
+            }
         let alpha = emphasis == .rest ? rest : (emphasis == .faded ? faded : strong)
         return (kind == .changed ? NSColor.labelColor : (kind == .added ? added : removed)).withAlphaComponent(alpha)
     }
@@ -176,8 +177,10 @@ enum AnnotationStyle {
     /// The height `text` takes at `width`.
     static func height(of text: NSAttributedString, width: CGFloat) -> CGFloat {
         guard text.length > 0, width > 0 else { return 0 }
-        let box = text.boundingRect(with: NSSize(width: width, height: .greatestFiniteMagnitude),
-                                    options: [.usesLineFragmentOrigin, .usesFontLeading])
+        let box = text.boundingRect(
+            with: NSSize(width: width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading]
+        )
         return ceil(box.height)
     }
 }

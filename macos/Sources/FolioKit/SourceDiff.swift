@@ -69,7 +69,8 @@ public struct SourceDiff: Equatable, Sendable {
             guard at <= text.length else { continue }
             var line = 0
             for index in 0..<at where text.character(at: index) == 0x0A { line += 1 }
-            let from = removed.was, to = removed.was + removed.text.utf16.count
+            let from = removed.was
+            let to = removed.was + removed.text.utf16.count
             let oldLines = old.indices.filter { old[$0].start < to && from <= old[$0].start + old[$0].text.utf16.count }
             let startsLine = at == 0 || text.character(at: at - 1) == 0x0A
             let above = removed.text.contains("\n") || startsLine || removed.text.utf16.count > Self.longestInline
@@ -86,7 +87,10 @@ public struct SourceDiff: Equatable, Sendable {
             }
         }
         for cut in cuts where wholeLines.isDisjoint(with: cut.oldLines) { inline.append(Words(at: cut.at, text: cut.removed.text)) }
-        self.init(inline: inline, whole: whole.keys.sorted().map { Lines(line: $0, lines: whole[$0] ?? []) },
-                  added: WordDiff.words(in: diff.added.map { NSRange(location: $0.location + start, length: $0.length) }, of: file))
+        self.init(
+            inline: inline,
+            whole: whole.keys.sorted().map { Lines(line: $0, lines: whole[$0] ?? []) },
+            added: WordDiff.words(in: diff.added.map { NSRange(location: $0.location + start, length: $0.length) }, of: file)
+        )
     }
 }

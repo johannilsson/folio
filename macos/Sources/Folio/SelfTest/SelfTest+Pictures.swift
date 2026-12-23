@@ -15,7 +15,10 @@ extension SelfTest {
         replaceSidecar([])
         _ = await until { self.controller.currentStore.annotations.isEmpty }
         for args in [
-            ["--kind", "comment", "--context-before", "Natural wine is made with ", "--target", "minimal intervention", "--comment", "Is this claim sourced anywhere?"],
+            [
+                "--kind", "comment", "--context-before", "Natural wine is made with ", "--target", "minimal intervention", "--comment",
+                "Is this claim sourced anywhere?",
+            ],
             ["--kind", "replace", "--context-before", "vineyard and the ", "--target", "cellar", "--replacement", "cave"],
             ["--kind", "highlight", "--context-before", "The last ", "--target", "paragraph"],
         ] {
@@ -87,7 +90,11 @@ extension SelfTest {
             let editing = editor?.delegate === controller.findItem.searchField
             // Its text is laid out for the unfolded field, clear of the magnifier.
             let laidOut = ((editor as? NSView)?.frame.width ?? 0) > 150 && ((editor as? NSView)?.frame.minX ?? 0) > 15
-            if !(unfolded && editing && laidOut) { print("    unfolded \(unfolded) editing \(editing) editor \(String(describing: (editor as? NSView)?.frame)) field \(controller.findItem.searchField.frame)") }
+            if !(unfolded && editing && laidOut) {
+                print(
+                    "    unfolded \(unfolded) editing \(editing) editor \(String(describing: (editor as? NSView)?.frame)) field \(controller.findItem.searchField.frame)"
+                )
+            }
             return unfolded && editing && laidOut && controller.findExpanded
         }
         controller.window?.makeFirstResponder(textView)

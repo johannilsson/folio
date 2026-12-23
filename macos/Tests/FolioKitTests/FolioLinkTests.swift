@@ -1,5 +1,5 @@
-import Foundation
 import FolioKit
+import Foundation
 import Testing
 
 @Suite struct FolioLinkTests {
@@ -10,8 +10,13 @@ import Testing
     // MARK: reading a link
 
     @Test func anAnnotationLinkNamesRepoBranchPathAndFile() {
-        let parsed = link("folio://annotation/ann_k7mx?repo=payments-svc&branch=fix/logout&path=docs/t.md&file=/work/payments-svc/docs/t.md")
-        #expect(parsed == link("folio://annotation/ann_k7mx?repo=payments-svc&branch=fix/logout&path=docs/t.md&file=/work/payments-svc/docs/t.md"))
+        let parsed = link(
+            "folio://annotation/ann_k7mx?repo=payments-svc&branch=fix/logout&path=docs/t.md&file=/work/payments-svc/docs/t.md"
+        )
+        #expect(
+            parsed
+                == link("folio://annotation/ann_k7mx?repo=payments-svc&branch=fix/logout&path=docs/t.md&file=/work/payments-svc/docs/t.md")
+        )
         #expect(parsed?.target == .annotation("ann_k7mx"))
         #expect(parsed?.repo == "payments-svc")
         #expect(parsed?.branch == "fix/logout")

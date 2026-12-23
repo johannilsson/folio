@@ -66,7 +66,9 @@ public struct OpenTag: Equatable {
 
     /// What a set that lists none of its own has (src/wiki.rs `default_tags`): an answer to read first, then
     /// what is waited for, then what is still to look into.
-    public static let defaults = [OpenTag(name: "replied", colorName: "green"), OpenTag(name: "waiting", colorName: "orange"), OpenTag(name: "investigate")]
+    public static let defaults = [
+        OpenTag(name: "replied", colorName: "green"), OpenTag(name: "waiting", colorName: "orange"), OpenTag(name: "investigate"),
+    ]
 
     /// The tag called `name` among `tags`; one that is not listed is plain.
     public static func find(_ name: String, in tags: [OpenTag]) -> OpenTag {
@@ -104,7 +106,8 @@ public enum OpenList {
     /// `candidate` is the file's checkout, nil when it is in none; `file` is its path on disk.
     public static func about(_ item: OpenItem, candidate: FolioLink.Candidate?, file: String) -> About? {
         guard let url = item.folio.flatMap({ URL(string: $0) }), let link = FolioLink(url),
-              link.points(to: candidate, file: file) else { return nil }
+            link.points(to: candidate, file: file)
+        else { return nil }
         switch link.target {
         case .annotation(let id): return .annotation(id)
         case .passage: return .passage

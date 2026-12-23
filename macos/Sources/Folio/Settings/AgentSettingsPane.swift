@@ -68,9 +68,13 @@ final class AgentSettingsPane: NSViewController {
 
         let grid = SettingsLayout.grid([
             [SettingsLayout.label("MCP:"), allowBox],
-            [NSGridCell.emptyContentView, SettingsLayout.note(
-                "Lets MCP clients such as Claude Code, Claude Desktop and Codex read and annotate your documents. "
-                    + "Off until you turn it on; you can turn it off again at any time.")],
+            [
+                NSGridCell.emptyContentView,
+                SettingsLayout.note(
+                    "Lets MCP clients such as Claude Code, Claude Desktop and Codex read and annotate your documents. "
+                        + "Off until you turn it on; you can turn it off again at any time."
+                ),
+            ],
             [SettingsLayout.label("Connect:"), popup],
             [NSGridCell.emptyContentView, hint],
             [NSGridCell.emptyContentView, scroll],
@@ -166,7 +170,8 @@ final class AgentSettingsPane: NSViewController {
         addButton.isHidden = snippet.client == nil
         addButton.isEnabled = Rust.mcpAllowed
         status.textColor = .secondaryLabelColor
-        status.stringValue = snippet.client == nil
+        status.stringValue =
+            snippet.client == nil
             ? ""
             : "Add for Me writes this into \(snippet.config ?? "its config"), keeping everything else in the file."
     }
@@ -202,11 +207,13 @@ final class AgentSettingsPane: NSViewController {
         do {
             let skill = try installSkill()
             skillButton.title = skill.actionTitle
-            skillLine.stringValue = "Installed for \(skill.agents):\n"
+            skillLine.stringValue =
+                "Installed for \(skill.agents):\n"
                 + skill.places.map { ($0.file as NSString).abbreviatingWithTildeInPath }.joined(separator: "\n")
                 + "\nStart a new session in the agent to pick it up."
         } catch {
-            skillLine.stringValue = "Folio could not install the skill: "
+            skillLine.stringValue =
+                "Folio could not install the skill: "
                 + ((error as? RustError)?.description ?? error.localizedDescription)
         }
     }

@@ -23,9 +23,12 @@ final class ChangesPill: NSButton {
     required init?(coder: NSCoder) { fatalError("not used") }
 
     private static func title(_ count: Int) -> NSAttributedString {
-        NSAttributedString(string: "\(count) unreviewed", attributes: [
-            .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: AnnotationStyle.accent,
-        ])
+        NSAttributedString(
+            string: "\(count) unreviewed",
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: AnnotationStyle.accent,
+            ]
+        )
     }
 
     /// The tint is drawn here, each time, and not set once on the layer: a colour of the theme resolved at creation

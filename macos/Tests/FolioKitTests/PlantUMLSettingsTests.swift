@@ -1,5 +1,5 @@
-import Foundation
 import FolioKit
+import Foundation
 import Testing
 
 @Suite struct PlantUMLSettingsTests {
@@ -23,8 +23,10 @@ import Testing
     // MARK: what draws
 
     @Test func aCommandIsSplitIntoWords() {
-        #expect(PlantUMLSettings(mode: .command, command: " java  -jar /opt/plantuml.jar ").renderer
-            == .command(["java", "-jar", "/opt/plantuml.jar"]))
+        #expect(
+            PlantUMLSettings(mode: .command, command: " java  -jar /opt/plantuml.jar ").renderer
+                == .command(["java", "-jar", "/opt/plantuml.jar"])
+        )
     }
 
     @Test func anEmptyCommandIsHomebrewsPlantUML() {
@@ -32,7 +34,9 @@ import Testing
     }
 
     @Test func aServerLosesItsSpacesAndTrailingSlash() {
-        #expect(PlantUMLSettings(mode: .server, server: " https://p.example/plantuml/ \n").renderer == .server("https://p.example/plantuml"))
+        #expect(
+            PlantUMLSettings(mode: .server, server: " https://p.example/plantuml/ \n").renderer == .server("https://p.example/plantuml")
+        )
     }
 
     @Test func anEmptyServerDrawsNothing() {
@@ -65,8 +69,10 @@ import Testing
     }
 
     @Test func theHintNamesTheServerADiagramIsSentTo() {
-        #expect(PlantUMLSettings(mode: .server, server: "https://plantuml.example.com/plantuml").hint(path: nil) { _ in false }
-            .contains("plantuml.example.com"))
+        #expect(
+            PlantUMLSettings(mode: .server, server: "https://plantuml.example.com/plantuml").hint(path: nil) { _ in false }
+                .contains("plantuml.example.com")
+        )
         #expect(PlantUMLSettings(mode: .server, server: "plantuml.example.com").hint(path: nil) { _ in false }.contains("https://"))
         #expect(PlantUMLSettings(mode: .server).hint(path: nil) { _ in false }.hasPrefix("Enter the address"))
     }

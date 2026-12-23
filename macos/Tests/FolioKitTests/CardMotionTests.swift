@@ -1,22 +1,27 @@
-import Foundation
 import FolioKit
+import Foundation
 import Testing
 
 @Suite struct CardMotionTests {
     /// An annotation as the sidecar has it: `resolvedAs` nil while it is pending, `replies` replies (the
     /// last of them from `lastReply`), written by `source`.
-    func annotation(_ id: String, resolvedAs: String? = nil, replies: Int = 0, source: String = "agent",
-                    lastReply: String = "local") throws -> Annotation {
+    func annotation(
+        _ id: String,
+        resolvedAs: String? = nil,
+        replies: Int = 0,
+        source: String = "agent",
+        lastReply: String = "local"
+    ) throws -> Annotation {
         let thread = (0..<replies).map { index in
             let from = index == replies - 1 ? lastReply : "local"
             return #"{"id": "r\#(index)", "author": "me", "source": "\#(from)", "body": "ok", "created": "2026-12-01T08:00:00Z"}"#
         }
         let resolved = resolvedAs.map { #""resolved": true, "resolved_as": "\#($0)""# } ?? #""resolved": false"#
         let json = """
-        {"version": 1, "annotations": [{"id": "\(id)", "kind": "comment", "source": "\(source)", "author": "claude",
-          "context_before": "", "target": "word", "comment": "note", "created": "2026-12-01T08:00:00Z",
-          \(resolved), "replies": [\(thread.joined(separator: ","))]}]}
-        """
+            {"version": 1, "annotations": [{"id": "\(id)", "kind": "comment", "source": "\(source)", "author": "claude",
+              "context_before": "", "target": "word", "comment": "note", "created": "2026-12-01T08:00:00Z",
+              \(resolved), "replies": [\(thread.joined(separator: ","))]}]}
+            """
         return try #require(Sidecar.parse(json).annotations.first)
     }
 
@@ -27,7 +32,10 @@ import Testing
 
     @Test func aResolvedAnnotationIsRemovedWithHowItLeft() throws {
         let old = [try annotation("a"), try annotation("b"), try annotation("c")]
-        let new = [try annotation("a", resolvedAs: "accepted"), try annotation("b", resolvedAs: "rejected"), try annotation("c", resolvedAs: "dismissed")]
+        let new = [
+            try annotation("a", resolvedAs: "accepted"), try annotation("b", resolvedAs: "rejected"),
+            try annotation("c", resolvedAs: "dismissed"),
+        ]
         #expect(CardMotion.changes(from: old, to: new).removed == ["a": .accepted, "b": .rejected, "c": .dismissed])
     }
 
@@ -84,8 +92,10 @@ import Testing
 
     @Test func whatAnAgentWroteIsUnseen() throws {
         let old = [try annotation("a", replies: 1), try annotation("b", replies: 1)]
-        let new = [try annotation("a", replies: 2, lastReply: "agent"), try annotation("b", replies: 2),
-                   try annotation("c"), try annotation("d", source: "local")]
+        let new = [
+            try annotation("a", replies: 2, lastReply: "agent"), try annotation("b", replies: 2),
+            try annotation("c"), try annotation("d", source: "local"),
+        ]
         // c is an agent's new annotation, a has an agent's reply; b's reply and d were written here.
         #expect(CardMotion.unseen(CardMotion.changes(from: old, to: new), in: new) == ["a", "c"])
     }

@@ -1,5 +1,5 @@
-import Foundation
 import FolioKit
+import Foundation
 import Testing
 
 @Suite struct PreviewChangesTests {
@@ -7,7 +7,12 @@ import Testing
 
     private func shown(_ now: String) -> (PreviewChanges, NSString) {
         let preview = PreviewBuilder.build(now, plantUML: false)
-        let changes = PreviewChanges(LineChanges(committed: committed, now: now, merging: false), committed: committed, markdown: now, preview: preview)
+        let changes = PreviewChanges(
+            LineChanges(committed: committed, now: now, merging: false),
+            committed: committed,
+            markdown: now,
+            preview: preview
+        )
         return (changes, preview.text.string as NSString)
     }
 
@@ -62,7 +67,9 @@ import Testing
     @Test func aRunSaysHowManyLinesItWasAndIs() {
         #expect(shown("# Title\n\nFirst paragraph, edited.\n\nSecond paragraph.\n").0.runs[0].summary == "1 line changed")
         #expect(shown("# Title\n\nSecond paragraph.\n").0.runs[0].summary == "1 line removed")
-        #expect(shown("# Title\n\nFirst paragraph.\n\nNew one.\n\nAnd another.\n\nSecond paragraph.\n").0.runs[0].summary == "2 lines added")
+        #expect(
+            shown("# Title\n\nFirst paragraph.\n\nNew one.\n\nAnd another.\n\nSecond paragraph.\n").0.runs[0].summary == "2 lines added"
+        )
         #expect(shown("# Title\n\nFirst line\nsecond line.\n\nSecond paragraph.\n").0.runs[0].summary == "1 line became 2")
         #expect(ChangeSummary.text(was: 2, now: 1) == "2 lines became 1")
     }
@@ -108,8 +115,13 @@ import Testing
 
     private func shown(_ now: String, accepted: [NSRange]) -> PreviewChanges {
         let preview = PreviewBuilder.build(now, plantUML: false)
-        return PreviewChanges(LineChanges(committed: committed, now: now, merging: false), committed: committed, markdown: now, preview: preview,
-                              accepted: accepted)
+        return PreviewChanges(
+            LineChanges(committed: committed, now: now, merging: false),
+            committed: committed,
+            markdown: now,
+            preview: preview,
+            accepted: accepted
+        )
     }
 
     @Test func aRunMadeOfAnAcceptedEditIsAccepted() {
@@ -152,8 +164,14 @@ import Testing
 
     private func shown(_ now: String, reviewed: [NSRange], accepted: [NSRange] = []) -> PreviewChanges {
         let preview = PreviewBuilder.build(now, plantUML: false)
-        return PreviewChanges(LineChanges(committed: committed, now: now, merging: false), committed: committed, markdown: now, preview: preview,
-                              accepted: accepted, reviewed: reviewed)
+        return PreviewChanges(
+            LineChanges(committed: committed, now: now, merging: false),
+            committed: committed,
+            markdown: now,
+            preview: preview,
+            accepted: accepted,
+            reviewed: reviewed
+        )
     }
 
     @Test func aRunWithAMarkOnItsTextIsReviewed() {
@@ -214,7 +232,9 @@ import Testing
     /// What `PreviewView.reviewMark` writes for a run, found again the way the preview finds a mark (libfolio).
     private func markFound(for run: PreviewChanges.Run, in markdown: String) throws -> NSRange? {
         let text = markdown as NSString
-        func blank(_ index: Int) -> Bool { Unicode.Scalar(text.character(at: index)).map(CharacterSet.whitespacesAndNewlines.contains) ?? false }
+        func blank(_ index: Int) -> Bool {
+            Unicode.Scalar(text.character(at: index)).map(CharacterSet.whitespacesAndNewlines.contains) ?? false
+        }
         var (from, to) = (run.source.location, run.source.upperBound)
         while from < to, blank(from) { from += 1 }
         while to > from, blank(to - 1) { to -= 1 }
@@ -224,12 +244,18 @@ import Testing
             item["target"] = found.target
         } else {
             let start = max(0, run.source.location - 120)
-            let before = try #require(try Rust.renderedSelection(doc: markdown, range: NSRange(location: start, length: run.source.location - start)))
+            let before = try #require(
+                try Rust.renderedSelection(doc: markdown, range: NSRange(location: start, length: run.source.location - start))
+            )
             item["context_before"] = String((before.contextBefore + before.target).suffix(30))
         }
         let json = String(decoding: try JSONSerialization.data(withJSONObject: [item]), as: UTF8.self)
-        let list = try JSONSerialization.jsonObject(with: Data(try Rust.anchor(doc: markdown, itemsJSON: json, raw: true).utf8)) as? [[String: Any]]
-        guard let entry = list?.first, let low = (entry["char_from"] as? NSNumber)?.intValue, let high = (entry["char_to"] as? NSNumber)?.intValue else { return nil }
+        let list =
+            try JSONSerialization.jsonObject(with: Data(try Rust.anchor(doc: markdown, itemsJSON: json, raw: true).utf8))
+            as? [[String: Any]]
+        guard let entry = list?.first, let low = (entry["char_from"] as? NSNumber)?.intValue,
+            let high = (entry["char_to"] as? NSNumber)?.intValue
+        else { return nil }
         return NSRange(location: low, length: max(0, high - low))
     }
 
@@ -242,7 +268,10 @@ import Testing
             let changes = shown(now, reviewed: [])
             #expect(!changes.runs.isEmpty)
             for run in changes.runs {
-                let range = try #require(try markFound(for: run, in: now), "no mark found for \(run.committed.debugDescription) in \(now.debugDescription)")
+                let range = try #require(
+                    try markFound(for: run, in: now),
+                    "no mark found for \(run.committed.debugDescription) in \(now.debugDescription)"
+                )
                 let after = shown(now, reviewed: [range])
                 #expect(after.runs.first { $0.id == run.id }?.state == .reviewed, "\(now.debugDescription) run \(run.id)")
             }
@@ -257,16 +286,21 @@ import Testing
         #expect(shown(now, reviewed: [range]).runs[0].state == .reviewed)
         // ...and not once the words it was made on are changed.
         let later = "# Title\n\nFirst paragraph.\n\nSecond paragraph, edited again.\n"
-        let json = String(decoding: try JSONSerialization.data(withJSONObject: [
-            ["id": "mark", "context_before": "First paragraph.", "target": "Second paragraph, edited."] as [String: Any],
-        ]), as: UTF8.self)
-        let list = try JSONSerialization.jsonObject(with: Data(try Rust.anchor(doc: later, itemsJSON: json, raw: true).utf8)) as? [[String: Any]]
+        let json = String(
+            decoding: try JSONSerialization.data(withJSONObject: [
+                ["id": "mark", "context_before": "First paragraph.", "target": "Second paragraph, edited."] as [String: Any]
+            ]),
+            as: UTF8.self
+        )
+        let list =
+            try JSONSerialization.jsonObject(with: Data(try Rust.anchor(doc: later, itemsJSON: json, raw: true).utf8)) as? [[String: Any]]
         #expect(list?.first?["char_from"] == nil)
         #expect(shown(later, reviewed: []).runs[0].state == .unreviewed)
     }
 
     @Test func aMarkSaysWhatToFindItBy() throws {
-        let json = #"{"version":1,"annotations":[{"id":"a","kind":"reviewed","source":"local","author":"me","context_before":"The ","target":"new words","created":"2026-01-01T00:00:00Z","resolved":true,"resolved_as":"accepted"},"#
+        let json =
+            #"{"version":1,"annotations":[{"id":"a","kind":"reviewed","source":"local","author":"me","context_before":"The ","target":"new words","created":"2026-01-01T00:00:00Z","resolved":true,"resolved_as":"accepted"},"#
             + #"{"id":"b","kind":"reviewed","source":"local","author":"me","context_before":"The ","created":"2026-01-01T00:00:00Z","resolved":true},"#
             + #"{"id":"c","kind":"comment","source":"agent","author":"claude","context_before":"The ","target":"x","comment":"hm","created":"2026-01-01T00:00:00Z","resolved":false}]}"#
         let list = try Sidecar.parse(json).annotations
@@ -293,14 +327,18 @@ import Testing
         #expect(changes.step(from: second.id, caret: 0, forward: true)?.id == title.id)
         #expect(changes.step(from: title.id, caret: 0, forward: false)?.id == title.id)
         // With every run explained they are all there to step through.
-        let all = shown("# Title\n\nFirst paragraph.\n\nSecond paragraph, edited.\n", accepted: [(("# Title\n\nFirst paragraph.\n\nSecond paragraph, edited.\n") as NSString).range(of: ", edited")])
+        let all = shown(
+            "# Title\n\nFirst paragraph.\n\nSecond paragraph, edited.\n",
+            accepted: [(("# Title\n\nFirst paragraph.\n\nSecond paragraph, edited.\n") as NSString).range(of: ", edited")]
+        )
         #expect(all.unreviewed == 0)
         #expect(all.step(from: nil, caret: 0, forward: true) != nil)
     }
 
     @Test func anAcceptedSuggestionSaysWhatToFindItBy() throws {
         func annotation(_ fields: String) throws -> Annotation {
-            let json = #"{"version":1,"annotations":[{"id":"a","source":"agent","author":"claude","context_before":"The ","created":"2026-01-01T00:00:00Z","#
+            let json =
+                #"{"version":1,"annotations":[{"id":"a","source":"agent","author":"claude","context_before":"The ","created":"2026-01-01T00:00:00Z","#
                 + fields + "}]}"
             return try Sidecar.parse(json).annotations[0]
         }
@@ -311,14 +349,22 @@ import Testing
         let taken = try annotation(#""kind":"delete","target":"old","# + accepted)
         #expect(taken.acceptedEdit != nil && taken.acceptedEdit?.text == nil)
         #expect(try annotation(#""kind":"replace","target":"old","replacement":"new","resolved":false"#).acceptedEdit == nil)
-        #expect(try annotation(#""kind":"replace","target":"old","replacement":"new","resolved":true,"resolved_as":"rejected""#).acceptedEdit == nil)
+        #expect(
+            try annotation(#""kind":"replace","target":"old","replacement":"new","resolved":true,"resolved_as":"rejected""#).acceptedEdit
+                == nil
+        )
         #expect(try annotation(#""kind":"comment","comment":"hm","# + accepted).acceptedEdit == nil)
     }
 
     @Test func theSourceGetsTheSameRunsWithoutAPreview() {
         let now = "# New title\n\nFirst paragraph.\n\nSecond paragraph, edited.\n"
         let (shownRuns, _) = shown(now)
-        let source = PreviewChanges(LineChanges(committed: committed, now: now, merging: false), committed: committed, markdown: now, preview: nil)
+        let source = PreviewChanges(
+            LineChanges(committed: committed, now: now, merging: false),
+            committed: committed,
+            markdown: now,
+            preview: nil
+        )
         // The same runs, with the same ids: what is open in one is open in the other.
         #expect(source.runs.map(\.id) == shownRuns.runs.map(\.id))
         #expect(source.runs.map(\.state) == shownRuns.runs.map(\.state))
@@ -344,7 +390,8 @@ import Testing
     @Test func nextAndPreviousGoRound() {
         let (changes, _) = shown("# New title\n\nFirst paragraph.\n\nSecond paragraph, edited.\n")
         #expect(changes.runs.count == 2)
-        let first = changes.runs[0], second = changes.runs[1]
+        let first = changes.runs[0]
+        let second = changes.runs[1]
         #expect(changes.next(after: first.range.location) == second)
         #expect(changes.next(after: second.range.location) == first)
         #expect(changes.previous(before: first.range.location) == second)

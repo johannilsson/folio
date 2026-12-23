@@ -135,7 +135,9 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: (textView.string as NSString).length), with: text)
         textStyled()
         let length = (text as NSString).length
-        textView.setSelectedRange(keepingSelection ? NSRange(location: min(selection.location, length), length: 0) : NSRange(location: 0, length: 0))
+        textView.setSelectedRange(
+            keepingSelection ? NSRange(location: min(selection.location, length), length: 0) : NSRange(location: 0, length: 0)
+        )
         replacingText = false
         hasUnsavedEdits = false
         base = text
@@ -174,7 +176,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         guard let document, window?.attachedSheet == nil else { return }
         let alert = NSAlert()
         alert.messageText = "The file was changed by another program"
-        alert.informativeText = "“\(document.file.lastPathComponent)” changed on disk while you were typing. Keep your version, or use the file as it is now?"
+        alert.informativeText =
+            "“\(document.file.lastPathComponent)” changed on disk while you were typing. Keep your version, or use the file as it is now?"
         alert.addButton(withTitle: "Keep Mine")
         alert.addButton(withTitle: "Use the File")
         let answer: (NSApplication.ModalResponse) -> Void = { [weak self] response in
@@ -218,7 +221,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         MarkdownHighlighter.apply(to: storage, zoom: AppConfig.textZoom)
         var starts = [0]
         let text = storage.string as NSString
-        text.enumerateSubstrings(in: NSRange(location: 0, length: text.length), options: [.byLines, .substringNotRequired]) { _, _, enclosing, _ in
+        let whole = NSRange(location: 0, length: text.length)
+        text.enumerateSubstrings(in: whole, options: [.byLines, .substringNotRequired]) { _, _, enclosing, _ in
             if enclosing.upperBound < text.length { starts.append(enclosing.upperBound) }
         }
         // A final newline starts one more (empty) line.
@@ -243,8 +247,14 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         found = ChangeExplanations(accepted: explanations.accepted, reviewed: explanations.reviewed, in: text)
         if let committedText = committed.text {
             // The same runs as the preview's, with the same ids and states, placed in the file itself.
-            runs = PreviewChanges(LineChanges(committed: committedText, now: text, merging: false), committed: committedText, markdown: text,
-                                  preview: nil, accepted: found.acceptedRanges, reviewed: found.reviewedRanges)
+            runs = PreviewChanges(
+                LineChanges(committed: committedText, now: text, merging: false),
+                committed: committedText,
+                markdown: text,
+                preview: nil,
+                accepted: found.acceptedRanges,
+                reviewed: found.reviewedRanges
+            )
             changes = runs.lineChanges(lineCount: LineChanges.lines(text).count)
         } else {
             runs = .none
@@ -320,8 +330,12 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         func offset(ofLine line: Int) -> Int { line < starts.count ? starts[line] : text.length }
         for id in open.sorted() {
             guard let run = runs.run(id: id), run.source.upperBound <= text.length else { continue }
-            let diff = SourceDiff(committed: run.committed, now: run.source.length > 0 ? text.substring(with: run.source) : "",
-                                  at: run.source.location, in: textView.string)
+            let diff = SourceDiff(
+                committed: run.committed,
+                now: run.source.length > 0 ? text.substring(with: run.source) : "",
+                at: run.source.location,
+                in: textView.string
+            )
             added += diff.added.map { (id: id, range: $0) }
             words += diff.inline.map { .init(id: id, at: $0.at, text: $0.text) }
             for lines in diff.whole {
@@ -382,9 +396,21 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         let total = runs.runs.count
         let open: [ChangeAnchor] = runs.runs.enumerated().compactMap { index, run in
             guard openChanges.contains(run.id), let first = TextSurface.position(of: run.source.location, in: textView),
-                  let last = TextSurface.position(of: max(run.source.location, run.range.upperBound - 1), in: textView) else { return nil }
-            return ChangeAnchor(id: run.id, kind: run.kind, top: first.top, bottom: last.bottom, left: first.left, from: run.source.location,
-                                line: run.line, number: index + 1, total: total, summary: run.summary, state: found.state(of: run, in: textView.string))
+                let last = TextSurface.position(of: max(run.source.location, run.range.upperBound - 1), in: textView)
+            else { return nil }
+            return ChangeAnchor(
+                id: run.id,
+                kind: run.kind,
+                top: first.top,
+                bottom: last.bottom,
+                left: first.left,
+                from: run.source.location,
+                line: run.line,
+                number: index + 1,
+                total: total,
+                summary: run.summary,
+                state: found.state(of: run, in: textView.string)
+            )
         }
         onChanges?(open)
     }
@@ -487,15 +513,21 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     func goToChange(forward: Bool) -> Bool {
         let caret = textView.selectedRange().location
         // The run it goes to opens in place and the one it leaves closes, as in the preview.
-        guard let run = runs.step(from: forward ? openChanges.max() : openChanges.min(), caret: caret, forward: forward) else { return false }
+        guard let run = runs.step(from: forward ? openChanges.max() : openChanges.min(), caret: caret, forward: forward) else {
+            return false
+        }
         _ = open(run)
         textView.scrollRangeToVisible(textView.selectedRange())
         return true
     }
 
     /// Edits move the annotations with the text they are about, as a text editor does.
-    nonisolated func textStorage(_ textStorage: NSTextStorage, didProcessEditing editedMask: NSTextStorageEditActions,
-                                 range editedRange: NSRange, changeInLength delta: Int) {
+    nonisolated func textStorage(
+        _ textStorage: NSTextStorage,
+        didProcessEditing editedMask: NSTextStorageEditActions,
+        range editedRange: NSRange,
+        changeInLength delta: Int
+    ) {
         guard editedMask.contains(.editedCharacters) else { return }
         MainActor.assumeIsolated {
             guard !replacingText else { return }
@@ -562,9 +594,12 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     // MARK: annotations on the text
 
     func animateMarks(arriving: Set<String>, leaving: Set<String>) {
-        marks.begin(arriving: arriving, leaving: pending.filter { leaving.contains($0.id) }.compactMap { annotation in
-            ranges[annotation.id].map { (annotation, $0) }
-        })
+        marks.begin(
+            arriving: arriving,
+            leaving: pending.filter { leaving.contains($0.id) }.compactMap { annotation in
+                ranges[annotation.id].map { (annotation, $0) }
+            }
+        )
     }
 
     func annotationsChanged(_ pending: [Annotation]) {
@@ -584,9 +619,16 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     private func applyMarks(changedOnly: Bool = false) {
         let pendingText = pendingRange.map { NSRange(location: $0.from, length: $0.to - $0.from) }
         let drawn = marks.marks(pending: pending, ranges: ranges)
-        textView.insertPoints = TextSurface.applyMarks(in: textView, painter: painter, changedOnly: changedOnly, pending: drawn.pending,
-                                                       ranges: drawn.ranges, pendingRange: pendingText,
-                                                       emphasis: drawn.emphasis, strength: drawn.strength)
+        textView.insertPoints = TextSurface.applyMarks(
+            in: textView,
+            painter: painter,
+            changedOnly: changedOnly,
+            pending: drawn.pending,
+            ranges: drawn.ranges,
+            pendingRange: pendingText,
+            emphasis: drawn.emphasis,
+            strength: drawn.strength
+        )
         // The text a replace or insert would put in, shown after the struck text / at the marker.
         textView.suggestions = pending.compactMap { annotation in
             guard let range = ranges[annotation.id], let text = annotation.replacement, !text.isEmpty else { return nil }
@@ -608,8 +650,14 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         guard !replacingText else { return }
         let anchors: [AnchorRect] = pending.compactMap { annotation in
             guard let range = ranges[annotation.id], let spot = TextSurface.position(of: range.location, in: textView) else { return nil }
-            return AnchorRect(id: annotation.id, from: range.location, top: spot.top, bottom: spot.bottom, left: spot.left,
-                              row: row(at: max(range.location, range.upperBound - 1)))
+            return AnchorRect(
+                id: annotation.id,
+                from: range.location,
+                top: spot.top,
+                bottom: spot.bottom,
+                left: spot.left,
+                row: row(at: max(range.location, range.upperBound - 1))
+            )
         }
         onAnchors?(anchors)
         reportChanges()
@@ -631,12 +679,17 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
 
     func annotationUnderMouse() -> String? {
         guard let window else { return nil }
-        return annotation(hovering: TextSurface.character(at: textView.convert(window.mouseLocationOutsideOfEventStream, from: nil), in: textView))
+        return annotation(
+            hovering: TextSurface.character(at: textView.convert(window.mouseLocationOutsideOfEventStream, from: nil), in: textView)
+        )
     }
 
     /// A click on a character: the annotation there takes the focus, or none.
     private func clicked(at index: Int?) {
-        guard let index else { onFocus?(nil); return }
+        guard let index else {
+            onFocus?(nil)
+            return
+        }
         onFocus?(TextSurface.annotation(at: index, in: pending, ranges: ranges))
     }
 
@@ -665,7 +718,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
 
     func select(passage text: String, before: String) -> (top: Double, bottom: Double)? {
         guard let range = TextSurface.anchorPassage(text: text, before: before, in: textView.string),
-              let spot = TextSurface.position(of: range.location, in: textView) else { return nil }
+            let spot = TextSurface.position(of: range.location, in: textView)
+        else { return nil }
         window?.makeFirstResponder(textView)
         textView.setSelectedRange(range)
         return (spot.top, spot.bottom)
