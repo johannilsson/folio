@@ -101,8 +101,8 @@ final class SourceTextView: NSTextView {
     }
 
     /// For how long each change that is opening has been opening (absent: it is open): the room for HEAD's lines and
-    /// words grows, they fade in, and their strike inks in (`ChangeOpening`; `SourceEditorView` moves it, on the window's
-    /// clock).
+    /// words grows, they fade in, and their strike inks in (`ChangeOpening`; `SourceEditorView` moves it, on the
+    /// window's clock).
     var openFor: [Int: TimeInterval] = [:] {
         didSet { if openFor != oldValue { needsDisplay = true } }
     }
@@ -472,12 +472,8 @@ final class SourceTextView: NSTextView {
         let top = line.minY + layoutManager.location(forGlyphAt: glyph).y - own.location(forGlyphAt: 0).y
         let origin = NSPoint(x: line.minX + textContainerOrigin.x, y: top + textContainerOrigin.y)
         var lines: [NSRect] = []
-        own.enumerateLineFragments(forGlyphRange: NSRange(location: 0, length: own.numberOfGlyphs)) {
-            _,
-            used,
-            _,
-            range,
-            _ in
+        let glyphs = NSRange(location: 0, length: own.numberOfGlyphs)
+        own.enumerateLineFragments(forGlyphRange: glyphs) { _, used, _, range, _ in
             let start = lines.isEmpty ? x : 0
             let width = own.boundingRect(forGlyphRange: range, in: container).maxX - start
             lines.append(
@@ -579,11 +575,17 @@ final class SourceTextView: NSTextView {
     }
 
     /// The tint and the struck lines of each block, and a green underline under the words that are new.
-    private func drawRemoved(in rect: NSRect) {
+    private func drawChanges(in rect: NSRect) {
         guard let layoutManager, let container = textContainer else { return }
+        drawHoveredChange(in: rect, layoutManager, container)
+        drawRemovedLines(in: rect, container)
+        underlineAddedWords(layoutManager, container)
+        drawRemovedWords(in: rect, layoutManager, container)
+    }
+
+    /// The change under the mouse is one faint block inside the text area: the gutter and its numbers are never tinted.
+    private func drawHoveredChange(in rect: NSRect, _ layoutManager: NSLayoutManager, _ container: NSTextContainer) {
         let origin = textContainerOrigin
-        let frames = removedFrames()
-        // The change under the mouse is one faint block inside the text area: the gutter and its numbers are never tinted.
         func block(top: CGFloat, bottom: CGFloat) {
             let box = NSRect(x: origin.x - 6, y: top - 2, width: container.size.width + 12, height: bottom - top + 4)
             guard box.intersects(rect) else { return }
@@ -604,8 +606,13 @@ final class SourceTextView: NSTextView {
         {
             block(top: own.top, bottom: own.bottom)
         }
-        for frame in frames where NSRect(x: 0, y: frame.top, width: bounds.width, height: frame.height).intersects(rect)
-        {
+    }
+
+    /// The lines that are gone, in the room made for them.
+    private func drawRemovedLines(in rect: NSRect, _ container: NSTextContainer) {
+        let origin = textContainerOrigin
+        for frame in removedFrames()
+        where NSRect(x: 0, y: frame.top, width: bounds.width, height: frame.height).intersects(rect) {
             // While it opens, the lines come out of the room as it grows, fading in.
             NSGraphicsContext.saveGraphicsState()
             NSBezierPath(rect: NSRect(x: 0, y: frame.top, width: bounds.width, height: frame.height)).addClip()
@@ -623,6 +630,10 @@ final class SourceTextView: NSTextView {
             }
             NSGraphicsContext.restoreGraphicsState()
         }
+    }
+
+    private func underlineAddedWords(_ layoutManager: NSLayoutManager, _ container: NSTextContainer) {
+        let origin = textContainerOrigin
         let characters = string as NSString
         for (id, added) in addedWords where added.upperBound <= string.utf16.count && added.length > 0 {
             // The new words take their green last, once the strike through the old ones has begun to land.
@@ -646,16 +657,21 @@ final class SourceTextView: NSTextView {
                 NSRect(x: box.minX + origin.x, y: box.maxY + origin.y - 2.5, width: box.width, height: 1).fill()
             }
         }
-        // HEAD's words inside a line, in the space left after the character before them.
+    }
+
+    /// HEAD's words inside a line, in the space left after the character before them.
+    private func drawRemovedWords(in rect: NSRect, _ layoutManager: NSLayoutManager, _ container: NSTextContainer) {
+        let origin = textContainerOrigin
         for words in removedWords where words.at > 0 && words.at <= string.utf16.count {
             let before = layoutManager.glyphIndexForCharacter(at: words.at - 1)
             let line = layoutManager.lineFragmentRect(forGlyphAt: before, effectiveRange: nil)
-            // The words keep their room from the start: they come into view where they are, and the text does not slide.
+            // The words keep their room from the start: they come into view where they are, and the text does not
+            // slide.
             let gap = ghostWidth(words.text)
             let width = gap - Self.ghostPadding
             // The gap ends where the next character starts; at the end of the text, where the last one does.
-            var end = layoutManager.boundingRect(forGlyphRange: NSRange(location: before, length: 1), in: container)
-                .maxX
+            let glyph = NSRange(location: before, length: 1)
+            var end = layoutManager.boundingRect(forGlyphRange: glyph, in: container).maxX
             if words.at < string.utf16.count {
                 let next = layoutManager.glyphIndexForCharacter(at: words.at)
                 if layoutManager.lineFragmentRect(forGlyphAt: next, effectiveRange: nil) == line {
@@ -665,19 +681,9 @@ final class SourceTextView: NSTextView {
             let text = removedText(words.text, strike: struck(words.id))
             let font = text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont
             let top = line.minY + origin.y
-            let band = NSRect(
-                x: origin.x + end - gap - 1,
-                y: top,
-                width: width + 2,
-                height: line.height
-                    - (room?.drawn[
-                        layoutManager.characterRange(
-                            forGlyphRange: NSRange(location: before, length: 1),
-                            actualGlyphRange: nil
-                        ).upperBound
-                            - 1
-                    ] ?? 0)
-            )
+            let character = layoutManager.characterRange(forGlyphRange: glyph, actualGlyphRange: nil).upperBound - 1
+            let height = line.height - (room?.drawn[character] ?? 0)
+            let band = NSRect(x: origin.x + end - gap - 1, y: top, width: width + 2, height: height)
             guard band.intersects(rect) else { continue }
             AnnotationStyle.removed.withAlphaComponent(0.1 * visible(words.id)).setFill()
             band.fill()
@@ -697,7 +703,7 @@ final class SourceTextView: NSTextView {
     /// A soft band behind the line the caret is on, and a marker where a suggestion would insert text.
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
-        drawRemoved(in: rect)
+        drawChanges(in: rect)
         guard let layoutManager, let textContainer else { return }
         let origin = textContainerOrigin
         let selection = selectedRange()
@@ -709,7 +715,8 @@ final class SourceTextView: NSTextView {
             if selection.location >= string.utf16.count, string.hasSuffix("\n") {
                 line = layoutManager.extraLineFragmentRect
             } else if !string.isEmpty {
-                // A line of the file that wraps is one row: the band covers every row of it, not only the one with the caret.
+                // A line of the file that wraps is one row: the band covers every row of it, not only the one with the
+                // caret.
                 let paragraph = (string as NSString).paragraphRange(
                     for: NSRange(location: min(selection.location, string.utf16.count - 1), length: 0)
                 )
@@ -722,7 +729,8 @@ final class SourceTextView: NSTextView {
                 line = span
             }
             if !line.isEmpty {
-                // The same edges as a change's block, inside the text area: clear of the gutter and of the comments pane.
+                // The same edges as a change's block, inside the text area: clear of the gutter and of the comments
+                // pane.
                 AnnotationStyle.accent.withAlphaComponent(0.08).setFill()
                 let band = NSRect(
                     x: origin.x - 6,
@@ -755,7 +763,8 @@ final class SourceTextView: NSTextView {
             guard let laid = laid(suggestion), laid.lines.contains(where: { $0.intersects(dirtyRect) }) else {
                 continue
             }
-            // Over the text that follows on the line, which it hides: no tint, as a tint in the accent is the selection.
+            // Over the text that follows on the line, which it hides: no tint, as a tint in the accent is the
+            // selection.
             NSColor.textBackgroundColor.setFill()
             for line in laid.lines { line.fill() }
             laid.layoutManager.drawGlyphs(

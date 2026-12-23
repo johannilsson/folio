@@ -119,7 +119,8 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         table.headerView = nil
         // A folded folder can hide the file on screen, leaving no row to highlight.
         table.allowsEmptySelection = true
-        table.rowSizeStyle = .custom  // the system size follows the "Sidebar icon size" setting, which can be as tight as 20pt
+        // The system size follows the "Sidebar icon size" setting, which can be as tight as 20pt.
+        table.rowSizeStyle = .custom
         table.rowHeight = 34
         table.intercellSpacing = NSSize(width: 0, height: 2)
         table.addTableColumn(NSTableColumn(identifier: NSUserInterfaceItemIdentifier("file")))

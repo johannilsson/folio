@@ -48,8 +48,8 @@ enum AppConfig {
         }
     }
     static var renderPlantUML: Bool { plantuml.renderer != nil }
-    /// With the comments pane closed, every card sits in the text under its row (View ▸ Comments Inline, or Settings ▸ General)
-    /// rather than only the focused one floating beside it. One choice for every window, kept across launches.
+    /// With the comments pane closed, every card sits in the text under its row (View ▸ Comments Inline, or Settings ▸
+    /// General) rather than only the focused one floating beside it. One choice for every window, kept across launches.
     static var commentsInline: Bool {
         get { UserDefaults.standard.bool(forKey: "CommentsInline") }
         set { UserDefaults.standard.set(newValue, forKey: "CommentsInline") }

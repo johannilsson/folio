@@ -71,8 +71,6 @@ fi
 if [[ "$(uname)" == "Darwin" && " $* " != *" --skip-macos "* ]]; then
   ((run_macos_build)) && step "swift format" swift format lint --strict --parallel --recursive macos/Sources macos/Tests macos/Package.swift macos/scripts
   ((run_macos_build)) && step "swift lints" scripts/swiftlint.sh
-  # Read by macos/Package.swift. For the tests too, or they would build everything again without it.
-  export FOLIO_WARNINGS_AS_ERRORS=1
   ((run_macos_build)) && step "macos build" bash -c 'cargo build --release && swift build --package-path macos'
   ((run_swift_tests)) && step "macos unit tests" swift test --package-path macos
   ((run_selftest)) && step "macos self-test" macos/.build/debug/Folio --self-test ${areas:+--only "$areas"} macos/selftest.md

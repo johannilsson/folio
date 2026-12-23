@@ -26,7 +26,7 @@ public struct PreviewFrontmatter {
     private static let pair = NSRegularExpression(constant: #"^([^\s:#-][^:]*):\s*(.*)$"#)
 
     /// The block at the top of `text`, or nil when it does not start with one.
-    public static func split(_ text: String) -> Self? {
+    public static func split(_ text: String) -> PreviewFrontmatter? {
         let all = text as NSString
         guard let match = block.firstMatch(in: text, range: all.fullRange) else { return nil }
         let yaml = match.range(at: 1)
@@ -59,7 +59,7 @@ public struct PreviewFrontmatter {
             }
             // Anything else is a list item or a continuation of a value: not shown.
         }
-        return Self(range: match.range, entries: entries.filter { !$0.value.isEmpty })
+        return PreviewFrontmatter(range: match.range, entries: entries.filter { !$0.value.isEmpty })
     }
 
     private static func clean(_ value: String) -> String {

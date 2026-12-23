@@ -49,8 +49,8 @@ public struct PreviewChanges: Equatable {
         }
 
         /// The same run, shown at `range`.
-        public func shown(at range: NSRange) -> Self {
-            Self(
+        public func shown(at range: NSRange) -> Run {
+            Run(
                 range: range,
                 kind: kind,
                 id: id,
@@ -65,8 +65,8 @@ public struct PreviewChanges: Equatable {
         }
 
         /// The same run, in `state`.
-        func with(state: ChangeState) -> Self {
-            Self(
+        func with(state: ChangeState) -> Run {
+            Run(
                 range: range,
                 kind: kind,
                 id: id,
@@ -273,7 +273,8 @@ public struct PreviewChanges: Equatable {
     public func run(id: Int) -> Run? { runs.first { $0.id == id } }
 
     /// What to write down to mark `run` as reviewed: the rendered words of its lines and the words before them, as a
-    /// comment's selection is; no words for text taken out, only the words before the gap. Nil when nothing of it shows.
+    /// comment's selection is; no words for text taken out, only the words before the gap. Nil when nothing of it
+    /// shows.
     public static func reviewMark(of run: Run, in markdown: String) -> TextPlace? {
         let text = markdown as NSString
         let words = text.trimmingBlanks(run.source)

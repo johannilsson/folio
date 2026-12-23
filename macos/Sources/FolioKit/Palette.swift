@@ -8,7 +8,7 @@ public enum Palette {
         public enum Kind: Int, Equatable, Comparable {
             case file, annotation, command
 
-            public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
+            public static func < (a: Kind, b: Kind) -> Bool { a.rawValue < b.rawValue }
         }
 
         public var kind: Kind

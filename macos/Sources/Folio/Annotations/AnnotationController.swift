@@ -2,10 +2,10 @@ import AppKit
 import FolioKit
 
 /// The window's annotation UI: the cards in the comments pane (or, when the pane is closed, the one
-/// card that opens next to the text, or every card in the text under its row), the Comment button over a selection, the form for a new
-/// comment, the toast, and the keyboard shortcuts. The text itself is shown by a surface (the
-/// preview or the source); it draws the highlights and tells this where each annotation is, what
-/// is selected and what was clicked. Everything the reader does with an annotation happens here.
+/// card that opens next to the text, or every card in the text under its row), the Comment button over a selection, the
+/// form for a new comment, the toast, and the keyboard shortcuts. The text itself is shown by a surface (the preview or
+/// the source); it draws the highlights and tells this where each annotation is, what is selected and what was clicked.
+/// Everything the reader does with an annotation happens here.
 @MainActor
 final class AnnotationController {
     private unowned let owner: EditorWindowController
@@ -45,7 +45,8 @@ final class AnnotationController {
         let collapsing: Bool
     }
     private static let foldDuration: TimeInterval = 0.2
-    /// The file's annotations as they were last seen, to tell what an action or an agent changed (`CardMotion.changes`).
+    /// The file's annotations as they were last seen, to tell what an action or an agent changed
+    /// (`CardMotion.changes`).
     private var seen: [Annotation] = []
     /// Annotations being accepted here: their words go from the text before the store hears they are resolved.
     private var accepting: Set<String> = []

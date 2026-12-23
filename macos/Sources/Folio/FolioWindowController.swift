@@ -605,7 +605,8 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         }
     }
 
-    /// A field with nothing in it folds back into the icon once it is left; one with text stays, so Find Next keeps working.
+    /// A field with nothing in it folds back into the icon once it is left; one with text stays, so Find Next keeps
+    /// working.
     func controlTextDidEndEditing(_ notification: Notification) {
         guard notification.object as? NSSearchField === findItem.searchField else { return }
         let typed = (notification.userInfo?["NSFieldEditor"] as? NSText)?.string ?? findItem.searchField.stringValue

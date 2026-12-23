@@ -30,8 +30,8 @@ enum AppServer {
         Rust.appStop()
     }
 
-    /// Allow MCP Clients in Settings ▸ Agents: lets MCP clients in, or shuts them out again. The choice is kept in the config
-    /// folder, where the server reads it at every tool call; the app answers it only while it is on.
+    /// Allow MCP Clients in Settings ▸ Agents: lets MCP clients in, or shuts them out again. The choice is kept in the
+    /// config folder, where the server reads it at every tool call; the app answers it only while it is on.
     static func allow(_ on: Bool) throws {
         try Rust.setMCPAllowed(on)
         if on { start() } else { stop() }
@@ -175,9 +175,9 @@ enum AppServer {
         }
     }
 
-    /// Follows a `folio://document`, `folio://annotation` or `folio://passage` link: the file it names in the open windows,
-    /// by repo, branch and path (never by folder: a worktree's folder comes and goes), else the file
-    /// where the link says it was. When the repo is open but the branch or file is not, it says so.
+    /// Follows a `folio://document`, `folio://annotation` or `folio://passage` link: the file it names in the open
+    /// windows, by repo, branch and path (never by folder: a worktree's folder comes and goes), else the file where the
+    /// link says it was. When the repo is open but the branch or file is not, it says so.
     static func open(_ link: FolioLink) {
         let places = openFiles()
         let resolution = link.resolve(among: places.map(\.candidate))

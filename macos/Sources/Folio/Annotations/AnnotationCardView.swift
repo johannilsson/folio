@@ -958,7 +958,8 @@ final class AnnotationCardView: NSView {
         threadLines.append(CGRect(x: AnnotationStyle.cardPadding + 13, y: top, width: 1, height: bottom - top))
     }
 
-    /// Places what an entry says from `y` down, with `editor` in the place of the comment it edits; returns where it ends.
+    /// Places what an entry says from `y` down, with `editor` in the place of the comment it edits; returns where it
+    /// ends.
     private func layoutBodies(of entry: Entry, editor: EditBoxView?, from y: CGFloat, width: CGFloat) -> CGFloat {
         var y = y
         func place(_ editor: EditBoxView) {

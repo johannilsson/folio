@@ -88,14 +88,14 @@ public struct Sidecar: Codable, Equatable {
     public var version: Int
     public var annotations: [Annotation]
 
-    public static let empty = Self(version: 1, annotations: [])
+    public static let empty = Sidecar(version: 1, annotations: [])
 
     public var pending: [Annotation] { annotations.pending }
 
-    public static func parse(_ text: String) throws -> Self {
+    public static func parse(_ text: String) throws -> Sidecar {
         let decoder = JSONDecoder()
         decoder.keyDecodingStrategy = .convertFromSnakeCase
-        return try decoder.decode(Self.self, from: Data(text.utf8))
+        return try decoder.decode(Sidecar.self, from: Data(text.utf8))
     }
 }
 

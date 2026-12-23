@@ -61,7 +61,8 @@ public enum Rust {
         return json == "{}" ? nil : try decode(json)
     }
 
-    /// The task items of the markdown tagged #investigate, #waiting or #replied (src/wiki.rs). `tags` are the names the set lists.
+    /// The task items of the markdown tagged #investigate, #waiting or #replied (src/wiki.rs). `tags` are the names the
+    /// set lists.
     public static func openItems(in doc: String, tags: [String] = []) throws -> [OpenItem] {
         struct Answer: Decodable { let items: [OpenItem] }
         return try answer(folio_open_items(doc, json(tags)), as: Answer.self).items

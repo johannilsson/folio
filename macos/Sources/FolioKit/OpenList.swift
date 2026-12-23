@@ -1,7 +1,8 @@
 import AppKit
 import Foundation
 
-/// A task item of a markdown file that is open work: `- [ ] … #waiting`. The file is the record; the list only reads it.
+/// A task item of a markdown file that is open work: `- [ ] … #waiting`. The file is the record; the list only reads
+/// it.
 public struct OpenItem: Equatable, Decodable {
     public let line: Int
     /// A tag the set lists (`OpenTag.name`).
@@ -67,13 +68,13 @@ public struct OpenTag: Equatable {
     /// What a set that lists none of its own has (src/wiki.rs `default_tags`): an answer to read first, then
     /// what is waited for, then what is still to look into.
     public static let defaults = [
-        Self(name: "replied", colorName: "green"), Self(name: "waiting", colorName: "orange"),
-        Self(name: "investigate"),
+        OpenTag(name: "replied", colorName: "green"), OpenTag(name: "waiting", colorName: "orange"),
+        OpenTag(name: "investigate"),
     ]
 
     /// The tag called `name` among `tags`; one that is not listed is plain.
-    public static func find(_ name: String, in tags: [Self]) -> Self {
-        tags.first { $0.name == name } ?? Self(name: name)
+    public static func find(_ name: String, in tags: [OpenTag]) -> OpenTag {
+        tags.first { $0.name == name } ?? OpenTag(name: name)
     }
 }
 
@@ -121,8 +122,8 @@ public enum OpenList {
     }
 
     /// An item is about the file on screen when its Folio link points at that file (`FolioLink.points(to:file:)`):
-    /// about an annotation of it when the link is to one, a passage when it is to one, else the document. Nil for any other item.
-    /// `candidate` is the file's checkout, nil when it is in none; `file` is its path on disk.
+    /// about an annotation of it when the link is to one, a passage when it is to one, else the document. Nil for any
+    /// other item. `candidate` is the file's checkout, nil when it is in none; `file` is its path on disk.
     public static func about(_ item: OpenItem, candidate: FolioLink.Candidate?, file: String) -> About? {
         guard let url = item.folio.flatMap({ URL(string: $0) }), let link = FolioLink(url),
             link.points(to: candidate, file: file)

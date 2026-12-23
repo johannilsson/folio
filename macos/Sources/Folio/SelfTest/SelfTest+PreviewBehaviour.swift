@@ -43,7 +43,8 @@ extension SelfTest {
         }
         replaceSidecar([])
         _ = await until { !self.previewText.contains("zzghost") }
-        // A suggestion of several paragraphs stays in the text column: every paragraph of it is indented like the one it goes into.
+        // A suggestion of several paragraphs stays in the text column: every paragraph of it is indented like the one
+        // it goes into.
         _ = cli([
             "annotate", name, "--kind", "replace", "--context-before", "vineyard and the ", "--target", "cellar",
             "--replacement", "zzfirst\n\nzzsecond\n\nzzthird", "--author", "agent", "--source", "agent",

@@ -3,8 +3,9 @@ import Foundation
 /// A link into Folio: `folio://annotation/<id>?repo=…&branch=…&path=…&file=…` to an annotation,
 /// `folio://passage?repo=…&branch=…&path=…&file=…&q=…[&before=…]` to a passage of the text, or
 /// `folio://document?repo=…&branch=…&path=…&file=…` to the file as a whole, as `folio link` writes them.
-/// A link names the repo and branch and the file's path in that checkout, which outlive a worktree's folder; `file` is where
-/// the file was, kept for a link whose repo is not open. A link without a repo is an older one and has only `file`.
+/// A link names the repo and branch and the file's path in that checkout, which outlive a worktree's folder; `file` is
+/// where the file was, kept for a link whose repo is not open. A link without a repo is an older one and has only
+/// `file`.
 public struct FolioLink: Equatable {
     public enum Target: Equatable {
         /// The file itself.

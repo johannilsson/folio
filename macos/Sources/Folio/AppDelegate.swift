@@ -161,8 +161,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private(set) lazy var welcome = WelcomeWindowController(app: self)
 
     private func watchWindowsForWelcome() {
-        // Both are watched for as long as the app runs, so there is no observer to keep and remove.
-        // swiftlint:disable discarded_notification_center_observer
         let center = NotificationCenter.default
         // A document or set window coming forward puts the welcome window away.
         center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] note in
@@ -187,11 +185,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             }
             if !others { self?.showWelcome(nil) }
         }
-        // swiftlint:enable discarded_notification_center_observer
     }
 
-    // The app delegate lives as long as the app.
-    // swiftlint:disable:next unowned_variable_capture
     @MainActor private(set) lazy var settings = SettingsWindowController(installSkill: { [unowned self] in
         try installSkill()
     })

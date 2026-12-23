@@ -201,8 +201,9 @@ public struct PreviewText {
         public let painted: Bool
     }
 
-    /// The row of the rendered `text` that holds the character at `index`. A paragraph, heading or list item is a row; a block of code and a
-    /// table are one row each, the table ending with the line after it, which is not in the table.
+    /// The row of the rendered `text` that holds the character at `index`. A paragraph, heading or list item is a row;
+    /// a block of code and a table are one row each, the table ending with the line after it, which is not in the
+    /// table.
     public static func row(at index: Int, in text: NSAttributedString) -> Row? {
         guard text.length > 0 else { return nil }
         let string = text.string as NSString

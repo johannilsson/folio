@@ -39,11 +39,8 @@ final class TableScroller {
     /// How wide the widest row of `table` is.
     func naturalWidth(of table: NSRange, in storage: NSTextStorage) -> CGFloat {
         var widest: CGFloat = 0
-        (storage.string as NSString).enumerateSubstrings(in: table, options: [.byLines, .substringNotRequired]) {
-            _,
-            line,
-            _,
-            _ in
+        let text = storage.string as NSString
+        text.enumerateSubstrings(in: table, options: [.byLines, .substringNotRequired]) { _, line, _, _ in
             widest = max(widest, storage.attributedSubstring(from: line).size().width)
         }
         return ceil(widest)

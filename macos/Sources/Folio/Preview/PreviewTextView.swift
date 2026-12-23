@@ -30,12 +30,8 @@ final class PreviewLayoutManager: NSLayoutManager {
             let rect = rectArray[index]
             // One rectangle may cover several lines (and the empty ones between paragraphs): each line on its own.
             let local = rect.offsetBy(dx: -origin.x, dy: -origin.y)
-            enumerateLineFragments(forGlyphRange: glyphRange(forBoundingRect: local, in: container)) {
-                line,
-                used,
-                _,
-                _,
-                _ in
+            let glyphs = glyphRange(forBoundingRect: local, in: container)
+            enumerateLineFragments(forGlyphRange: glyphs) { line, used, _, _, _ in
                 let top = max(local.minY, line.minY)
                 let bottom = min(local.maxY, line.maxY)
                 let left = max(local.minX, used.minX)
@@ -157,7 +153,8 @@ final class PreviewTextView: NSTextView {
             switch block {
             case .code, .box:
                 let pad: CGFloat = 10
-                // Both are the width of the text column: the bounding rect of a block can start further left (an empty line, a picture above).
+                // Both are the width of the text column: the bounding rect of a block can start further left (an empty
+                // line, a picture above).
                 let area = NSRect(x: left, y: found.minY - pad, width: 0, height: found.height + 2 * pad)
                 var drawn = area
                 drawn.size.width = right - drawn.minX

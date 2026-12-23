@@ -4,9 +4,9 @@ import FolioKit
 // Folio --mcp: the MCP server Claude desktop starts (src/mcp.rs). No windows, and nothing on stdout but the protocol.
 if CommandLine.arguments.dropFirst().first == "--mcp" { exit(Rust.mcpServe()) }
 
-// Folio [--dist <dir>] [--self-test [--only <areas>]] [--set <name> [--screenshot <png> [--appearance light|dark]]] [file.md ...]
-// Finder and `open -a Folio file.md` open files through AppKit; naming them here is
-// for running from a terminal.
+// Folio [--dist <dir>] [--self-test [--only <areas>]] [--set <name> [--screenshot <png> [--appearance light|dark]]]
+// [file.md ...] Finder and `open -a Folio file.md` open files through AppKit; naming them here is for running from a
+// terminal.
 var args = Array(CommandLine.arguments.dropFirst())
 var files: [URL] = []
 

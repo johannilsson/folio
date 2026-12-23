@@ -59,7 +59,7 @@ public struct PreviewBuilder {
         linkState: @escaping (URL) -> LinkState = { _ in .live }
     ) -> PreviewText {
         let front = PreviewFrontmatter.split(markdown)
-        var builder = Self(
+        var builder = PreviewBuilder(
             markdown,
             parsed: front.map { Self.blanked(markdown, $0.range) } ?? markdown,
             base: base,
@@ -255,7 +255,8 @@ public struct PreviewBuilder {
     }
 
     /// Writes a block, then ends it with a line break of the rendering's own.
-    private mutating func paragraph(_ context: Context, heading: Int = 0, _ body: (inout Self, Style) -> Void) {
+    private mutating func paragraph(_ context: Context, heading: Int = 0, _ body: (inout PreviewBuilder, Style) -> Void)
+    {
         let start = blockStart ?? result.text.length
         let markered = blockStart != nil
         blockStart = nil
@@ -329,7 +330,8 @@ public struct PreviewBuilder {
         }
     }
 
-    /// A block of HTML: the part of it READMEs use for layout (`PreviewHTML`) is drawn; anything else is shown as it is written.
+    /// A block of HTML: the part of it READMEs use for layout (`PreviewHTML`) is drawn; anything else is shown as it is
+    /// written.
     private mutating func htmlBlock(_ html: HTMLBlock, _ context: Context) {
         guard let elements = PreviewHTML.parse(html.rawHTML) else {
             raw(html, context)

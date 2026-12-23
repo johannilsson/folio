@@ -174,8 +174,8 @@ final class LineNumberView: NSView {
             let baseline = lineRect.minY + origin.y + layoutManager.location(forGlyphAt: glyphRange.location).y
             draw(self.number(at: characters.location), baseline: baseline)
         }
-        // HEAD's lines of the changes that are open: a "−" for each, with the change's bar through them. The numbers are
-        // never tinted: the change's block is in the text area.
+        // HEAD's lines of the changes that are open: a "−" for each, with the change's bar through them. The numbers
+        // are never tinted: the change's block is in the text area.
         for frame in textView.removedFrames()
         where frame.top < dirtyRect.maxY && frame.top + frame.height > dirtyRect.minY {
             let minus = NSAttributedString(

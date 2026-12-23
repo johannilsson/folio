@@ -364,7 +364,8 @@ final class OpenPaneView: NSView {
         target: nil,
         action: nil
     )
-    /// The Open tab's filter, in a bar at the bottom as in Xcode's navigators: on, only the items about the file on screen.
+    /// The Open tab's filter, in a bar at the bottom as in Xcode's navigators: on, only the items about the file on
+    /// screen.
     private let filter = NSButton(title: "This file", target: nil, action: nil)
     /// How many items the Open tab shows, beside the filter.
     private let filterCount = PassthroughLabel(NSAttributedString(string: "", attributes: [:]))
@@ -629,7 +630,8 @@ final class OpenPaneView: NSView {
         empty.frame.origin = NSPoint(x: inset, y: below + 6)
     }
 
-    // The split view draws the divider beside it. The theme's paper, as behind the text, so its rows sit on it as cards.
+    // The split view draws the divider beside it. The theme's paper, as behind the text, so its rows sit on it as
+    // cards.
     override func draw(_ dirtyRect: NSRect) {
         AppConfig.color(\.background).setFill()
         bounds.fill()

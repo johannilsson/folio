@@ -270,7 +270,8 @@ final class PreviewView: NSView, AnnotationSurface {
         return open(run)
     }
 
-    /// Go ▸ Toggle Change: the run the caret is in (or the next one after it) opens, or closes; the others stay as they are.
+    /// Go ▸ Toggle Change: the run the caret is in (or the next one after it) opens, or closes; the others stay as they
+    /// are.
     func toggleChangeAtCaret() {
         if let run = runAtCaret() { toggleChange(run.id) }
     }
@@ -294,8 +295,8 @@ final class PreviewView: NSView, AnnotationSurface {
         return (spot.top, spot.bottom)
     }
 
-    /// After a change was kept: the next run nothing explains opens, from the one kept (at the displayed `location`) on,
-    /// and the one kept closes. With none left they all close.
+    /// After a change was kept: the next run nothing explains opens, from the one kept (at the displayed `location`)
+    /// on, and the one kept closes. With none left they all close.
     func openNextUnreviewed(after location: Int) -> (top: Double, bottom: Double)? {
         guard changes.unreviewed > 0, let run = changes.step(from: nil, caret: location, forward: true) else {
             openChanges = []
@@ -1141,8 +1142,8 @@ final class PreviewView: NSView, AnnotationSurface {
 }
 
 extension PreviewView {
-    /// Selects the next (or previous) match of `text` in what is on screen, wrapping round. Returns whether there is one.
-    /// A match in the preview of a suggestion is text that is not in the file: it is skipped.
+    /// Selects the next (or previous) match of `text` in what is on screen, wrapping round. Returns whether there is
+    /// one. A match in the preview of a suggestion is text that is not in the file: it is skipped.
     @discardableResult
     func find(_ text: String, backwards: Bool) -> Bool {
         TextSurface.find(text, backwards: backwards, in: textView) { [model] range in

@@ -17,7 +17,7 @@ public struct WordDiff: Equatable, Sendable {
             self.was = was
         }
 
-        public static func == (a: Self, b: Self) -> Bool { a.text == b.text && a.at == b.at }
+        public static func == (a: Removed, b: Removed) -> Bool { a.text == b.text && a.at == b.at }
     }
 
     /// The words taken out, in the order of the text.

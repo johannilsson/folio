@@ -85,7 +85,8 @@ final class EditorScrollView: NSScrollView {
     private var gutterExtent: CGFloat = 0
 
     /// Blurs the text that scrolls up under the toolbar, fading out below it.
-    /// Blurs over the toolbar, each stronger than the one below and fading out sooner, so the text blurs more and more towards the top.
+    /// Blurs over the toolbar, each stronger than the one below and fading out sooner, so the text blurs more and more
+    /// towards the top.
     private let toolbarBlurs = [
         ToolbarBlurView(radius: 0.5, tint: 0.04, solid: 0, end: 1),
         ToolbarBlurView(radius: 1.4, tint: 0, solid: 0.12, end: 1),
@@ -220,7 +221,8 @@ final class EditorScrollView: NSScrollView {
     /// Scroll so the lines at `top`...`bottom` (in the canvas's coordinates) are on screen, and with them
     /// `card`, an annotation's card, when both fit. The top margin is clear of the blur under the toolbar.
     func reveal(top: CGFloat, bottom: CGFloat, card: (top: CGFloat, bottom: CGFloat)? = nil) {
-        // The blur eases out 32 points below the toolbar (`layoutToolbarBlur`), which `visibleDocumentRect` starts under.
+        // The blur eases out 32 points below the toolbar (`layoutToolbarBlur`), which `visibleDocumentRect` starts
+        // under.
         let delta = CardLayout.revealDelta(
             anchor: (top, bottom),
             card: card,

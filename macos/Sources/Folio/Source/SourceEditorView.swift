@@ -290,7 +290,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     /// The runs of changes since the last commit, with what explains each (`PreviewChanges`).
     private(set) var runs = PreviewChanges.empty
 
-    /// The runs of changes (`PreviewChanges.Run.id`, as the preview's) opened in place: HEAD's lines are drawn between the file's.
+    /// The runs of changes (`PreviewChanges.Run.id`, as the preview's) opened in place: HEAD's lines are drawn between
+    /// the file's.
     var openChanges: Set<Int> = [] {
         didSet {
             guard openChanges != oldValue else { return }
@@ -311,7 +312,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         showOpenChanges()
     }
 
-    /// Go ▸ Toggle Change: the run the caret is in (or the next one after it) opens, or closes; the others stay as they are.
+    /// Go ▸ Toggle Change: the run the caret is in (or the next one after it) opens, or closes; the others stay as they
+    /// are.
     func toggleChangeAtCaret() {
         if let run = runAtCaret() { toggleChange(run.id) }
     }
@@ -569,7 +571,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         }
     }
 
-    /// The text's zoom changed (View ▸ Bigger Text…): the text is styled again at the new size, and the cards follow it.
+    /// The text's zoom changed (View ▸ Bigger Text…): the text is styled again at the new size, and the cards follow
+    /// it.
     func zoomChanged() {
         textView.typingAttributes = MarkdownHighlighter.typingAttributes(zoom: AppConfig.textZoom)
         textStyled()
@@ -583,8 +586,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     @discardableResult
     func layoutContent(width: CGFloat, minHeight: CGFloat) -> CGFloat {
         lastLayoutWidth = width
-        // Short of the right edge, where the comments pane starts, so that what is highlighted in a row (the caret's band,
-        // HEAD's lines, a change under the mouse) and the cards beside it are not too close.
+        // Short of the right edge, where the comments pane starts, so that what is highlighted in a row (the caret's
+        // band, HEAD's lines, a change under the mouse) and the cards beside it are not too close.
         let textWidth = max(100, width - Self.gutterWidth - Self.paneGap)
         textView.frame = NSRect(x: Self.gutterWidth, y: 0, width: textWidth, height: max(textView.frame.height, 1))
         // The width moves where a suggestion's text wraps.
