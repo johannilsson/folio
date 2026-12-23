@@ -75,8 +75,8 @@ protocol AnnotationSurface: AnyObject {
     func select(passage text: String, before: String) -> (top: Double, bottom: Double)?
     /// Saves pending edits, so accepting patches the text as it is on screen.
     func flush() async
-    /// The text changes only once the reloaded document arrives; flash it then.
-    func flashAfterReload(_ text: String)
+    /// The text changes only once the reloaded document arrives; flash it then. nil when there is nothing to flash.
+    func flashAfterReload(_ text: String?)
 
     // Inline cards (View ▸ Comments Inline), which sit in the text under the row their text ends in.
 
