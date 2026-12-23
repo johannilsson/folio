@@ -188,9 +188,12 @@ extension SelfTest {
             let box = self.button("save-edit", in: card)
             guard box != nil else { return false }
             // The text field is the edit box's; set what the reader typed and press Save.
-            func textView(_ view: NSView) -> GrowingTextView? {
+            @MainActor func textView(_ view: NSView) -> GrowingTextView? {
                 if let found = view as? GrowingTextView { return found }
-                return view.subviews.lazy.compactMap(textView).first
+                for subview in view.subviews {
+                    if let found = textView(subview) { return found }
+                }
+                return nil
             }
             let editor = card.subviews.compactMap { $0 as? EditBoxView }.first
             editor?.textView.string = "Reworded comment"

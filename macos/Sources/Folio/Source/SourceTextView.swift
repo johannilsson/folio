@@ -472,8 +472,8 @@ final class SourceTextView: NSTextView {
         let top = line.minY + layoutManager.location(forGlyphAt: glyph).y - own.location(forGlyphAt: 0).y
         let origin = NSPoint(x: line.minX + textContainerOrigin.x, y: top + textContainerOrigin.y)
         var lines: [NSRect] = []
-        let glyphs = NSRange(location: 0, length: own.numberOfGlyphs)
-        own.enumerateLineFragments(forGlyphRange: glyphs) { _, used, _, range, _ in
+        let ownGlyphs = NSRange(location: 0, length: own.numberOfGlyphs)
+        own.enumerateLineFragments(forGlyphRange: ownGlyphs) { _, used, _, range, _ in
             let start = lines.isEmpty ? x : 0
             let width = own.boundingRect(forGlyphRange: range, in: container).maxX - start
             lines.append(
