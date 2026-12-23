@@ -17,20 +17,29 @@ enum PreviewHTML {
         case image(Image, centered: Bool)
     }
 
+    /// A container whose end has not come yet, and whether it centres what is in it.
+    private struct Container {
+        let tag: String
+        let centered: Bool
+    }
+
     /// Tags that wrap content; the ones that only wrap (`picture`, `a`, `b`, ...) leave their content as it is,
     /// and `source` and `br` have none.
     private static let containers: Set<String> = ["p", "div", "center", "h1", "h2", "h3", "h4", "h5", "h6"]
     private static let transparent: Set<String> = ["picture", "a", "b", "strong", "i", "em", "span", "u"]
     private static let ignored: Set<String> = ["source", "br"]
 
+    private static let attribute = NSRegularExpression(
+        constant: #"([A-Za-z_:][-A-Za-z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))"#
+    )
+
     static func parse(_ html: String) -> [Element]? {
         var elements: [Element] = []
         var text = ""
-        /// The open containers: tag and whether it centres what is in it.
-        var open: [(tag: String, centered: Bool)] = []
+        var open: [Container] = []
         var index = html.startIndex
 
-        func centered() -> Bool { open.contains { $0.centered } }
+        func centered() -> Bool { open.contains(where: \.centered) }
         func flush() {
             let shown = collapse(decode(text))
             text = ""
@@ -74,7 +83,7 @@ enum PreviewHTML {
                     }
                     let style = (attributes["style"] ?? "").lowercased().filter { !$0.isWhitespace }
                     let centres = (attributes["align"] ?? "").lowercased() == "center" || style.contains("text-align:center")
-                    open.append((name, centres || name == "center"))
+                    open.append(Container(tag: name, centered: centres || name == "center"))
                 }
             } else if name == "img", !closing {
                 flush()
@@ -100,17 +109,11 @@ enum PreviewHTML {
     /// `name="value"` pairs of a tag, names in lower case; single quotes and bare values too.
     private static func attributes(_ string: String) -> [String: String] {
         var found: [String: String] = [:]
-        let pattern = #"([A-Za-z_:][-A-Za-z0-9_:.]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))"#
-        guard let expression = try? NSRegularExpression(pattern: pattern) else { return found }
-        let whole = NSRange(string.startIndex..., in: string)
-        expression.enumerateMatches(in: string, range: whole) { match, _, _ in
-            guard let match, let name = Range(match.range(at: 1), in: string) else { return }
-            for group in 2...4 {
-                if let value = Range(match.range(at: group), in: string) {
-                    found[string[name].lowercased()] = String(string[value])
-                    return
-                }
-            }
+        for match in attribute.matches(in: string, range: NSRange(string.startIndex..., in: string)) {
+            guard let name = Range(match.range(at: 1), in: string) else { continue }
+            // One group for each way to write the value.
+            let value = (2...4).lazy.compactMap { Range(match.range(at: $0), in: string) }.first
+            if let value { found[string[name].lowercased()] = String(string[value]) }
         }
         return found
     }

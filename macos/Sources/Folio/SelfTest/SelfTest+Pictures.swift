@@ -44,7 +44,7 @@ extension SelfTest {
         await snapshot("\(base)-cards.png")
 
         // Select a word the way a reader would: the Comment button over it, then the form.
-        await selectInPreview("Natural wine", length: 7)
+        selectInPreview("Natural wine", length: 7)
         _ = await until { !self.pane.adderIsHidden }
         try? await Task.sleep(nanoseconds: 500_000_000)
         await snapshot("\(base)-floater.png")
@@ -89,10 +89,10 @@ extension SelfTest {
             let editor = controller.window?.firstResponder as? NSText
             let editing = editor?.delegate === controller.findItem.searchField
             // Its text is laid out for the unfolded field, clear of the magnifier.
-            let laidOut = ((editor as? NSView)?.frame.width ?? 0) > 150 && ((editor as? NSView)?.frame.minX ?? 0) > 15
+            let laidOut = (editor?.frame.width ?? 0) > 150 && (editor?.frame.minX ?? 0) > 15
             if !(unfolded && editing && laidOut) {
                 print(
-                    "    unfolded \(unfolded) editing \(editing) editor \(String(describing: (editor as? NSView)?.frame)) field \(controller.findItem.searchField.frame)"
+                    "    unfolded \(unfolded) editing \(editing) editor \(String(describing: editor?.frame)) field \(controller.findItem.searchField.frame)"
                 )
             }
             return unfolded && editing && laidOut && controller.findExpanded
@@ -117,9 +117,9 @@ extension SelfTest {
         // Clearing the field (the clear button, deleting the text) keeps the cursor in it; Esc leaves it.
         let field = controller.findItem.searchField
         field.stringValue = "abc"
-        (field.delegate as? NSSearchFieldDelegate)?.searchFieldDidEndSearching?(field)
+        field.delegate?.searchFieldDidEndSearching?(field)
         field.stringValue = ""
-        (field.delegate as? NSSearchFieldDelegate)?.searchFieldDidEndSearching?(field)
+        field.delegate?.searchFieldDidEndSearching?(field)
         await check("clearing the search field keeps it open and focused") {
             try? await Task.sleep(nanoseconds: 500_000_000)
             return controller.findExpanded && (controller.window?.firstResponder as? NSText)?.delegate === field

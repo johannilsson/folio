@@ -96,7 +96,7 @@ public enum SidebarTree {
         let elsewhere =
             others
             .filter { $0.name == name && $0.checkout.repo == checkout.repo && $0.checkout.root != checkout.root }
-            .map { $0.checkout.label }
+            .map(\.checkout.label)
         let labels = Array(Set(elsewhere)).sorted()
         return labels.isEmpty ? name : "\(name) · also on \(labels.joined(separator: ", "))"
     }

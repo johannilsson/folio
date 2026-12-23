@@ -223,7 +223,7 @@ final class SelfTest {
     }
 
     /// Selects `length` characters of the preview from `start` characters into the first `needle`, as the reader would.
-    func selectInPreview(_ needle: String, from start: Int = 0, length: Int) async {
+    func selectInPreview(_ needle: String, from start: Int = 0, length: Int) {
         let at = (previewText as NSString).range(of: needle)
         guard at.location != NSNotFound else { return }
         controller.window?.makeFirstResponder(previewView.textView)

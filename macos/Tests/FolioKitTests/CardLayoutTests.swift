@@ -12,31 +12,31 @@ import Testing
 
     @Test func aCardSitsAtItsAnchorsTopMinusFour() {
         let stacked = CardLayout.stack([card(100)], end: 1000)
-        #expect(stacked.placed.map { $0.top } == [96])
+        #expect(stacked.placed.map(\.top) == [96])
         #expect(stacked.extent == (96 + 50 + 6 as CGFloat))
     }
 
     @Test func aCardThatWouldOverlapIsPushedDownSixBelowTheOneAbove() {
         let stacked = CardLayout.stack([card(100, order: 1, height: 80), card(120, order: 2, height: 30)], end: 1000)
-        #expect(stacked.placed.map { $0.top } == [96, 96 + 80 + 6] as [CGFloat])
+        #expect(stacked.placed.map(\.top) == [96, 96 + 80 + 6] as [CGFloat])
     }
 
     @Test func aCardWithRoomStaysAtItsAnchor() {
         let stacked = CardLayout.stack([card(100, order: 1, height: 20), card(300, order: 2)], end: 1000)
-        #expect(stacked.placed.map { $0.top } == [96, 296] as [CGFloat])
+        #expect(stacked.placed.map(\.top) == [96, 296] as [CGFloat])
     }
 
     @Test func cardsAreStackedInDocumentOrder() {
         // Given out of order: the one earlier in the document goes first, whatever its anchor's top.
         let stacked = CardLayout.stack([card(100, order: 5), card(200, order: 2)], end: 1000)
-        #expect(stacked.placed.map { $0.index } == [1, 0])
-        #expect(stacked.placed.map { $0.top } == [196, 196 + 50 + 6] as [CGFloat])
+        #expect(stacked.placed.map(\.index) == [1, 0])
+        #expect(stacked.placed.map(\.top) == [196, 196 + 50 + 6] as [CGFloat])
     }
 
     @Test func aCardNotFoundInTheDocumentIsParkedAfterTheText() {
         let stacked = CardLayout.stack([card(nil), card(100, order: 3)], end: 400)
-        #expect(stacked.placed.map { $0.index } == [1, 0])
-        #expect(stacked.placed.map { $0.top } == [96, 396] as [CGFloat])
+        #expect(stacked.placed.map(\.index) == [1, 0])
+        #expect(stacked.placed.map(\.top) == [96, 396] as [CGFloat])
     }
 
     @Test func nothingToStackReachesNowhere() {
@@ -53,7 +53,7 @@ import Testing
 
     @Test func anInlineCardSitsEightBelowItsRow() {
         let laid = CardLayout.inline([inline(40)], end: 1000)
-        #expect(laid.placed.map { $0.top } == [108])
+        #expect(laid.placed.map(\.top) == [108])
         // The text after the row starts 14 below the card: 108 + 50 + 14 = 172, where it started at 110.
         #expect(laid.room == [40: 62])
         #expect(laid.extent == 158)
@@ -61,15 +61,15 @@ import Testing
 
     @Test func cardsUnderOneRowStackSixApartInDocumentOrder() {
         let laid = CardLayout.inline([inline(40, order: 9, height: 30), inline(40, order: 3, height: 20)], end: 1000)
-        #expect(laid.placed.map { $0.index } == [1, 0])
-        #expect(laid.placed.map { $0.top } == [108, 108 + 20 + 6] as [CGFloat])
+        #expect(laid.placed.map(\.index) == [1, 0])
+        #expect(laid.placed.map(\.top) == [108, 108 + 20 + 6] as [CGFloat])
         #expect(laid.room == [40: 108 + 20 + 6 + 30 + 14 - 110 as CGFloat])
     }
 
     @Test func eachRowGetsItsOwnRoom() {
         let laid = CardLayout.inline([inline(90, bottom: 300, next: 310, order: 50), inline(40, order: 10)], end: 1000)
-        #expect(laid.placed.map { $0.index } == [1, 0])
-        #expect(laid.placed.map { $0.top } == [108, 308] as [CGFloat])
+        #expect(laid.placed.map(\.index) == [1, 0])
+        #expect(laid.placed.map(\.top) == [108, 308] as [CGFloat])
         #expect(laid.room == [40: 62, 90: 62])
     }
 
@@ -81,8 +81,8 @@ import Testing
 
     @Test func anInlineCardNotFoundIsParkedAfterTheText() {
         let laid = CardLayout.inline([inline(nil, height: 30), inline(nil, height: 40), inline(40)], end: 500)
-        #expect(laid.placed.map { $0.index } == [2, 0, 1])
-        #expect(laid.placed.map { $0.top } == [108, 508, 508 + 30 + 6] as [CGFloat])
+        #expect(laid.placed.map(\.index) == [2, 0, 1])
+        #expect(laid.placed.map(\.top) == [108, 508, 508 + 30 + 6] as [CGFloat])
         #expect(laid.room == [40: 62])
         #expect(laid.extent == (508 + 30 + 6 + 40 as CGFloat))
     }
@@ -94,7 +94,7 @@ import Testing
         // Half there: half the room above and below it, and its height so far.
         let half = CardLayout.InlineCard(row: CardLayout.Row(end: 40, bottom: 100, next: 110), order: 0, height: 25, presence: 0.5)
         let laid = CardLayout.inline([half], end: 1000)
-        #expect(laid.placed.map { $0.top } == [104])
+        #expect(laid.placed.map(\.top) == [104])
         #expect(laid.room == [40: 104 + 25 + 7 - 110 as CGFloat])
     }
 
@@ -103,7 +103,7 @@ import Testing
         let going = CardLayout.InlineCard(row: row, order: 1, height: 0, presence: 0)
         let staying = CardLayout.InlineCard(row: row, order: 2, height: 50, presence: 1)
         let laid = CardLayout.inline([going, staying], end: 1000)
-        #expect(laid.placed.map { $0.top } == [108, 108] as [CGFloat])
+        #expect(laid.placed.map(\.top) == [108, 108] as [CGFloat])
         #expect(laid.room == [40: 62])
     }
 
@@ -120,8 +120,7 @@ import Testing
 
     @Test func floatsBelowTheText() {
         let origin = CardLayout.floatingOrigin(
-            width: 280,
-            height: 100,
+            size: CGSize(width: 280, height: 100),
             left: 50,
             top: 1100,
             bottom: 1120,
@@ -133,8 +132,7 @@ import Testing
 
     @Test func flipsAboveNearTheBottomOfTheVisibleArea() {
         let origin = CardLayout.floatingOrigin(
-            width: 280,
-            height: 100,
+            size: CGSize(width: 280, height: 100),
             left: 50,
             top: 1500,
             bottom: 1520,
@@ -147,8 +145,7 @@ import Testing
     @Test func fittingNeitherWayStaysInsideWhatIsVisible() {
         // Text at the bottom of the window, too little room above as well.
         let tall = CardLayout.floatingOrigin(
-            width: 280,
-            height: 590,
+            size: CGSize(width: 280, height: 590),
             left: 50,
             top: 1500,
             bottom: 1590,
@@ -157,8 +154,7 @@ import Testing
         )
         #expect(tall.y == (1000 + 8 as CGFloat))
         let below = CardLayout.floatingOrigin(
-            width: 280,
-            height: 100,
+            size: CGSize(width: 280, height: 100),
             left: 50,
             top: 1050,
             bottom: 1580,
@@ -205,8 +201,7 @@ import Testing
 
     @Test func floatingStaysInsideTheTextColumn() {
         let right = CardLayout.floatingOrigin(
-            width: 280,
-            height: 100,
+            size: CGSize(width: 280, height: 100),
             left: 700,
             top: 1100,
             bottom: 1120,
@@ -215,8 +210,7 @@ import Testing
         )
         #expect(right.x == (800 - 280 - 8 as CGFloat))
         let left = CardLayout.floatingOrigin(
-            width: 280,
-            height: 100,
+            size: CGSize(width: 280, height: 100),
             left: 2,
             top: 1100,
             bottom: 1120,
@@ -225,8 +219,7 @@ import Testing
         )
         #expect(left.x == 8)
         let narrow = CardLayout.floatingOrigin(
-            width: 280,
-            height: 100,
+            size: CGSize(width: 280, height: 100),
             left: 50,
             top: 1100,
             bottom: 1120,
@@ -238,8 +231,7 @@ import Testing
 
     @Test func theCommentButtonIsCentredAboveTheSelection() {
         let origin = CardLayout.adderOrigin(
-            width: 98,
-            height: 32,
+            size: CGSize(width: 98, height: 32),
             left: 100,
             right: 300,
             top: 1200,
@@ -252,8 +244,7 @@ import Testing
 
     @Test func theCommentButtonGoesBelowWithNoRoomAbove() {
         let origin = CardLayout.adderOrigin(
-            width: 98,
-            height: 32,
+            size: CGSize(width: 98, height: 32),
             left: 100,
             right: 300,
             top: 1020,
@@ -266,8 +257,7 @@ import Testing
 
     @Test func theCommentButtonStaysInsideTheTextColumn() {
         let right = CardLayout.adderOrigin(
-            width: 98,
-            height: 32,
+            size: CGSize(width: 98, height: 32),
             left: 760,
             right: 800,
             top: 1200,
@@ -277,8 +267,7 @@ import Testing
         )
         #expect(right.x == (800 - 98 - 8 as CGFloat))
         let left = CardLayout.adderOrigin(
-            width: 98,
-            height: 32,
+            size: CGSize(width: 98, height: 32),
             left: 0,
             right: 10,
             top: 1200,

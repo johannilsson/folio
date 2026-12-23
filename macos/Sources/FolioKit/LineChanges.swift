@@ -39,7 +39,7 @@ public struct LineChanges: Equatable, Sendable {
     public let lineCount: Int
 
     /// No changes: a file outside git, or not committed yet.
-    public static let none = LineChanges(changes: [], lineCount: 0)
+    public static let empty = Self(changes: [], lineCount: 0)
 
     public init(changes: [LineChange], lineCount: Int) {
         self.changes = changes
@@ -211,6 +211,7 @@ public struct LineChanges: Equatable, Sendable {
 /// they are not there: Homebrew's, then the developer tools' and Xcode's own. Nil with none, and then
 /// there are no change marks.
 public enum GitBinary {
+    /// Where git may be, the best first.
     public static let candidates = [
         "/opt/homebrew/bin/git",
         "/usr/local/bin/git",

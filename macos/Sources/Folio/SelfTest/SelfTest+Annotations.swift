@@ -53,7 +53,7 @@ extension SelfTest {
         byPosition[0].replyBox.textView.didChangeText()
         byPosition[0].replyBox.submit()
         await check("sending a reply saves it, and the card shows it") {
-            let bodies: [String]? = self.pane.cards[commentID]?.annotation.replies?.map { $0.body }
+            let bodies: [String]? = self.pane.cards[commentID]?.annotation.replies?.map(\.body)
             let author = self.controller.currentStore.annotation(commentID)?.replies?.first?.author
             return bodies == ["It is, in the notes"] && author == "me" && byPosition[0].replyBox.textView.string.isEmpty
         }
@@ -65,7 +65,7 @@ extension SelfTest {
         await check("⌃↩ in a reply field posts the reply instead of accepting the annotation") {
             let leftAlone = !self.pane.handleKey(controlReturn)
             let posted = replyField.performKeyEquivalent(with: controlReturn)
-            let bodies = self.controller.currentStore.annotation(commentID)?.replies?.map { $0.body }
+            let bodies = self.controller.currentStore.annotation(commentID)?.replies?.map(\.body)
             return leftAlone && posted && bodies?.last == "Posted with the keyboard"
                 && self.controller.currentStore.annotation(commentID)?.resolved == false
         }
@@ -136,7 +136,9 @@ extension SelfTest {
 
         // Accepting with ⌃↩: the suggestion is applied to the text.
         _ = pane.handleKey(keyEvent("j", .control, code: 38))
-        while pane.focusedID != replaceID, pane.handleKey(keyEvent("j", .control, code: 38)) {}
+        while pane.focusedID != replaceID {
+            guard pane.handleKey(keyEvent("j", .control, code: 38)) else { break }
+        }
         await check("⌃↩ accepts the focused suggestion") {
             let handled = self.pane.handleKey(self.keyEvent("\r", .control, code: 36))
             let patched = await self.until { self.disk().contains("both the orchard") }
@@ -172,7 +174,8 @@ extension SelfTest {
             guard box != nil else { return false }
             // The text field is the edit box's; set what the reader typed and press Save.
             func textView(_ view: NSView) -> GrowingTextView? {
-                (view as? GrowingTextView) ?? view.subviews.lazy.compactMap(textView).first
+                if let found = view as? GrowingTextView { return found }
+                return view.subviews.lazy.compactMap(textView).first
             }
             let editor = card.subviews.compactMap { $0 as? EditBoxView }.first
             editor?.textView.string = "Reworded comment"
@@ -243,7 +246,7 @@ extension SelfTest {
         await check("a card opens a folio://annotation link and ignores other folio:// links") {
             let annotation = await clickedLinks(in: "[there](folio://annotation/ann_x?file=/tmp/a.md)", labelled: "there")
             let set = await clickedLinks(in: "[a set](folio://set/x)", labelled: "a set")
-            return annotation == [URL(string: "folio://annotation/ann_x?file=/tmp/a.md")!] && set == []
+            return annotation == [URL(string: "folio://annotation/ann_x?file=/tmp/a.md")!] && set?.isEmpty == true
         }
 
         // Agents write the ids: one with quotes and a backslash is an id like any other.
@@ -277,7 +280,7 @@ extension SelfTest {
         controller.window?.makeFirstResponder(sourceView.textView)
         func menuItemEnabled(_ title: String) -> Bool {
             guard let delegate = NSApp.delegate as? AppDelegate,
-                let edit = NSApp.mainMenu?.items.compactMap({ $0.submenu }).first(where: { $0.title == "Edit" }),
+                let edit = NSApp.mainMenu?.items.compactMap(\.submenu).first(where: { $0.title == "Edit" }),
                 let item = edit.item(withTitle: title)
             else { return true }
             return delegate.validateMenuItem(item)
@@ -296,7 +299,7 @@ extension SelfTest {
         _ = await until { !self.controller.sourceOn }
         await check("⌘Z in the preview after a switch leaves what was done in the source") {
             _ = self.pane.handleKey(self.keyEvent("z", .command, code: 6))
-            let bodies = store.annotation("modes")?.replies?.map { $0.body }
+            let bodies = store.annotation("modes")?.replies?.map(\.body)
             return bodies == ["Replied in the preview", "Replied in the source"]
         }
 
@@ -328,12 +331,12 @@ extension SelfTest {
         let textView = inSource ? sourceView.textView : previewView.textView
         let textResponder: NSResponder = textView
         // Selects `length` characters of "Natural wine" from `offset`, as the reader would.
-        func select(from offset: Int, length: Int) async {
+        func select(from offset: Int, length: Int) {
             let start = ((inSource ? sourceText : previewText) as NSString).range(of: "Natural wine").location
             textView.setSelectedRange(NSRange(location: start + offset, length: length))
         }
         // Whether the text being commented on is highlighted (the pending range).
-        func highlighted() async -> Bool {
+        func highlighted() -> Bool {
             let start = ((inSource ? sourceText : previewText) as NSString).range(of: "Natural wine").location
             return textView.layoutManager?.temporaryAttribute(.backgroundColor, atCharacterIndex: start, effectiveRange: nil) != nil
         }
@@ -348,7 +351,7 @@ extension SelfTest {
             }
             let label = (paneOpen ? "pane open" : "pane closed") + (inSource ? ", source" : "")
             controller.window?.makeFirstResponder(textResponder)
-            await select(from: 0, length: 7)
+            select(from: 0, length: 7)
             await check("selecting text shows the Comment button (\(label))") {
                 let shown = await self.until { self.pane.selection?.target == "Natural" && !self.pane.adderIsHidden }
                 if !shown {
@@ -377,7 +380,7 @@ extension SelfTest {
                     : (form.superview === self.controller.scrollHost.floatingHost && form.isFloating)
             }
             await check("the selected text stays highlighted while the form is open (\(label))") {
-                await highlighted()
+                highlighted()
             }
             // Esc cancels.
             _ = self.pane.handleKey(
@@ -395,12 +398,12 @@ extension SelfTest {
                 )!
             )
             await check("Escape cancels the form (\(label))") {
-                let stillHighlighted = await highlighted()
+                let stillHighlighted = highlighted()
                 return self.pane.form == nil && !stillHighlighted
             }
             // Send.
             controller.window?.makeFirstResponder(textResponder)
-            await select(from: 8, length: 4)
+            select(from: 8, length: 4)
             _ = await until { self.pane.selection?.target == "wine" && !self.pane.adderIsHidden }
             pane.pressCommentButton()
             pane.form?.field.textView.string = "From the form (\(label))"

@@ -55,7 +55,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     /// The file as last committed: the change marks compare the text with it.
     private let committed = CommittedCopy()
     /// How the text differs from `committed`, worked out again as it is typed.
-    private(set) var changes = LineChanges.none
+    private(set) var changes = LineChanges.empty
     /// Room after lines for the cards under them, when the cards are inline.
     private let room = InlineRoom()
     private let tables = TableScroller()
@@ -88,6 +88,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         addSubview(textView)
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override var isFlipped: Bool { true }
@@ -132,7 +133,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
             room.reset()
             tables.reset()
         }
-        textView.textStorage?.replaceCharacters(in: NSRange(location: 0, length: (textView.string as NSString).length), with: text)
+        textView.textStorage?.replaceCharacters(in: (textView.string as NSString).fullRange, with: text)
         textStyled()
         let length = (text as NSString).length
         textView.setSelectedRange(
@@ -221,12 +222,14 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         MarkdownHighlighter.apply(to: storage, zoom: AppConfig.textZoom)
         var starts = [0]
         let text = storage.string as NSString
-        let whole = NSRange(location: 0, length: text.length)
+        let whole = text.fullRange
         text.enumerateSubstrings(in: whole, options: [.byLines, .substringNotRequired]) { _, _, enclosing, _ in
             if enclosing.upperBound < text.length { starts.append(enclosing.upperBound) }
         }
         // A final newline starts one more (empty) line.
-        if text.length > 0, text.character(at: text.length - 1) == 0x0A, starts.last != text.length { starts.append(text.length) }
+        if text.length > 0, text.character(at: text.length - 1) == NSString.lineBreak, starts.last != text.length {
+            starts.append(text.length)
+        }
         lineNumbers.lineStarts = starts
         updateChanges()
         applyMarks()
@@ -257,8 +260,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
             )
             changes = runs.lineChanges(lineCount: LineChanges.lines(text).count)
         } else {
-            runs = .none
-            changes = .none
+            runs = .empty
+            changes = .empty
         }
         lineNumbers.changes = changes
         lineNumbers.states = runs.runs.map(\.state)
@@ -276,7 +279,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     }
     private var found = ChangeExplanations()
     /// The runs of changes since the last commit, with what explains each (`PreviewChanges`).
-    private(set) var runs = PreviewChanges.none
+    private(set) var runs = PreviewChanges.empty
 
     /// The runs of changes (`PreviewChanges.Run.id`, as the preview's) opened in place: HEAD's lines are drawn between the file's.
     var openChanges: Set<Int> = [] {
@@ -441,7 +444,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     func shownLocation(ofChange id: Int) -> Int? { runs.run(id: id)?.source.location }
 
     /// What to write down to mark the run `id` as reviewed (`PreviewChanges.reviewMark`).
-    func reviewMark(for id: Int) -> (contextBefore: String, target: String?)? {
+    func reviewMark(for id: Int) -> TextPlace? {
         runs.run(id: id).flatMap { PreviewChanges.reviewMark(of: $0, in: textView.string) }
     }
 
@@ -496,7 +499,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         for word in words where word.at > 0 && word.at <= storage.length { new[word.at - 1, default: 0] += textView.ghostWidth(word.text) }
         guard !new.isEmpty || !gaps.isEmpty else { return }
         storage.beginEditing()
-        storage.removeAttribute(.kern, range: NSRange(location: 0, length: storage.length))
+        storage.removeAttribute(.kern, range: storage.fullRange)
         for (index, width) in new { storage.addAttribute(.kern, value: width, range: NSRange(location: index, length: 1)) }
         storage.endEditing()
         let moved = new != gaps
@@ -633,8 +636,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         textView.suggestions = pending.compactMap { annotation in
             guard let range = ranges[annotation.id], let text = annotation.replacement, !text.isEmpty else { return nil }
             switch annotation.kind {
-            case .replace: return (range.upperBound, text, emphasized.contains(annotation.id), false)
-            case .insert: return (range.location, text, emphasized.contains(annotation.id), true)
+            case .replace: return .init(at: range.upperBound, text: text, strong: emphasized.contains(annotation.id), insert: false)
+            case .insert: return .init(at: range.location, text: text, strong: emphasized.contains(annotation.id), insert: true)
             default: return nil
             }
         }
@@ -725,7 +728,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         return (spot.top, spot.bottom)
     }
 
-    func flush() async {
+    func flush() {
         flushSave()
     }
 

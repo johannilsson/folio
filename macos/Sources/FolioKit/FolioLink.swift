@@ -24,31 +24,8 @@ public struct FolioLink: Equatable {
 
     /// The link `url` as the engine reads it (`folio_parse_link`); nil when it is not a `folio://` link.
     public init?(_ url: URL) {
-        guard let fields = try? Rust.parseLink(url.absoluteString) else { return nil }
-        self.init(fields: fields)
-    }
-
-    /// A link from the fields the engine gives it (`folio_parse_link`, `folio_references`).
-    init?(fields: [String: Any]) {
-        func value(_ name: String) -> String? {
-            (fields[name] as? String).flatMap { $0.isEmpty ? nil : $0 }
-        }
-        switch fields["kind"] as? String {
-        case "document":
-            target = .document
-        case "annotation":
-            guard let id = value("id") else { return nil }
-            target = .annotation(id)
-        case "passage":
-            guard let text = value("text") else { return nil }
-            target = .passage(text: text, before: value("before") ?? "")
-        default:
-            return nil
-        }
-        repo = value("repo")
-        branch = value("branch")
-        path = value("path")
-        file = value("file")
+        guard let link = try? Rust.parseLink(url.absoluteString) else { return nil }
+        self = link
     }
 
     /// A file that is open, as far as finding a link's target goes.
@@ -108,20 +85,15 @@ public struct FolioLink: Equatable {
             guard let annotation = (try? Sidecar.parse(sidecar))?.annotations.first(where: { $0.id == id && !$0.resolved }) else {
                 return false
             }
-            var item: [String: Any] = ["id": id, "context_before": annotation.contextBefore]
-            if let target = annotation.target { item["target"] = target }
-            return Self.anchors(item, in: markdown)
+            return Self.isFound(annotation.contextBefore, annotation.target, in: markdown)
         case .passage(let text, let before):
-            return Self.anchors(["id": "passage", "context_before": before, "target": text], in: markdown)
+            return Self.isFound(before, text, in: markdown)
         }
     }
 
-    private static func anchors(_ item: [String: Any], in markdown: String) -> Bool {
-        guard let data = try? JSONSerialization.data(withJSONObject: [item]),
-            let answer = try? Rust.anchor(doc: markdown, itemsJSON: String(decoding: data, as: UTF8.self), raw: true),
-            let entry = (try? JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [[String: Any]])?.first
-        else { return false }
-        return entry["char_from"] is NSNumber
+    private static func isFound(_ contextBefore: String, _ target: String?, in markdown: String) -> Bool {
+        let anchor = Rust.Anchor(id: "target", contextBefore: contextBefore, target: target)
+        return (try? Rust.anchor([anchor], in: markdown))?.isEmpty == false
     }
 
     /// What is said of a link whose file is there without its target: "Not found in token-refresh.md".
@@ -137,5 +109,35 @@ public struct FolioLink: Equatable {
         case .missing(let path): return "\(path) isn't in this checkout"
         case .unknown: return repo.map { "\($0) isn't in an open set" }
         }
+    }
+}
+
+/// A link as the engine gives it (`folio_parse_link`, `folio_references`).
+extension FolioLink: Decodable {
+    private enum CodingKeys: CodingKey {
+        case kind, id, text, before, repo, branch, path, file
+    }
+
+    private enum Kind: String, Decodable {
+        case document, annotation, passage
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(Kind.self, forKey: .kind) {
+        case .document:
+            target = .document
+        case .annotation:
+            target = .annotation(try container.decode(String.self, forKey: .id))
+        case .passage:
+            target = .passage(
+                text: try container.decode(String.self, forKey: .text),
+                before: try container.decodeIfPresent(String.self, forKey: .before) ?? ""
+            )
+        }
+        repo = try container.decodeIfPresent(String.self, forKey: .repo)
+        branch = try container.decodeIfPresent(String.self, forKey: .branch)
+        path = try container.decodeIfPresent(String.self, forKey: .path)
+        file = try container.decodeIfPresent(String.self, forKey: .file)
     }
 }

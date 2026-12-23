@@ -12,24 +12,33 @@ public enum CardMotion {
 
     /// A new card's room opening, a card growing for a reply or for its reply field.
     public static let open: TimeInterval = 0.34
-    /// A new card fades in once its room has started opening, and settles `settle` points down into place.
+    /// A new card fades in once its room has started opening.
     public static let fadeInDelay: TimeInterval = 0.07
+    /// A new card fading in.
     public static let fadeIn: TimeInterval = 0.26
+    /// How far a new card settles down into place while it fades in.
     public static let settle: CGFloat = 6
-    /// A card that goes fades out and drifts `drift` points aside, then its room closes.
+    /// A card that goes fading out.
     public static let fadeOut: TimeInterval = 0.2
+    /// How far aside a card that goes drifts while it fades out.
     public static let drift: CGFloat = 8
+    /// The room of a card that goes starts closing once the card has started fading.
     public static let closeDelay: TimeInterval = 0.12
+    /// The room of a card that goes closing.
     public static let close: TimeInterval = 0.3
-    /// An accepted card shows its check (drawn in `check`) for `acceptHold` before it goes.
+    /// The check of an accepted card being drawn.
     public static let check: TimeInterval = 0.24
+    /// How long an accepted card shows its check before it goes.
     public static let acceptHold: TimeInterval = 0.5
-    /// A new reply rises `replyRise` points and fades in, a moment after its card starts to grow.
+    /// A new reply fades in a moment after its card starts to grow.
     public static let replyDelay: TimeInterval = 0.08
+    /// A new reply fading in.
     public static let replyFade: TimeInterval = 0.28
+    /// How far a new reply rises into place while it fades in.
     public static let replyRise: CGFloat = 4
-    /// A new highlight paints across its words, then glows and settles.
+    /// A new highlight painting across its words.
     public static let ink: TimeInterval = 0.34
+    /// A new highlight glowing and settling, once it is painted.
     public static let glow: TimeInterval = 0.8
     /// A highlight under the mouse or in focus strengthens, or goes back.
     public static let emphasis: TimeInterval = 0.12
@@ -37,15 +46,17 @@ public enum CardMotion {
     public static let glide: TimeInterval = 0.38
     /// The card that opens next to the text, and the dot on an unseen card, fading.
     public static let pop: TimeInterval = 0.18
+    /// How far the card that opens next to the text moves into place while it fades in.
     public static let popDrift: CGFloat = 4
     /// With Reduce Motion, every change is a fade this long.
     public static let reducedFade: TimeInterval = 0.15
 
+    /// The most a window's motion clock moves on in the first frame after a motion starts.
+    public static let firstStep: TimeInterval = 1.0 / 30
     /// How far a window's motion clock moves on in a frame that took `elapsed` seconds. The first frame after
     /// a motion starts (`starting`) moves on at most `firstStep`: what starts a motion is often followed by
     /// work that keeps the window from drawing, and the motion waits for it rather than being a third done
     /// before it is seen. After that the clock keeps real time, so a slow frame does not slow the motion down.
-    public static let firstStep: TimeInterval = 1.0 / 30
     public static func clockStep(elapsed: TimeInterval, starting: Bool) -> TimeInterval {
         let elapsed = max(0, elapsed)
         return starting ? min(elapsed, firstStep) : elapsed
@@ -88,13 +99,16 @@ public enum CardMotion {
 
     // MARK: what each change looks like
 
-    /// A new card at `t` after it came: how much of its room is open (0 to 1), how opaque it is, and how
-    /// far above its place it is drawn.
+    /// What a new card looks like at one moment.
     public struct Arrival: Equatable {
+        /// How much of its room is open, 0 to 1.
         public var room: Double
+        /// How opaque it is.
         public var alpha: Double
+        /// How far from its place it is drawn: above it when negative.
         public var offset: CGFloat
 
+        /// A new card with `room` of its room open.
         public init(room: Double, alpha: Double, offset: CGFloat) {
             self.room = room
             self.alpha = alpha
@@ -102,6 +116,7 @@ public enum CardMotion {
         }
     }
 
+    /// A new card at `t` after it came.
     public static func arrival(_ t: TimeInterval, reduced: Bool = false) -> Arrival {
         if reduced { return Arrival(room: 1, alpha: easeOut(progress(t, duration: reducedFade)), offset: 0) }
         let fade = easeOut(progress(t, delay: fadeInDelay, duration: fadeIn))
@@ -113,15 +128,19 @@ public enum CardMotion {
         reduced ? reducedFade : max(open, fadeInDelay + fadeIn)
     }
 
-    /// A card that went at `t` after it did: how far its check is drawn (accepted only, 0 to 1), how opaque
-    /// it is, how far aside it has drifted, and how much of its room is left (1 to 0).
+    /// What a card that went looks like at one moment.
     public struct Departure: Equatable {
+        /// How far its check is drawn, 0 to 1; only an accepted card has one.
         public var check: Double
+        /// How opaque it is.
         public var alpha: Double
+        /// How far aside it has drifted.
         public var drift: CGFloat
+        /// How much of its room is left, 1 to 0.
         public var room: Double
     }
 
+    /// A card that went, at `t` after it did.
     public static func departure(_ t: TimeInterval, accepted: Bool, reduced: Bool = false) -> Departure {
         let hold = accepted ? acceptHold : 0
         let checked = accepted ? easeOut(progress(t, duration: reduced ? 0 : check)) : 0
@@ -153,6 +172,7 @@ public enum CardMotion {
         return (fade, replyRise * CGFloat(1 - fade))
     }
 
+    /// How long a new reply moves.
     public static func replyLength(reduced: Bool = false) -> TimeInterval {
         reduced ? reducedFade : max(open, replyDelay + replyFade)
     }
@@ -166,6 +186,7 @@ public enum CardMotion {
         return (covered, 1 + 0.6 * (1 - easeInOut(glowing)))
     }
 
+    /// How long a new highlight moves.
     public static func inkLength(reduced: Bool = false) -> TimeInterval {
         reduced ? reducedFade : ink + glow
     }
@@ -206,9 +227,9 @@ public enum CardMotion {
     /// What changed from `old` to `new`, every annotation of the file (resolved ones too, which say how
     /// one left).
     public static func changes(from old: [Annotation], to new: [Annotation]) -> Changes {
-        let before = Dictionary(old.pending.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let after = Dictionary(new.pending.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
-        let all = Dictionary(new.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let before = old.pending.byID
+        let after = new.pending.byID
+        let all = new.byID
         var changes = Changes()
         for id in after.keys where before[id] == nil { changes.added.insert(id) }
         for id in before.keys where after[id] == nil {
@@ -232,7 +253,7 @@ public enum CardMotion {
     /// The annotations with something new from someone else (an agent): new ones not written here, and
     /// those with a new reply not written here. Their cards get a dot until the reader looks at them.
     public static func unseen(_ changes: Changes, in annotations: [Annotation]) -> Set<String> {
-        let byID = Dictionary(annotations.map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first })
+        let byID = annotations.byID
         var unseen: Set<String> = []
         for id in changes.added where byID[id].map({ $0.source != "local" }) == true { unseen.insert(id) }
         for (id, entries) in changes.replied {

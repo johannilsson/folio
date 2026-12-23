@@ -20,7 +20,7 @@ struct ChangeExplanations {
         let edits: [Annotation] = suggestions.compactMap { annotation in
             guard let edit = annotation.acceptedEdit else { return nil }
             var item = annotation
-            item.target = edit.text
+            item.target = edit.target
             return item
         }
         if !edits.isEmpty {

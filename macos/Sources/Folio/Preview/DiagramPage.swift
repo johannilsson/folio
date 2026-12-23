@@ -18,12 +18,14 @@ final class DiagramPage: NSObject, WKNavigationDelegate {
     /// The diagram as a picture, in a theme (`Theme.id`) and a light or dark look, or nil when it does not draw.
     func render(_ code: String, dark: Bool, theme: String) async -> NSImage? {
         let before = last
-        let job = Task { @MainActor [self] () -> NSImage? in
+        var image: NSImage?
+        let job = Task { @MainActor in
             await before?.value
-            return await draw(code, dark: dark, theme: theme)
+            image = await draw(code, dark: dark, theme: theme)
         }
-        last = Task { _ = await job.value }
-        return await job.value
+        last = job
+        await job.value
+        return image
     }
 
     /// The coloured pieces of `code` in `language`: UTF-16 ranges of the code and their highlight.js

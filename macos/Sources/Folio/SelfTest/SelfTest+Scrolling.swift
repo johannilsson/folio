@@ -172,7 +172,7 @@ extension SelfTest {
         // A selection right after a code block: its context is the rendered text, without the code.
         replaceFile("# Code\n\nIntro text.\n\n```js\nlet a = 1\n```\n\nAfter the code block here.\n")
         _ = await until(seconds: 8) { self.previewText.contains("After the code block") }
-        await selectInPreview("After the code block", from: 10, length: 10)
+        selectInPreview("After the code block", from: 10, length: 10)
         await check("the context of a selection after a code block leaves the code out, and anchors") {
             guard await self.until(seconds: 5, { self.pane.selection?.target == "code block" }),
                 let context = self.pane.selection?.contextBefore, context == "CodeIntro text.After the "
@@ -255,8 +255,9 @@ extension SelfTest {
             // mouseDown tracks until the button comes up, with a timer driving the autoscroll
             // while it is held outside: the events arrive over time, as a held mouse's would.
             // The main thread is inside that loop, so another thread posts them.
-            let drags = (0..<10).compactMap { _ in mouse(.leftMouseDragged, at: outside) }
-            let up = mouse(.leftMouseUp, at: outside)
+            // `postEvent` may be called from any thread, and the events are only handed over.
+            nonisolated(unsafe) let drags = (0..<10).compactMap { _ in mouse(.leftMouseDragged, at: outside) }
+            nonisolated(unsafe) let up = mouse(.leftMouseUp, at: outside)
             DispatchQueue.global().async {
                 for drag in drags {
                     Thread.sleep(forTimeInterval: 0.06)

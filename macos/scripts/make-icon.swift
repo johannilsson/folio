@@ -5,7 +5,7 @@
 // on its corner, on a purple rounded square: the markdown file plus its annotations.
 import AppKit
 
-let master: CGFloat = 1024
+let canvas: CGFloat = 1024
 
 func rgb(_ hex: UInt32, _ alpha: CGFloat = 1) -> CGColor {
     CGColor(
@@ -19,6 +19,9 @@ func rgb(_ hex: UInt32, _ alpha: CGFloat = 1) -> CGColor {
 func roundedRect(_ rect: CGRect, _ radius: CGFloat) -> CGPath {
     CGPath(roundedRect: rect, cornerWidth: radius, cornerHeight: radius, transform: nil)
 }
+
+// A script run by hand: what cannot be made ends it.
+// swiftlint:disable force_unwrapping
 
 /// Draws the icon on a 1024-point canvas; the caller scales the context for other sizes.
 func draw(_ c: CGContext) {
@@ -66,14 +69,14 @@ func draw(_ c: CGContext) {
     c.addPath(roundedRect(CGRect(x: left - 6, y: 566, width: 232, height: 44), 12))
     c.setFillColor(rgb(0xfcd34d))
     c.fillPath()
-    let lines: [(y: CGFloat, x: CGFloat, width: CGFloat)] = [
-        (626, left, fullWidth),
-        (576, left + 242, fullWidth - 242),  // the rest of the highlighted line
-        (526, left, fullWidth),
-        (476, left, 214),
+    let lines = [
+        CGRect(x: left, y: 626, width: fullWidth, height: 26),
+        CGRect(x: left + 242, y: 576, width: fullWidth - 242, height: 26),  // the rest of the highlighted line
+        CGRect(x: left, y: 526, width: fullWidth, height: 26),
+        CGRect(x: left, y: 476, width: 214, height: 26),
     ]
     for line in lines {
-        c.addPath(roundedRect(CGRect(x: line.x, y: line.y, width: line.width, height: 26), 13))
+        c.addPath(roundedRect(line, 13))
         c.setFillColor(rgb(0xc9c3e3))
         c.fillPath()
     }
@@ -116,11 +119,13 @@ func png(size: Int) -> Data {
         bitsPerPixel: 0
     )!
     let context = NSGraphicsContext(bitmapImageRep: rep)!
-    context.cgContext.scaleBy(x: CGFloat(size) / master, y: CGFloat(size) / master)
+    context.cgContext.scaleBy(x: CGFloat(size) / canvas, y: CGFloat(size) / canvas)
     context.cgContext.interpolationQuality = .high
     draw(context.cgContext)
     return rep.representation(using: .png, properties: [:])!
 }
+
+// swiftlint:enable force_unwrapping
 
 let output = URL(
     fileURLWithPath: CommandLine.arguments.count > 1

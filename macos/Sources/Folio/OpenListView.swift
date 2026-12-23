@@ -114,6 +114,7 @@ private final class OpenItemRowView: NSView {
         setAccessibilityLabel(entry.item.text)
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override var isFlipped: Bool { true }
@@ -262,6 +263,7 @@ private final class ReferenceRowView: NSView {
         setAccessibilityLabel("\(backlink.page), \(backlink.context)")
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override var isFlipped: Bool { true }
@@ -397,6 +399,7 @@ final class OpenPaneView: NSView {
         rebuild()
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override var isFlipped: Bool { true }

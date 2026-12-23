@@ -12,7 +12,7 @@ final class LineNumberView: NSView {
     }
 
     /// How the text differs from its last commit (`LineChanges`): what the marks show.
-    var changes = LineChanges.none {
+    var changes = LineChanges.empty {
         didSet { if changes != oldValue { needsDisplay = true } }
     }
 
@@ -69,12 +69,12 @@ final class LineNumberView: NSView {
         let point = convert(event.locationInWindow, from: nil)
         guard point.x >= bounds.width - 22, let textView, let layoutManager = textView.layoutManager,
             let container = textView.textContainer,
-            textView.string.utf16.count > 0
+            !textView.string.isEmpty
         else {
             onHoverChange?(nil)
             return
         }
-        if let frame = textView.removedFrames().first(where: { point.y >= $0.top && point.y < $0.top + $0.height }) {
+        if let frame = textView.removedFrames().first(where: { $0.contains(y: point.y) }) {
             onHoverChange?(frame.block.id)
             return
         }
@@ -92,11 +92,11 @@ final class LineNumberView: NSView {
 
     override func mouseDown(with event: NSEvent) {
         guard let textView, let layoutManager = textView.layoutManager, let container = textView.textContainer,
-            textView.string.utf16.count > 0
+            !textView.string.isEmpty
         else { return }
         let pointY = convert(event.locationInWindow, from: nil).y
         // HEAD's lines of an open change are not text: a tap on them closes their change.
-        if let frame = textView.removedFrames().first(where: { pointY >= $0.top && pointY < $0.top + $0.height }) {
+        if let frame = textView.removedFrames().first(where: { $0.contains(y: pointY) }) {
             onToggleChange?(frame.block.id)
             return
         }
@@ -141,7 +141,7 @@ final class LineNumberView: NSView {
             let characters = layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
             let startsLine =
                 characters.location == 0
-                || (textView.string as NSString).character(at: characters.location - 1) == 0x0A
+                || (textView.string as NSString).character(at: characters.location - 1) == NSString.lineBreak
             // The text's own lines, not the room under them for inline cards.
             let used = NSRect(x: 0, y: usedRect.minY + origin.y, width: 0, height: usedRect.height)
             // What is drawn under the line (a suggestion's text that wraps past it) is part of the change's bar.
@@ -204,7 +204,7 @@ final class LineNumberView: NSView {
                 height: (barBottom ?? bottom) - top - gapTop - gapBottom
             ).fill()
         }
-        /// A short dash across the bar's place where lines were taken out.
+        // A short dash across the bar's place where lines were taken out.
         func wedge(at y: CGFloat) {
             AnnotationStyle.bar(.deleted).setFill()
             NSBezierPath(roundedRect: NSRect(x: x - 4, y: y - 1, width: 6, height: 2), xRadius: 1, yRadius: 1).fill()

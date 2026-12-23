@@ -40,19 +40,18 @@ public struct WikiLink: Equatable {
     }
 }
 
+/// `[[page]]`, `[[page#heading]]` and `[[page|words]]` in a text, and what they lead to.
 public enum WikiLinks {
-    private static let pattern = try! NSRegularExpression(
-        pattern: "\\[\\[([^\\[\\]\\n|#]+)(?:#([^\\[\\]\\n|]+))?(?:\\|([^\\[\\]\\n]+))?\\]\\]"
-    )
+    private static let pattern = NSRegularExpression(constant: #"\[\[([^\[\]\n|#]+)(?:#([^\[\]\n|]+))?(?:\|([^\[\]\n]+))?\]\]"#)
 
     /// The links in `text`, with where each is (UTF-16, brackets included), in order.
     public static func find(in text: String) -> [(range: NSRange, link: WikiLink)] {
-        let whole = NSRange(location: 0, length: (text as NSString).length)
-        return pattern.matches(in: text, range: whole).compactMap { match in
+        let string = text as NSString
+        return pattern.matches(in: text, range: string.fullRange).compactMap { match in
             func group(_ index: Int) -> String? {
                 let range = match.range(at: index)
                 guard range.location != NSNotFound else { return nil }
-                let value = (text as NSString).substring(with: range).trimmingCharacters(in: .whitespaces)
+                let value = string.substring(with: range).trimmingCharacters(in: .whitespaces)
                 return value.isEmpty ? nil : value
             }
             guard let name = group(1) else { return nil }

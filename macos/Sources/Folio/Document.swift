@@ -13,8 +13,13 @@ final class Document {
     let file: URL
     let sidecar: URL
 
-    /// Called with "md:changed" or "folio:changed" when the file or its sidecar changed on disk.
-    var onEvent: ((String) -> Void)?
+    /// What changed on disk.
+    enum Event {
+        case fileChanged, sidecarChanged
+    }
+
+    /// Called when the file or its sidecar changed on disk.
+    var onEvent: ((Event) -> Void)?
 
     private struct Stamp: Equatable {
         var modified: Date?
@@ -70,10 +75,10 @@ final class Document {
         let result = try Rust.accept(doc: readFile(), sidecarJSON: readSidecar(), id: id)
         if let patched = result.doc {
             try writeFile(patched)
-            onEvent?("md:changed")
+            onEvent?(.fileChanged)
         }
         try writeSidecar(result.sidecar)
-        onEvent?("folio:changed")
+        onEvent?(.sidecarChanged)
     }
 
     /// Unresolved annotations, for the file menu badge.
@@ -100,12 +105,12 @@ final class Document {
         let nowFile = Self.stamp(file)
         if nowFile != fileStamp {
             fileStamp = nowFile
-            onEvent?("md:changed")
+            onEvent?(.fileChanged)
         }
         let nowSidecar = Self.stamp(sidecar)
         if nowSidecar != sidecarStamp {
             sidecarStamp = nowSidecar
-            onEvent?("folio:changed")
+            onEvent?(.sidecarChanged)
         }
     }
 

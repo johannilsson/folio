@@ -20,6 +20,7 @@ final class ChangesPill: NSButton {
         toolTip = "Open the next change since the last commit"
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     private static func title(_ count: Int) -> NSAttributedString {

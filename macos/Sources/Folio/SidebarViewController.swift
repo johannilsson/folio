@@ -6,12 +6,12 @@ import FolioKit
 /// The repo headings can be dragged to reorder the groups.
 final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTableViewDelegate, NSMenuDelegate {
     private enum Row {
-        /// A checkout's heading, or a set folder's (`folded` non-nil: clicking it folds or
-        /// unfolds the whole folder; its title is the folder's group).
-        case header(String, folded: Bool?)
-        /// A subfolder of one of the set's folders (`group`), at `path` in it; `depth` 1 is
-        /// directly in it. Clicking it folds or unfolds its files.
-        case folder(name: String, group: String, path: String, depth: Int, collapsed: Bool)
+        /// A checkout's heading.
+        case checkout(String)
+        /// The heading of one of the set's folders, by its group. Clicking it folds or unfolds the whole folder.
+        case setFolder(String, folded: Bool)
+        /// A folder in one of the set's folders. Clicking it folds or unfolds its files.
+        case subfolder(Subfolder)
         /// `depth` is how far below its set folder a file is (0 for a file added on its own).
         case file(id: String, name: String, pending: Int, depth: Int)
 
@@ -19,6 +19,16 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
             if case .file(let id, _, _, _) = self { return id }
             return nil
         }
+    }
+
+    private struct Subfolder {
+        let name: String
+        /// The set folder it is in, and where in it.
+        let group: String
+        let path: String
+        /// 1 is directly in the set folder.
+        let depth: Int
+        let folded: Bool
     }
 
     private let workspace: Workspace
@@ -54,18 +64,27 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         super.init(nibName: nil, bundle: nil)
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     // MARK: what the tests look at
 
     var fileIDs: [String] { rows.compactMap(\.fileID) }
-    var headerTitles: [String] { rows.compactMap { if case .header(let title, _) = $0 { return title } else { return nil } } }
-    var folderTitles: [String] { rows.compactMap { if case .folder(let name, _, _, _, _) = $0 { return name } else { return nil } } }
+    var headerTitles: [String] {
+        rows.compactMap {
+            switch $0 {
+            case .checkout(let title), .setFolder(let title, _): return title
+            case .subfolder, .file: return nil
+            }
+        }
+    }
+    var folderTitles: [String] { rows.compactMap { if case .subfolder(let folder) = $0 { return folder.name } else { return nil } } }
     /// The folded set folders and subfolders, by name.
     var collapsedTitles: [String] {
         rows.compactMap {
             switch $0 {
-            case .folder(let name, _, _, _, true), .header(let name, true?): return name
+            case .setFolder(let name, folded: true): return name
+            case .subfolder(let folder) where folder.folded: return folder.name
             default: return nil
             }
         }
@@ -184,9 +203,9 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         var next: [Row] = []
         var root: URL?
         for entry in picked {
-            if multiRoot && entry.root != root {
+            if multiRoot, entry.root != root {
                 root = entry.root
-                next.append(.header(headings[entry.root.path] ?? entry.group, folded: nil))
+                next.append(.checkout(headings[entry.root.path] ?? entry.group))
             }
             next.append(.file(id: entry.document.id, name: entry.name, pending: entry.document.pendingCount(), depth: 0))
         }
@@ -196,11 +215,11 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
             let name = inFolders[start].group
             let end = inFolders[start...].firstIndex { $0.group != name } ?? inFolders.endIndex
             let files = Array(inFolders[start..<end])
-            next.append(.header(name, folded: collapsed[name]?.contains("") == true))
+            next.append(.setFolder(name, folded: collapsed[name]?.contains("") == true))
             for row in SidebarTree.rows(files.map(\.name), collapsed: collapsed[name] ?? []) {
                 switch row {
                 case .folder(let folder, let path, let depth, let folded):
-                    next.append(.folder(name: folder, group: name, path: path, depth: depth, collapsed: folded))
+                    next.append(.subfolder(Subfolder(name: folder, group: name, path: path, depth: depth, folded: folded)))
                 case .file(let index, let file, let depth):
                     let entry = files[index]
                     next.append(.file(id: entry.document.id, name: file, pending: entry.document.pendingCount(), depth: depth))
@@ -227,8 +246,8 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     func toggleFolder(named name: String) {
         for row in rows {
             switch row {
-            case .folder(name, let group, let path, _, _): return toggleFolder(group: group, path: path)
-            case .header(name, _?): return toggleFolder(group: name, path: "")
+            case .subfolder(let folder) where folder.name == name: return toggleFolder(group: folder.group, path: folder.path)
+            case .setFolder(name, _): return toggleFolder(group: name, path: "")
             default: continue
             }
         }
@@ -237,8 +256,8 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     @objc private func rowClicked() {
         guard table.clickedRow >= 0 else { return }
         switch rows[table.clickedRow] {
-        case .folder(_, let group, let path, _, _): toggleFolder(group: group, path: path)
-        case .header(let group, _?): toggleFolder(group: group, path: "")
+        case .subfolder(let folder): toggleFolder(group: folder.group, path: folder.path)
+        case .setFolder(let group, _): toggleFolder(group: group, path: "")
         default: break
         }
     }
@@ -281,9 +300,9 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         notice.isHidden = false
         setBottomInset(96)
         DispatchQueue.main.asyncAfter(deadline: .now() + 8) { [weak self] in
-            guard let self, self.noticeShown == shown else { return }
-            self.notice.isHidden = true
-            self.setBottomInset(52)
+            guard let self, noticeShown == shown else { return }
+            notice.isHidden = true
+            setBottomInset(52)
         }
     }
 
@@ -300,19 +319,17 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         onSelect?(id)
     }
 
-    /// A repo heading: set folders have headings too, but they are not groups of the set's files.
-    private func isHeader(_ row: Int) -> Bool {
-        if case .header(_, nil) = rows[row] { return true }
-        return false
+    /// The heading of a checkout: only these are dragged, as set folders are not groups of the set's files.
+    private func checkout(at row: Int) -> String? {
+        if case .checkout(let title) = rows[row] { return title }
+        return nil
     }
 
     /// What dropping the heading of `group` above `row` (a heading, or the end of the list) does.
     func moveGroup(_ group: String, toRow row: Int) {
-        let titles = rows.indices.filter(isHeader).compactMap { i -> String? in
-            if case .header(let title, _) = rows[i] { return title } else { return nil }
-        }
+        let titles = rows.indices.compactMap(checkout(at:))
         guard let from = titles.firstIndex(of: group) else { return }
-        let before = (0..<min(row, rows.count)).filter(isHeader).count
+        let before = (0..<min(row, rows.count)).compactMap(checkout(at:)).count
         let to = before > from ? before - 1 : before
         if to != from { onMoveGroup?(group, to) }
     }
@@ -320,7 +337,7 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     // MARK: NSTableViewDataSource / Delegate
 
     func tableView(_ tableView: NSTableView, pasteboardWriterForRow row: Int) -> NSPasteboardWriting? {
-        guard case .header(let title, nil) = rows[row] else { return nil }
+        guard let title = checkout(at: row) else { return nil }
         let item = NSPasteboardItem()
         item.setString(title, forType: Self.groupType)
         return item
@@ -336,7 +353,7 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
             info.draggingPasteboard.string(forType: Self.groupType) != nil
         else { return [] }
         // A group goes between groups: above the next heading, or at the end of the list.
-        let target = (min(row, rows.count)..<rows.count).first(where: isHeader) ?? rows.count
+        let target = (min(row, rows.count)..<rows.count).first { checkout(at: $0) != nil } ?? rows.count
         tableView.setDropRow(target, dropOperation: .above)
         return .move
     }
@@ -356,8 +373,8 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
 
     func tableView(_ tableView: NSTableView, heightOfRow row: Int) -> CGFloat {
         switch rows[row] {
-        case .header: return 36
-        case .folder: return 26
+        case .checkout, .setFolder: return 36
+        case .subfolder: return 26
         case .file: return tableView.rowHeight
         }
     }
@@ -367,8 +384,10 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     }
 
     func tableView(_ tableView: NSTableView, isGroupRow row: Int) -> Bool {
-        if case .header = rows[row] { return true }
-        return false
+        switch rows[row] {
+        case .checkout, .setFolder: return true
+        case .subfolder, .file: return false
+        }
     }
 
     func tableView(_ tableView: NSTableView, shouldSelectRow row: Int) -> Bool {
@@ -377,110 +396,121 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         switch rows[row] {
-        case .header(let title, let folded):
-            let label = NSTextField(labelWithString: title)
-            label.font = .systemFont(ofSize: 11, weight: .semibold)
-            label.textColor = .secondaryLabelColor
-            // Repo folder names can be long: cut them short rather than run into the edge.
-            label.lineBreakMode = .byTruncatingTail
-            label.toolTip = title
-            label.setContentCompressionResistancePriority(.init(1), for: .horizontal)
-            let cell = NSTableCellView()
-            cell.textField = label
-            label.translatesAutoresizingMaskIntoConstraints = false
-            cell.addSubview(label)
-            // Indented to line up with the file icons below, and sitting near the bottom of its
-            // row so there is air above the heading and it stays close to its own files.
-            NSLayoutConstraint.activate([
-                label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 22),
-                label.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor, constant: -12),
-                label.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -4),
-            ])
-            // A set folder's heading folds the folder: its chevron sits in the indent before it.
-            if let folded {
-                let chevron = Self.chevron(folded: folded)
-                chevron.translatesAutoresizingMaskIntoConstraints = false
-                cell.addSubview(chevron)
-                NSLayoutConstraint.activate([
-                    chevron.trailingAnchor.constraint(equalTo: label.leadingAnchor, constant: -4),
-                    chevron.centerYAnchor.constraint(equalTo: label.centerYAnchor),
-                ])
-            }
-            return cell
-
-        case .folder(let name, _, _, let depth, let folded):
-            let chevron = Self.chevron(folded: folded)
-            let icon = NSImageView(image: NSImage(systemSymbolName: "folder", accessibilityDescription: nil) ?? NSImage())
-            icon.contentTintColor = .secondaryLabelColor
-            icon.setContentHuggingPriority(.required, for: .horizontal)
-            let label = NSTextField(labelWithString: name)
-            label.textColor = .secondaryLabelColor
-            label.lineBreakMode = .byTruncatingMiddle
-            label.toolTip = name
-            label.setContentCompressionResistancePriority(.init(1), for: .horizontal)
-            let stack = NSStackView(views: [chevron, icon, label])
-            stack.orientation = .horizontal
-            stack.spacing = 4
-            stack.alignment = .centerY
-            let cell = NSTableCellView()
-            stack.translatesAutoresizingMaskIntoConstraints = false
-            cell.addSubview(stack)
-            NSLayoutConstraint.activate([
-                stack.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: Self.indent * CGFloat(depth - 1)),
-                stack.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor),
-                stack.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            ])
-            return cell
-
-        case .file(let id, let name, let pending, let depth):
-            let icon = NSImageView(image: NSImage(systemSymbolName: "doc.text", accessibilityDescription: nil) ?? NSImage())
-            icon.contentTintColor = .secondaryLabelColor
-            icon.setContentHuggingPriority(.required, for: .horizontal)
-            let label = NSTextField(labelWithString: name)
-            label.lineBreakMode = .byTruncatingMiddle
-            label.toolTip = name
-            label.setContentCompressionResistancePriority(.init(1), for: .horizontal)
-
-            let count = NSTextField(labelWithString: pending > 0 ? String(pending) : "")
-            count.font = .systemFont(ofSize: 11, weight: .medium)
-            count.textColor = .secondaryLabelColor
-            count.isHidden = pending == 0
-            count.toolTip = "\(pending) pending"
-            count.setContentHuggingPriority(.required, for: .horizontal)
-
-            // New since the window opened, or changed since the reader last looked at it.
-            let marked = NSTextField(labelWithString: "")
-            marked.textColor = AnnotationStyle.accent
-            switch mark(id) {
-            case .new?:
-                marked.stringValue = "NEW"
-                marked.font = .systemFont(ofSize: 9, weight: .bold)
-                marked.toolTip = "Added since the window opened"
-            case .changed?:
-                marked.stringValue = "●"
-                marked.font = .systemFont(ofSize: 8)
-                marked.toolTip = "Changed on disk"
-            case nil:
-                marked.isHidden = true
-            }
-            marked.setContentHuggingPriority(.required, for: .horizontal)
-
-            let stack = NSStackView(views: [icon, label, marked, count])
-            stack.orientation = .horizontal
-            stack.spacing = 6
-            stack.alignment = .centerY
-            let cell = NSTableCellView()
-            cell.textField = label
-            cell.imageView = icon
-            stack.translatesAutoresizingMaskIntoConstraints = false
-            cell.addSubview(stack)
-            NSLayoutConstraint.activate([
-                stack.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: Self.indent * CGFloat(depth)),
-                stack.trailingAnchor.constraint(equalTo: cell.trailingAnchor),
-                stack.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
-            ])
-            return cell
+        case .checkout(let title): return headingCell(title).cell
+        case .setFolder(let title, let folded): return setFolderCell(title, folded: folded)
+        case .subfolder(let folder): return subfolderCell(folder)
+        case .file(let id, let name, let pending, let depth): return fileCell(id: id, name: name, pending: pending, depth: depth)
         }
+    }
+
+    private func headingCell(_ title: String) -> (cell: NSTableCellView, label: NSTextField) {
+        let label = NSTextField(labelWithString: title)
+        label.font = .systemFont(ofSize: 11, weight: .semibold)
+        label.textColor = .secondaryLabelColor
+        // Repo folder names can be long: cut them short rather than run into the edge.
+        label.lineBreakMode = .byTruncatingTail
+        label.toolTip = title
+        label.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+        let cell = NSTableCellView()
+        cell.textField = label
+        label.translatesAutoresizingMaskIntoConstraints = false
+        cell.addSubview(label)
+        // Indented to line up with the file icons below, and sitting near the bottom of its
+        // row so there is air above the heading and it stays close to its own files.
+        NSLayoutConstraint.activate([
+            label.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: 22),
+            label.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor, constant: -12),
+            label.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -4),
+        ])
+        return (cell, label)
+    }
+
+    /// A set folder's heading folds the folder: its chevron sits in the indent before it.
+    private func setFolderCell(_ title: String, folded: Bool) -> NSTableCellView {
+        let (cell, label) = headingCell(title)
+        let chevron = Self.chevron(folded: folded)
+        chevron.translatesAutoresizingMaskIntoConstraints = false
+        cell.addSubview(chevron)
+        NSLayoutConstraint.activate([
+            chevron.trailingAnchor.constraint(equalTo: label.leadingAnchor, constant: -4),
+            chevron.centerYAnchor.constraint(equalTo: label.centerYAnchor),
+        ])
+        return cell
+    }
+
+    private func subfolderCell(_ folder: Subfolder) -> NSTableCellView {
+        let chevron = Self.chevron(folded: folder.folded)
+        let icon = NSImageView(image: NSImage(systemSymbolName: "folder", accessibilityDescription: nil) ?? NSImage())
+        icon.contentTintColor = .secondaryLabelColor
+        icon.setContentHuggingPriority(.required, for: .horizontal)
+        let label = NSTextField(labelWithString: folder.name)
+        label.textColor = .secondaryLabelColor
+        label.lineBreakMode = .byTruncatingMiddle
+        label.toolTip = folder.name
+        label.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+        let stack = NSStackView(views: [chevron, icon, label])
+        stack.orientation = .horizontal
+        stack.spacing = 4
+        stack.alignment = .centerY
+        let cell = NSTableCellView()
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        cell.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: Self.indent * CGFloat(folder.depth - 1)),
+            stack.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor),
+            stack.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+        ])
+        return cell
+    }
+
+    private func fileCell(id: String, name: String, pending: Int, depth: Int) -> NSTableCellView {
+        let icon = NSImageView(image: NSImage(systemSymbolName: "doc.text", accessibilityDescription: nil) ?? NSImage())
+        icon.contentTintColor = .secondaryLabelColor
+        icon.setContentHuggingPriority(.required, for: .horizontal)
+        let label = NSTextField(labelWithString: name)
+        label.lineBreakMode = .byTruncatingMiddle
+        label.toolTip = name
+        label.setContentCompressionResistancePriority(.init(1), for: .horizontal)
+
+        let count = NSTextField(labelWithString: pending > 0 ? String(pending) : "")
+        count.font = .systemFont(ofSize: 11, weight: .medium)
+        count.textColor = .secondaryLabelColor
+        count.isHidden = pending == 0
+        count.toolTip = "\(pending) pending"
+        count.setContentHuggingPriority(.required, for: .horizontal)
+
+        // New since the window opened, or changed since the reader last looked at it.
+        let marked = NSTextField(labelWithString: "")
+        marked.textColor = AnnotationStyle.accent
+        switch mark(id) {
+        case .new:
+            marked.stringValue = "NEW"
+            marked.font = .systemFont(ofSize: 9, weight: .bold)
+            marked.toolTip = "Added since the window opened"
+        case .changed:
+            marked.stringValue = "●"
+            marked.font = .systemFont(ofSize: 8)
+            marked.toolTip = "Changed on disk"
+        case nil:
+            marked.isHidden = true
+        }
+        marked.setContentHuggingPriority(.required, for: .horizontal)
+
+        let stack = NSStackView(views: [icon, label, marked, count])
+        stack.orientation = .horizontal
+        stack.spacing = 6
+        stack.alignment = .centerY
+        let cell = NSTableCellView()
+        cell.textField = label
+        cell.imageView = icon
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        cell.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: Self.indent * CGFloat(depth)),
+            stack.trailingAnchor.constraint(equalTo: cell.trailingAnchor),
+            stack.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
+        ])
+        return cell
     }
 
     /// The fold mark of a folder: pointing right while folded, down while open.
@@ -547,7 +577,9 @@ final class SoftSelectionRowView: NSTableRowView {
     // Never emphasized, so the selection stays grey whether or not the window is active.
     override var isEmphasized: Bool {
         get { false }
-        set {}
+        set {
+            // The table sets it, and is not listened to.
+        }
     }
 
     override var isSelected: Bool {

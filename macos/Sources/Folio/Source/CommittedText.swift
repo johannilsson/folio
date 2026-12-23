@@ -31,7 +31,7 @@ final class CommittedCopy {
             guard !Task.isCancelled, self.file == file else { return }
             self.head = head
             self.text = text
-            self.onChange()
+            onChange()
         }
     }
 }

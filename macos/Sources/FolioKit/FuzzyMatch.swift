@@ -24,9 +24,9 @@ public struct FuzzyMatch: Equatable {
 
     /// Finds `query` in `text`, case ignored, or nil when its letters are not all there in order. Spaces in
     /// the query are ignored. `path`: `text` is a path, whose last component is the file's name.
-    public static func find(_ query: String, in text: String, path: Bool = false) -> FuzzyMatch? {
+    public static func find(_ query: String, in text: String, path: Bool = false) -> Self? {
         let wanted = Array(query.lowercased().filter { !$0.isWhitespace })
-        guard !wanted.isEmpty else { return FuzzyMatch(score: 0, offsets: []) }
+        guard !wanted.isEmpty else { return Self(score: 0, offsets: []) }
         // The text as characters, each with where it starts in UTF-16.
         var letters: [Character] = []
         var lowered: [Character] = []
@@ -54,11 +54,11 @@ public struct FuzzyMatch: Equatable {
                     bonus += pathStart
                 } else if " -_.:()[]".contains(before) {
                     bonus += wordStart
-                } else if before.isLowercase && this.isUppercase {
+                } else if before.isLowercase, this.isUppercase {
                     bonus += wordStart
                 }
             }
-            if path && index >= nameStart { bonus += inName }
+            if path, index >= nameStart { bonus += inName }
             return bonus
         }
 
@@ -90,6 +90,6 @@ public struct FuzzyMatch: Equatable {
             offsets.append(starts[index])
             index = from[j][index]
         }
-        return FuzzyMatch(score: best[last][end], offsets: offsets.reversed())
+        return Self(score: best[last][end], offsets: offsets.reversed())
     }
 }

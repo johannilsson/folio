@@ -184,28 +184,29 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
         updateFileReferences()
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     // MARK: following the files
 
-    override func workspaceEvent(_ type: String, _ id: String) {
-        super.workspaceEvent(type, id)
+    override func workspaceEvent(_ event: Document.Event, _ id: String) {
+        super.workspaceEvent(event, id)
         // Annotations came or went in some file: its badge moves.
-        if type == "folio:changed" { sidebar.reload() }
+        if event == .sidecarChanged { sidebar.reload() }
         // A file changed: its open items may differ.
-        if type == "md:changed" {
+        if event == .fileChanged {
             pageItems[id] = nil
             updateOpenItems()
         }
         // A wiki page changed, or the file on screen: the backlinks may differ.
-        if type == "md:changed", workspace.entries.first(where: { $0.document.id == id })?.inFolder == true {
+        if event == .fileChanged, workspace.entries.first(where: { $0.document.id == id })?.inFolder == true {
             pageReferences[id] = nil
             updateBacklinks()
         } else if id == currentID {
             updateBacklinks()
         }
         // A file of the set's folders changed while another was shown: it gets its dot.
-        if type == "md:changed", id != currentID, let name = folderNames[id] {
+        if event == .fileChanged, id != currentID, let name = folderNames[id] {
             if marks[id] == nil { marks[id] = .changed }
             sidebar.reload()
             if let text = SidebarTree.notice(added: [], removed: [], changed: [name]) { sidebar.showNotice(text) }
@@ -427,35 +428,26 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
     /// holds. An item that is not on its line any more (the file changed since) is not ticked.
     override func tickOpenItem(_ entry: OpenEntry) {
         guard let document = workspace.document(id: entry.pageID) else { return }
-        let write: () -> Void = { [weak self] in
-            guard let self else { return }
-            do {
-                let text = try document.readFile()
-                if try Rust.openItems(in: text, tags: workspace.tags.map(\.name)).contains(where: {
-                    $0.line == entry.item.line && $0.text == entry.item.text
-                }) {
-                    try document.writeFile(try Rust.tickItem(in: text, line: entry.item.line))
-                    // Our own write is not reported back by the poller.
-                    if document === currentDocument {
-                        scrollHost.preview.reloadFromDisk()
-                        if mode == .source { scrollHost.source.reloadFromDisk() }
-                    }
+        // What is typed in it is saved first, so the write does not drop it.
+        if mode == .source, document === currentDocument { scrollHost.source.flush() }
+        do {
+            let text = try document.readFile()
+            let isThere = try Rust.openItems(in: text, tags: workspace.tags.map(\.name)).contains {
+                $0.line == entry.item.line && $0.text == entry.item.text
+            }
+            if isThere {
+                try document.writeFile(try Rust.tickItem(in: text, line: entry.item.line))
+                // Our own write is not reported back by the poller.
+                if document === currentDocument {
+                    scrollHost.preview.reloadFromDisk()
+                    if mode == .source { scrollHost.source.reloadFromDisk() }
                 }
-            } catch {
-                NSApp.presentError(error)
             }
-            pageItems[entry.pageID] = nil
-            updateOpenItems()
+        } catch {
+            NSApp.presentError(error)
         }
-        if mode == .source, document === currentDocument {
-            // What is typed in it is saved first, so the write does not drop it.
-            Task { @MainActor in
-                await scrollHost.source.flush()
-                write()
-            }
-        } else {
-            write()
-        }
+        pageItems[entry.pageID] = nil
+        updateOpenItems()
     }
 
     // MARK: backlinks
@@ -693,10 +685,10 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
         let finish = { [weak self] in
             guard let self else { return }
             do {
-                try Rust.setRemove(self.setName, files: [document.file])
-                self.workspace.reload()
+                try Rust.setRemove(setName, files: [document.file])
+                workspace.reload()
             } catch {
-                self.present(error)
+                present(error)
             }
             completion?()
         }

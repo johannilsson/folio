@@ -2,12 +2,12 @@ import Foundation
 
 /// Whether the Folio agent skill is in the skills folders of the agents found (libfolio decides which and
 /// compares the copies), and what the welcome card and Settings say about it.
-public struct SkillStatus: Equatable {
-    public enum State: String, Equatable {
+public struct SkillStatus: Equatable, Decodable {
+    public enum State: String, Decodable {
         case missing, outdated, current
     }
 
-    public struct Place: Equatable {
+    public struct Place: Equatable, Decodable {
         public let name: String
         public let file: String
 

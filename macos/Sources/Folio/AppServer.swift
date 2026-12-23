@@ -43,7 +43,7 @@ enum AppServer {
     }
 
     /// Add for Me in Settings ▸ Agents: lets that tool start this app's MCP server.
-    static func connect(client: String) throws -> (config: String, change: String) {
+    static func connect(client: String) throws -> Rust.Connection {
         try Rust.connectMCP(client: client, executable: executable())
     }
 

@@ -37,8 +37,8 @@ extension PreviewAsset {
             return await Self.fetch(url)
         case .plantuml(let code):
             switch AppConfig.plantuml.renderer {
-            case .command(let command)?: return await Self.run(command, input: code)
-            case .server(let server)?:
+            case .command(let command): return await Self.run(command, input: code).flatMap(NSImage.init(data:))
+            case .server(let server):
                 guard let url = URL(string: "\(server)/png/\(PlantUML.encode(code))") else { return nil }
                 return await Self.fetch(url)
             case nil: return nil
@@ -71,10 +71,10 @@ extension PreviewAsset {
         }
     }
 
-    /// Runs `command -pipe -tpng` with the diagram on stdin and reads the PNG it writes. An app started
+    /// Runs `command -pipe -tpng` with the diagram on stdin and returns the PNG it writes. An app started
     /// from the Finder has a short PATH, so Homebrew's folders are added for the command (and the
     /// Graphviz it calls). A command that hangs is stopped after 30 seconds.
-    private static func run(_ command: [String], input: String) async -> NSImage? {
+    private static func run(_ command: [String], input: String) async -> Data? {
         await Task.detached {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
@@ -93,7 +93,7 @@ extension PreviewAsset {
             try? stdin.fileHandleForWriting.close()
             let data = stdout.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
-            return process.terminationStatus == 0 ? NSImage(data: data) : nil
+            return process.terminationStatus == 0 ? data : nil
         }.value
     }
 

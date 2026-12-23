@@ -371,7 +371,7 @@ final class MCPClient: @unchecked Sendable {
 
     private func write(_ message: [String: Any]) {
         guard var data = try? JSONSerialization.data(withJSONObject: message) else { return }
-        data.append(0x0A)
+        data.append(UInt8(ascii: "\n"))
         try? input.fileHandleForWriting.write(contentsOf: data)
     }
 
@@ -383,7 +383,7 @@ final class MCPClient: @unchecked Sendable {
             return
         }
         buffered.append(data)
-        while let newline = buffered.firstIndex(of: 0x0A) {
+        while let newline = buffered.firstIndex(of: UInt8(ascii: "\n")) {
             let line = Data(buffered[buffered.startIndex..<newline])
             buffered.removeSubrange(buffered.startIndex...newline)
             if let message = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any], let id = message["id"] as? Int {

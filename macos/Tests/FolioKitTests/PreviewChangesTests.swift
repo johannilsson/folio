@@ -17,7 +17,7 @@ import Testing
     }
 
     @Test func noChangesShowNothing() {
-        #expect(shown(committed).0 == .none)
+        #expect(shown(committed).0 == .empty)
     }
 
     @Test func aChangedParagraphIsItsRenderedText() {
@@ -229,34 +229,14 @@ import Testing
         #expect(changes.step(from: second.id, caret: 0, forward: true)?.id == second.id)
     }
 
-    /// What `PreviewView.reviewMark` writes for a run, found again the way the preview finds a mark (libfolio).
+    /// The mark written for a run, found again the way the preview finds one.
     private func markFound(for run: PreviewChanges.Run, in markdown: String) throws -> NSRange? {
-        let text = markdown as NSString
-        func blank(_ index: Int) -> Bool {
-            Unicode.Scalar(text.character(at: index)).map(CharacterSet.whitespacesAndNewlines.contains) ?? false
-        }
-        var (from, to) = (run.source.location, run.source.upperBound)
-        while from < to, blank(from) { from += 1 }
-        while to > from, blank(to - 1) { to -= 1 }
-        var item: [String: Any] = ["id": "mark"]
-        if to > from, let found = try Rust.renderedSelection(doc: markdown, range: NSRange(location: from, length: to - from)) {
-            item["context_before"] = found.contextBefore
-            item["target"] = found.target
-        } else {
-            let start = max(0, run.source.location - 120)
-            let before = try #require(
-                try Rust.renderedSelection(doc: markdown, range: NSRange(location: start, length: run.source.location - start))
-            )
-            item["context_before"] = String((before.contextBefore + before.target).suffix(30))
-        }
-        let json = String(decoding: try JSONSerialization.data(withJSONObject: [item]), as: UTF8.self)
-        let list =
-            try JSONSerialization.jsonObject(with: Data(try Rust.anchor(doc: markdown, itemsJSON: json, raw: true).utf8))
-            as? [[String: Any]]
-        guard let entry = list?.first, let low = (entry["char_from"] as? NSNumber)?.intValue,
-            let high = (entry["char_to"] as? NSNumber)?.intValue
-        else { return nil }
-        return NSRange(location: low, length: max(0, high - low))
+        let mark = try #require(PreviewChanges.reviewMark(of: run, in: markdown))
+        return try found(mark.contextBefore, mark.target, in: markdown)
+    }
+
+    private func found(_ contextBefore: String, _ target: String?, in markdown: String) throws -> NSRange? {
+        try Rust.anchor([Rust.Anchor(id: "mark", contextBefore: contextBefore, target: target)], in: markdown)["mark"]
     }
 
     @Test func aMarkWrittenFromARunFindsTheRunAgain() throws {
@@ -286,15 +266,7 @@ import Testing
         #expect(shown(now, reviewed: [range]).runs[0].state == .reviewed)
         // ...and not once the words it was made on are changed.
         let later = "# Title\n\nFirst paragraph.\n\nSecond paragraph, edited again.\n"
-        let json = String(
-            decoding: try JSONSerialization.data(withJSONObject: [
-                ["id": "mark", "context_before": "First paragraph.", "target": "Second paragraph, edited."] as [String: Any]
-            ]),
-            as: UTF8.self
-        )
-        let list =
-            try JSONSerialization.jsonObject(with: Data(try Rust.anchor(doc: later, itemsJSON: json, raw: true).utf8)) as? [[String: Any]]
-        #expect(list?.first?["char_from"] == nil)
+        #expect(try found("First paragraph.", "Second paragraph, edited.", in: later) == nil)
         #expect(shown(later, reviewed: []).runs[0].state == .unreviewed)
     }
 
@@ -305,9 +277,9 @@ import Testing
             + #"{"id":"c","kind":"comment","source":"agent","author":"claude","context_before":"The ","target":"x","comment":"hm","created":"2026-01-01T00:00:00Z","resolved":false}]}"#
         let list = try Sidecar.parse(json).annotations
         #expect(list[0].kind == .reviewed)
-        #expect(list[0].reviewMark?.text == "new words")
+        #expect(list[0].reviewMark?.target == "new words")
         // Text taken out: the point only.
-        #expect(list[1].reviewMark != nil && list[1].reviewMark?.text == nil)
+        #expect(list[1].reviewMark != nil && list[1].reviewMark?.target == nil)
         #expect(list[2].reviewMark == nil)
         // A mark is never pending: nobody has to deal with it.
         #expect(list.pending.map(\.id) == ["c"])
@@ -345,9 +317,9 @@ import Testing
         let accepted = #""resolved":true,"resolved_as":"accepted""#
         let replaced = try annotation(#""kind":"replace","target":"old","replacement":"new","# + accepted)
         #expect(replaced.acceptedEdit?.contextBefore == "The ")
-        #expect(replaced.acceptedEdit?.text == "new")
+        #expect(replaced.acceptedEdit?.target == "new")
         let taken = try annotation(#""kind":"delete","target":"old","# + accepted)
-        #expect(taken.acceptedEdit != nil && taken.acceptedEdit?.text == nil)
+        #expect(taken.acceptedEdit != nil && taken.acceptedEdit?.target == nil)
         #expect(try annotation(#""kind":"replace","target":"old","replacement":"new","resolved":false"#).acceptedEdit == nil)
         #expect(
             try annotation(#""kind":"replace","target":"old","replacement":"new","resolved":true,"resolved_as":"rejected""#).acceptedEdit

@@ -35,6 +35,7 @@ final class ToolbarBlurView: NSView {
         layer?.mask = fade
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override func layout() {
@@ -119,6 +120,7 @@ final class EditorScrollView: NSScrollView {
         for blur in toolbarBlurs { addSubview(blur, positioned: .above, relativeTo: nil) }
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     /// Where things that float over the text go (the open card, the comment button, the form).

@@ -2,7 +2,7 @@ import AppKit
 import Foundation
 
 /// A task item of a markdown file that is open work: `- [ ] … #waiting`. The file is the record; the list only reads it.
-public struct OpenItem: Equatable {
+public struct OpenItem: Equatable, Decodable {
     public let line: Int
     /// A tag the set lists (`OpenTag.name`).
     public let tag: String
@@ -67,12 +67,28 @@ public struct OpenTag: Equatable {
     /// What a set that lists none of its own has (src/wiki.rs `default_tags`): an answer to read first, then
     /// what is waited for, then what is still to look into.
     public static let defaults = [
-        OpenTag(name: "replied", colorName: "green"), OpenTag(name: "waiting", colorName: "orange"), OpenTag(name: "investigate"),
+        Self(name: "replied", colorName: "green"), Self(name: "waiting", colorName: "orange"), Self(name: "investigate"),
     ]
 
     /// The tag called `name` among `tags`; one that is not listed is plain.
-    public static func find(_ name: String, in tags: [OpenTag]) -> OpenTag {
-        tags.first { $0.name == name } ?? OpenTag(name: name)
+    public static func find(_ name: String, in tags: [Self]) -> Self {
+        tags.first { $0.name == name } ?? Self(name: name)
+    }
+}
+
+/// A tag as a set's file lists it.
+extension OpenTag: Decodable {
+    private enum CodingKeys: CodingKey {
+        case name, label, color
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            name: try container.decode(String.self, forKey: .name),
+            label: try container.decode(String.self, forKey: .label),
+            colorName: try container.decode(String.self, forKey: .color)
+        )
     }
 }
 

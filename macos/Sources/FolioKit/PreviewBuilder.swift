@@ -25,6 +25,7 @@ public struct PreviewBuilder {
         var block = false
     }
 
+    /// The size of the body text at a zoom of 1; headings and code follow it.
     public static let bodySize: CGFloat = 15
 
     /// How a link into Folio (to an annotation, a passage, or a wiki page) stands: live, or dead for a
@@ -58,7 +59,7 @@ public struct PreviewBuilder {
         linkState: @escaping (URL) -> LinkState = { _ in .live }
     ) -> PreviewText {
         let front = PreviewFrontmatter.split(markdown)
-        var builder = PreviewBuilder(
+        var builder = Self(
             markdown,
             parsed: front.map { Self.blanked(markdown, $0.range) } ?? markdown,
             base: base,
@@ -76,7 +77,9 @@ public struct PreviewBuilder {
     /// The text with `range` turned into spaces (its line breaks kept), the same length.
     private static func blanked(_ text: String, _ range: NSRange) -> String {
         var units = Array(text.utf16)
-        for index in range.location..<min(range.upperBound, units.count) where units[index] != 10 { units[index] = 32 }
+        for index in range.location..<min(range.upperBound, units.count) where units[index] != NSString.lineBreak {
+            units[index] = unichar(UInt8(ascii: " "))
+        }
         return String(decoding: units, as: UTF16.self)
     }
 
@@ -132,7 +135,7 @@ public struct PreviewBuilder {
         if let whole = range(of: node) {
             let found = (source.substring(with: whole) as NSString).range(of: string)
             if found.location != NSNotFound {
-                place = NSRange(location: whole.location + found.location, length: found.length)
+                place = found.shifted(by: whole.location)
                 linear = true
             } else {
                 aligned(string, with: whole, attributes(style))
@@ -193,7 +196,7 @@ public struct PreviewBuilder {
             .font: font,
             .foregroundColor: style.quoted ? NSColor.secondaryLabelColor : NSColor.labelColor,
         ]
-        if style.code && !style.block { attributes[.backgroundColor] = NSColor.labelColor.withAlphaComponent(0.07) }
+        if style.code, !style.block { attributes[.backgroundColor] = NSColor.labelColor.withAlphaComponent(0.07) }
         if style.strike { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
         if let link = style.link { apply(link: link, to: &attributes) }
         return attributes
@@ -231,7 +234,7 @@ public struct PreviewBuilder {
     }
 
     /// Writes a block, then ends it with a line break of the rendering's own.
-    private mutating func paragraph(_ context: Context, heading: Int = 0, _ body: (inout PreviewBuilder, Style) -> Void) {
+    private mutating func paragraph(_ context: Context, heading: Int = 0, _ body: (inout Self, Style) -> Void) {
         let start = blockStart ?? result.text.length
         let markered = blockStart != nil
         blockStart = nil
@@ -247,7 +250,7 @@ public struct PreviewBuilder {
         layout.headIndent = context.indent
         layout.firstLineHeadIndent = markered ? max(0, context.indent - 22) : context.indent
         layout.tabStops = [NSTextTab(textAlignment: .left, location: context.indent)]
-        result.text.addAttribute(.paragraphStyle, value: layout, range: NSRange(location: start, length: result.text.length - start))
+        result.text.addAttribute(.paragraphStyle, value: layout, range: written(since: start))
     }
 
     private mutating func block(_ node: Markup, _ context: Context) {
@@ -260,7 +263,7 @@ public struct PreviewBuilder {
             // A picture alone in its paragraph may be wider than the text.
             let only = Array(text.children)
             if only.count == 1, only[0] is Image {
-                centre(NSRange(location: start, length: result.text.length - start))
+                centre(written(since: start))
             }
         case let code as CodeBlock:
             codeBlock(code, context)
@@ -276,7 +279,7 @@ public struct PreviewBuilder {
             let start = result.text.length
             blocks(of: quote, inner)
             // The bars of this level, where a deeper quote has not put its own count.
-            let whole = NSRange(location: start, length: result.text.length - start)
+            let whole = written(since: start)
             var open: [NSRange] = []
             result.text.enumerateAttribute(.folioQuote, in: whole) { value, run, _ in if value == nil { open.append(run) } }
             for run in open { result.text.addAttribute(.folioQuote, value: inner.depth, range: run) }
@@ -290,10 +293,10 @@ public struct PreviewBuilder {
             }
         case is ThematicBreak:
             let start = result.text.length
-            paragraph(context) { builder, style in
+            paragraph(context) { builder, _ in
                 builder.emit(" ", source: builder.range(of: node), linear: false, [.font: NSFont.systemFont(ofSize: 8)])
             }
-            result.text.addAttribute(.folioBlock, value: "rule", range: NSRange(location: start, length: 1))
+            result.text.addAttribute(.folioBlock, value: PreviewBlock.rule.rawValue, range: NSRange(location: start, length: 1))
         default:
             raw(node, context)
         }
@@ -331,14 +334,7 @@ public struct PreviewBuilder {
     private mutating func textBlock(_ text: String, of node: Markup, _ context: Context, heading: Int, centered: Bool) {
         let start = result.text.length
         paragraph(context, heading: heading) { $0.emit(text, source: $0.range(of: node), linear: false, $0.attributes($1)) }
-        guard centered else { return }
-        let block = NSRange(location: start, length: result.text.length - start)
-        if let style = (result.text.attribute(.paragraphStyle, at: start, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy()
-            as? NSMutableParagraphStyle
-        {
-            style.alignment = .center
-            result.text.addAttribute(.paragraphStyle, value: style, range: block)
-        }
+        if centered { restyle(written(since: start)) { $0.alignment = .center } }
     }
 
     /// A block that is not drawn yet: its markdown, as it is in the file.
@@ -354,7 +350,7 @@ public struct PreviewBuilder {
             code.block = true
             builder.emit(text, source: whole, linear: true, builder.attributes(code))
         }
-        setApart(from: start, "code")
+        setApart(from: start, .code)
     }
 
     private mutating func codeBlock(_ code: CodeBlock, _ context: Context) {
@@ -382,40 +378,39 @@ public struct PreviewBuilder {
                 range: NSRange(location: start, length: (text as NSString).length)
             )
         }
-        setApart(from: start, "code")
+        setApart(from: start, .code)
         // Its lines are one block: no paragraph gap between them, and room after the last.
-        let block = NSRange(location: start, length: result.text.length - start)
-        if let style = (result.text.attribute(.paragraphStyle, at: block.location, effectiveRange: nil) as? NSParagraphStyle)?
-            .mutableCopy() as? NSMutableParagraphStyle
-        {
-            style.paragraphSpacing = 0
-            style.headIndent += 12
-            style.firstLineHeadIndent += 12
-            result.text.addAttribute(.paragraphStyle, value: style, range: block)
+        let block = written(since: start)
+        restyle(block) {
+            $0.paragraphSpacing = 0
+            $0.headIndent += 12
+            $0.firstLineHeadIndent += 12
         }
+        let string = result.text.string as NSString
         // A paragraph has the style of its first character, so the whole last line is set, not its line break.
-        let lastLine = (result.text.string as NSString).paragraphRange(for: NSRange(location: block.upperBound - 1, length: 0))
-        if let last = result.text.attribute(.paragraphStyle, at: lastLine.location, effectiveRange: nil) as? NSParagraphStyle,
-            let spaced = last.mutableCopy() as? NSMutableParagraphStyle
-        {
-            spaced.paragraphSpacing = 22
-            result.text.addAttribute(.paragraphStyle, value: spaced, range: lastLine)
-        }
+        restyle(string.paragraphRange(for: NSRange(location: block.upperBound - 1, length: 0))) { $0.paragraphSpacing = 22 }
         // Room above the first line for the painted background.
-        let firstLine = (result.text.string as NSString).paragraphRange(for: NSRange(location: block.location, length: 0))
-        if let first = (result.text.attribute(.paragraphStyle, at: block.location, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy()
-            as? NSMutableParagraphStyle
-        {
-            first.paragraphSpacingBefore = 16
-            result.text.addAttribute(.paragraphStyle, value: first, range: firstLine)
+        restyle(string.paragraphRange(for: NSRange(location: block.location, length: 0))) { $0.paragraphSpacingBefore = 16 }
+    }
+
+    /// What has been written since the text was `start` long.
+    private func written(since start: Int) -> NSRange {
+        NSRange(location: start, length: result.text.length - start)
+    }
+
+    /// Changes the paragraph style of what was written at `range`, which has one style throughout.
+    private func restyle(_ range: NSRange, _ change: (NSMutableParagraphStyle) -> Void) {
+        guard let style = result.text.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle else {
+            return
         }
+        result.text.addAttribute(.paragraphStyle, value: style.with(change), range: range)
     }
 
     /// Marks what was just written (not its closing line break) as a block the view paints behind.
-    private mutating func setApart(from start: Int, _ kind: String) {
+    private mutating func setApart(from start: Int, _ block: PreviewBlock) {
         let end = result.text.length - 1
         guard end > start else { return }
-        result.text.addAttribute(.folioBlock, value: kind, range: NSRange(location: start, length: end - start))
+        result.text.addAttribute(.folioBlock, value: block.rawValue, range: NSRange(location: start, length: end - start))
     }
 
     // MARK: frontmatter
@@ -445,10 +440,10 @@ public struct PreviewBuilder {
             result.text.addAttribute(
                 .paragraphStyle,
                 value: layout,
-                range: NSRange(location: rowStart, length: result.text.length - rowStart)
+                range: written(since: rowStart)
             )
         }
-        setApart(from: start, "box")
+        setApart(from: start, .box)
     }
 
     /// The code of a block. Where it is written as it is shown (a fence at the left edge) it is one piece; in a
@@ -480,19 +475,14 @@ public struct PreviewBuilder {
         paragraph(context) { builder, style in
             builder.emitPicture(asset, of: node, builder.attributes(style))
         }
-        centre(NSRange(location: start, length: result.text.length - start))
+        centre(written(since: start))
     }
 
     /// A picture in a block of its own is centred in the window and may be as wide as it.
     private mutating func centre(_ range: NSRange) {
         result.text.addAttribute(.folioWide, value: true, range: range)
         result.text.addAttribute(.folioCentered, value: true, range: range)
-        if let style = (result.text.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle)?.mutableCopy()
-            as? NSMutableParagraphStyle
-        {
-            style.alignment = .center
-            result.text.addAttribute(.paragraphStyle, value: style, range: range)
-        }
+        restyle(range) { $0.alignment = .center }
     }
 
     private mutating func emitPicture(_ asset: PreviewAsset, of node: Markup, _ attributes: [NSAttributedString.Key: Any]) {
@@ -542,14 +532,14 @@ public struct PreviewBuilder {
                 style.quoted = context.quoted
                 if c < row.count { inlines(of: row[c], style) }
                 // What the cell needs on one line, and its padding and border.
-                let needed = result.text.attributedSubstring(from: NSRange(location: start, length: result.text.length - start)).size()
+                let needed = result.text.attributedSubstring(from: written(since: start)).size()
                     .width
                 widest[c] = max(widest[c], ceil(needed) + 13)
                 emit("\n", source: nil, linear: false, attributes(style))
                 result.text.addAttribute(
                     .paragraphStyle,
                     value: layout,
-                    range: NSRange(location: start, length: result.text.length - start)
+                    range: written(since: start)
                 )
             }
         }
@@ -621,7 +611,7 @@ public struct PreviewBuilder {
             linked.link = item.link.url
             emit(
                 item.link.shown,
-                source: NSRange(location: whole.location + item.range.location, length: item.range.length),
+                source: item.range.shifted(by: whole.location),
                 linear: false,
                 attributes(linked)
             )
@@ -636,7 +626,7 @@ public struct PreviewBuilder {
         guard part.length > 0 else { return }
         emit(
             text.substring(with: part),
-            source: NSRange(location: origin + part.location, length: part.length),
+            source: part.shifted(by: origin),
             linear: true,
             attributes(style)
         )

@@ -31,6 +31,7 @@ final class AgentSettingsPane: NSViewController {
         super.init(nibName: nil, bundle: nil)
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override func loadView() {
@@ -191,9 +192,9 @@ final class AgentSettingsPane: NSViewController {
         do {
             let result = try AppServer.connect(client: client)
             switch result.change {
-            case "unchanged": status.stringValue = "Already in \(result.config); nothing changed."
-            case "added": status.stringValue = "Added to \(result.config). Restart \(snippet.name) to use it."
-            default: status.stringValue = "Updated in \(result.config). Restart \(snippet.name) to use it."
+            case .unchanged: status.stringValue = "Already in \(result.config); nothing changed."
+            case .added: status.stringValue = "Added to \(result.config). Restart \(snippet.name) to use it."
+            case .updated: status.stringValue = "Updated in \(result.config). Restart \(snippet.name) to use it."
             }
             status.textColor = .labelColor
         } catch {

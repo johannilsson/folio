@@ -61,8 +61,16 @@ final class SourceTextView: NSTextView {
 
     /// The text a replace or insert would put in, and where: drawn in green after that point, over
     /// the text that follows on the line, without being part of the file.
-    /// `strong` is the annotation in focus or under the mouse: its green is deeper.
-    var suggestions: [(at: Int, text: String, strong: Bool, insert: Bool)] = [] {
+    struct Suggestion {
+        let at: Int
+        let text: String
+        /// Its annotation is in focus or under the mouse: its green is deeper.
+        let strong: Bool
+        /// It takes the place of nothing, and is underlined.
+        let insert: Bool
+    }
+
+    var suggestions: [Suggestion] = [] {
         didSet { needsDisplay = true }
     }
 
@@ -183,6 +191,7 @@ final class SourceTextView: NSTextView {
         typingAttributes = MarkdownHighlighter.typingAttributes(zoom: AppConfig.textZoom)
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     /// The text starts at the inset, always. A table scrolled sideways has rows that start left of the
@@ -309,7 +318,7 @@ final class SourceTextView: NSTextView {
         }
         // A click on HEAD's lines of an open change closes it: they are not text to put the caret in.
         let point = convert(event.locationInWindow, from: nil)
-        if let frame = removedFrames().first(where: { point.y >= $0.top && point.y < $0.top + $0.height }) {
+        if let frame = removedFrames().first(where: { $0.contains(y: point.y) }) {
             onToggleChange?(frame.block.id)
             return
         }
@@ -325,7 +334,7 @@ final class SourceTextView: NSTextView {
     /// A sideways scroll over a table wider than the text scrolls the table; any other goes to the window.
     override func scrollWheel(with event: NSEvent) {
         // A gesture's direction is chosen when it starts, and its momentum follows it; a mouse wheel's each time.
-        if event.phase == .began || (event.phase == [] && event.momentumPhase == []) {
+        if event.phase == .began || (event.phase.isEmpty && event.momentumPhase.isEmpty) {
             scrollingTable = nil
             if abs(event.scrollingDeltaX) > abs(event.scrollingDeltaY) {
                 let index = characterIndexForInsertion(at: convert(event.locationInWindow, from: nil))
@@ -401,8 +410,8 @@ final class SourceTextView: NSTextView {
         let past: CGFloat  // how far it runs on below that line
     }
 
-    private func laid(_ suggestion: (at: Int, text: String, strong: Bool, insert: Bool)) -> Laid? {
-        guard let layoutManager, let textContainer, string.utf16.count > 0, suggestion.at <= string.utf16.count else { return nil }
+    private func laid(_ suggestion: Suggestion) -> Laid? {
+        guard let layoutManager, let textContainer, !string.isEmpty, suggestion.at <= string.utf16.count else { return nil }
         let index = min(suggestion.at, string.utf16.count - 1)
         let glyph = layoutManager.glyphIndexForCharacter(at: index)
         var glyphs = NSRange()
@@ -412,8 +421,7 @@ final class SourceTextView: NSTextView {
         if suggestion.at >= string.utf16.count {
             x = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: textContainer).maxX - line.minX
         }
-        let paragraph = TextZoom.scaled(MarkdownHighlighter.paragraph, by: AppConfig.textZoom).mutableCopy() as! NSMutableParagraphStyle
-        paragraph.firstLineHeadIndent = x
+        let paragraph = TextZoom.scaled(MarkdownHighlighter.paragraph, by: AppConfig.textZoom).with { $0.firstLineHeadIndent = x }
         // In the green of an addition, slightly heavier than the text; an insert is underlined too.
         let base = font ?? NSFont.monospacedSystemFont(ofSize: NSFont.systemFontSize, weight: .regular)
         var attributes: [NSAttributedString.Key: Any] = [
@@ -451,7 +459,7 @@ final class SourceTextView: NSTextView {
 
     /// Where a suggestion's text is drawn, in the text view's coordinates: after its point, on its line and
     /// the lines it wraps onto.
-    func box(for suggestion: (at: Int, text: String, strong: Bool, insert: Bool)) -> NSRect? {
+    func box(for suggestion: Suggestion) -> NSRect? {
         laid(suggestion)?.lines.reduce(NSRect.null) { $0.union($1) }
     }
 
@@ -500,11 +508,25 @@ final class SourceTextView: NSTextView {
         }
     }
 
-    /// Where each block is, in the text view's coordinates: the room after its line, and each of HEAD's lines in it.
-    func removedFrames() -> [(
-        block: RemovedBlock, top: CGFloat, height: CGFloat, lines: [(text: NSAttributedString, y: CGFloat, height: CGFloat)]
-    )] {
-        guard let layoutManager, string.utf16.count > 0 else { return [] }
+    /// Where a block is, in the text view's coordinates: the room after its line.
+    struct RemovedFrame {
+        /// One of HEAD's lines, drawn at `y`.
+        struct Line {
+            let text: NSAttributedString
+            let y: CGFloat
+            let height: CGFloat
+        }
+
+        let block: RemovedBlock
+        let top: CGFloat
+        let height: CGFloat
+        let lines: [Line]
+
+        func contains(y: CGFloat) -> Bool { y >= top && y < top + height }
+    }
+
+    func removedFrames() -> [RemovedFrame] {
+        guard let layoutManager, !string.isEmpty else { return [] }
         let origin = textContainerOrigin
         return removedBlocks.compactMap { block in
             guard block.after < string.utf16.count else { return nil }
@@ -515,12 +537,12 @@ final class SourceTextView: NSTextView {
             // The room is at the end of the line's fragment: after any room for a suggestion's text.
             let bottom = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil).maxY + origin.y
             var y = bottom - total
-            var lines: [(text: NSAttributedString, y: CGFloat, height: CGFloat)] = []
+            var lines: [RemovedFrame.Line] = []
             for (line, height) in zip(block.lines, heights) {
-                lines.append((removedText(line, strike: struck(block.id)), y, height))
+                lines.append(.init(text: removedText(line, strike: struck(block.id)), y: y, height: height))
                 y += height
             }
-            return (block, bottom - total, total, lines)
+            return RemovedFrame(block: block, top: bottom - total, height: total, lines: lines)
         }
     }
 
@@ -562,10 +584,6 @@ final class SourceTextView: NSTextView {
             NSGraphicsContext.restoreGraphicsState()
         }
         let characters = string as NSString
-        func blank(_ index: Int) -> Bool {
-            guard let scalar = Unicode.Scalar(characters.character(at: index)) else { return false }
-            return CharacterSet.whitespacesAndNewlines.contains(scalar)
-        }
         for (id, added) in addedWords where added.upperBound <= string.utf16.count && added.length > 0 {
             // The new words take their green last, once the strike through the old ones has begun to land.
             // A hairline at half strength, as the design has it: the green of the words does the talking.
@@ -574,9 +592,9 @@ final class SourceTextView: NSTextView {
             // One underline for each line the words are on, from the first of them to the last, not under the blank
             // space where a line wraps.
             layoutManager.enumerateLineFragments(forGlyphRange: glyphs) { _, _, _, fragment, _ in
-                var part = layoutManager.characterRange(forGlyphRange: NSIntersectionRange(fragment, glyphs), actualGlyphRange: nil)
-                while part.length > 0, blank(part.location) { part = NSRange(location: part.location + 1, length: part.length - 1) }
-                while part.length > 0, blank(part.upperBound - 1) { part.length -= 1 }
+                let part = characters.trimmingBlanks(
+                    layoutManager.characterRange(forGlyphRange: NSIntersectionRange(fragment, glyphs), actualGlyphRange: nil)
+                )
                 guard part.length > 0 else { return }
                 let box = layoutManager.boundingRect(
                     forGlyphRange: layoutManager.glyphRange(forCharacterRange: part, actualCharacterRange: nil),
@@ -631,12 +649,12 @@ final class SourceTextView: NSTextView {
         guard let layoutManager, let textContainer else { return }
         let origin = textContainerOrigin
         let selection = selectedRange()
-        if selection.length == 0, window?.firstResponder === self, string.utf16.count > 0 || selection.location == 0 {
+        if selection.length == 0, window?.firstResponder === self, !string.isEmpty || selection.location == 0 {
             let glyph = layoutManager.glyphIndexForCharacter(at: min(selection.location, max(0, string.utf16.count - 1)))
             var line = textLine(forGlyphAt: glyph)
             if selection.location >= string.utf16.count, string.hasSuffix("\n") {
                 line = layoutManager.extraLineFragmentRect
-            } else if string.utf16.count > 0 {
+            } else if !string.isEmpty {
                 // A line of the file that wraps is one row: the band covers every row of it, not only the one with the caret.
                 let paragraph = (string as NSString).paragraphRange(
                     for: NSRange(location: min(selection.location, string.utf16.count - 1), length: 0)
@@ -656,7 +674,7 @@ final class SourceTextView: NSTextView {
                 if band.intersects(rect) { NSBezierPath(roundedRect: band, xRadius: 4, yRadius: 4).fill() }
             }
         }
-        for point in insertPoints where point <= string.utf16.count && string.utf16.count > 0 {
+        for point in insertPoints where point <= string.utf16.count && !string.isEmpty {
             let index = min(point, string.utf16.count - 1)
             let glyph = layoutManager.glyphIndexForCharacter(at: index)
             let line = textLine(forGlyphAt: glyph)

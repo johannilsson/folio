@@ -42,13 +42,13 @@ public struct Theme: Equatable {
     public let syntaxName: Shade
 
     /// The theme kept as `id`; Folio's own (the first) when none is kept or it is no longer one of them.
-    public static func named(_ id: String?) -> Theme {
+    public static func named(_ id: String?) -> Self {
         Tokens.themes.first { $0.id == id } ?? Tokens.themes[0]
     }
 
     /// A colour that, each time it is drawn, is `shade` of the theme `current` gives, for the look it is
     /// drawn in: a view drawn again after the theme changes takes the new one.
-    public static func color(_ shade: KeyPath<Theme, Shade>, of current: @escaping () -> Theme) -> NSColor {
+    public static func color(_ shade: KeyPath<Self, Shade>, of current: @escaping () -> Self) -> NSColor {
         NSColor(name: nil) { appearance in
             current()[keyPath: shade].color(dark: appearance.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua)
         }

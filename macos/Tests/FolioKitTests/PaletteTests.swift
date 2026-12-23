@@ -14,20 +14,23 @@ import Testing
         #expect(FuzzyMatch.find("SHOW c", in: "show comments") != nil)
     }
 
-    @Test func lettersThatBeginWordsWinOverLettersInside() {
-        let starts = FuzzyMatch.find("sc", in: "Show Comments")!
+    @Test func lettersThatBeginWordsWinOverLettersInside() throws {
+        let starts = try #require(FuzzyMatch.find("sc", in: "Show Comments"))
         #expect(starts.offsets == [0, 5])
         // "sc" inside "describe" scores less than at two word starts.
-        #expect(FuzzyMatch.find("sc", in: "describe")!.score < starts.score)
+        let inside = try #require(FuzzyMatch.find("sc", in: "describe"))
+        #expect(inside.score < starts.score)
     }
 
-    @Test func lettersTogetherWinOverLettersApart() {
-        #expect(FuzzyMatch.find("com", in: "Comments")!.score > FuzzyMatch.find("com", in: "Collapse Them")!.score)
+    @Test func lettersTogetherWinOverLettersApart() throws {
+        let together = try #require(FuzzyMatch.find("com", in: "Comments"))
+        let apart = try #require(FuzzyMatch.find("com", in: "Collapse Them"))
+        #expect(together.score > apart.score)
     }
 
-    @Test func inAPathTheFileNameWinsOverItsFolders() {
-        let name = FuzzyMatch.find("spec", in: "notes/spec.md", path: true)!
-        let folder = FuzzyMatch.find("spec", in: "spec/notes.md", path: true)!
+    @Test func inAPathTheFileNameWinsOverItsFolders() throws {
+        let name = try #require(FuzzyMatch.find("spec", in: "notes/spec.md", path: true))
+        let folder = try #require(FuzzyMatch.find("spec", in: "spec/notes.md", path: true))
         #expect(name.score > folder.score)
         #expect(name.offsets == [6, 7, 8, 9])
     }
@@ -57,7 +60,7 @@ import Testing
     @Test func nothingTypedListsFilesThenAnnotationsThenCommands() {
         let rows = Palette.rows("", items: items)
         #expect(rows.map(\.item.id) == ["a", "b", "c1", "4.1"])
-        #expect(rows.allSatisfy { $0.marks.isEmpty })
+        #expect(rows.flatMap(\.marks).isEmpty)
     }
 
     @Test func typedLettersFindWhatMatchesBestFirst() {
@@ -87,9 +90,9 @@ import Testing
     @Test func aLineQueryHasNoRowsOfItsOwn() {
         #expect(Palette.rows(":3", items: items).isEmpty)
         let three = Palette.lineRow(3, lines: 10)
-        #expect(three.title == "Go to line 3" && three.detail == "of 10" && three.goes)
-        #expect(Palette.lineRow(30, lines: 10).goes == false)
-        #expect(Palette.lineRow(nil, lines: 10).goes == false)
+        #expect(three.title == "Go to line 3" && three.detail == "of 10" && three.target == 3)
+        #expect(Palette.lineRow(30, lines: 10).target == nil)
+        #expect(Palette.lineRow(nil, lines: 10).target == nil)
     }
 
     @Test func linesAreCountedAndFound() {
@@ -130,8 +133,8 @@ import Testing
 
     @Test func keysAreWrittenAsTheMenuWritesThem() {
         #expect(Palette.keys("M", .command) == "⇧⌘M")
-        let left = String(Character(UnicodeScalar(NSLeftArrowFunctionKey)!))
+        let left = String(utf16CodeUnits: [unichar(NSLeftArrowFunctionKey)], count: 1)
         #expect(Palette.keys(left, [.command, .option]) == "⌥⌘←")
-        #expect(Palette.keys("", .command) == "")
+        #expect(Palette.keys("", .command).isEmpty)
     }
 }

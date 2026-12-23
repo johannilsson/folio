@@ -25,6 +25,7 @@ extension NSAttributedString.Key {
 /// (`PreviewView.applyColumn`): at least as wide as the text column, wider when its content asks for it.
 /// It starts where the text does: a text table has no left margin, so an empty first column makes it.
 public final class PreviewTable {
+    /// The table AppKit lays out.
     public let grid: NSTextTable
     /// The cells of an extra first column with nothing in it, whose width is the table's left margin.
     public var spacers: [NSTextTableBlock] = []
@@ -33,6 +34,7 @@ public final class PreviewTable {
     /// The margin and width last given to the grid: laid-out text keeps what it was laid out with until told otherwise.
     public var applied: (margin: CGFloat, width: CGFloat) = (-1, -1)
 
+    /// A table laid out by `grid`, without a margin yet.
     public init(grid: NSTextTable) {
         self.grid = grid
     }
@@ -42,7 +44,9 @@ public final class PreviewTable {
 /// that is anchored or selected goes through this map, so the rules of what is rendered text stay in
 /// Rust (`Rust.anchor`, `Rust.renderedSelection`), which work on the markdown itself.
 public struct PreviewText {
+    /// A piece of the shown text that came from one place in the file, or from none.
     public struct Segment {
+        /// Where it is in the shown text.
         public var display: NSRange
         /// Where the characters came from in the file. Nil for characters that exist only in the
         /// rendering: a bullet, the line between blocks, the preview of a suggestion.
@@ -51,6 +55,7 @@ public struct PreviewText {
         /// (an entity, a rule, a fallback) the segment is mapped as a whole.
         public var linear: Bool
 
+        /// `source` is nil for text that is only in the rendering.
         public init(display: NSRange, source: NSRange?, linear: Bool) {
             self.display = display
             self.source = source
@@ -58,20 +63,34 @@ public struct PreviewText {
         }
     }
 
+    /// What is shown.
     public var text = NSMutableAttributedString()
+    /// Where each piece of it came from, in order and without gaps.
     public var segments: [Segment] = []
+    /// The tables in it, for the view to give a width.
     public var tables: [PreviewTable] = []
 
     public init() {}
 
-    private var sourced: [Segment] { segments.filter { $0.source != nil } }
+    /// A segment whose characters came from the file.
+    private struct Sourced {
+        let display: NSRange
+        let source: NSRange
+        let linear: Bool
+    }
+
+    private var sourced: [Sourced] {
+        segments.compactMap { segment in
+            segment.source.map { Sourced(display: segment.display, source: $0, linear: segment.linear) }
+        }
+    }
 
     // MARK: file to display
 
     /// Whether some of the shown text starts at the file's `offset`: the first word of a table's cell, say, which has
     /// the end of the cell before it (and a line break) just ahead of it in the display.
     public func startsShownText(atSource offset: Int) -> Bool {
-        sourced.contains { $0.source!.location == offset }
+        sourced.contains { $0.source.location == offset }
     }
 
     /// The displayed range of the file's `range`, or nil when none of it is shown.
@@ -88,15 +107,13 @@ public struct PreviewText {
         let list = sourced
         guard let first = list.first, let last = list.last else { return nil }
         if end {
-            guard let segment = list.last(where: { $0.source!.location < offset }) else { return first.display.location }
-            let source = segment.source!
-            if offset >= source.upperBound { return segment.display.upperBound }
-            return segment.linear ? segment.display.location + offset - source.location : segment.display.upperBound
+            guard let segment = list.last(where: { $0.source.location < offset }) else { return first.display.location }
+            if offset >= segment.source.upperBound || !segment.linear { return segment.display.upperBound }
+            return segment.display.location + offset - segment.source.location
         }
-        guard let segment = list.first(where: { $0.source!.upperBound > offset }) else { return last.display.upperBound }
-        let source = segment.source!
-        if offset <= source.location || !segment.linear { return segment.display.location }
-        return segment.display.location + offset - source.location
+        guard let segment = list.first(where: { $0.source.upperBound > offset }) else { return last.display.upperBound }
+        if offset <= segment.source.location || !segment.linear { return segment.display.location }
+        return segment.display.location + offset - segment.source.location
     }
 
     // MARK: display to file
@@ -107,13 +124,12 @@ public struct PreviewText {
         guard let first = list.first(where: { $0.display.upperBound > range.location }),
             let last = list.last(where: { $0.display.location < range.upperBound })
         else { return nil }
-        let a = first.source!
-        let b = last.source!
         let start =
-            range.location <= first.display.location || !first.linear ? a.location : a.location + range.location - first.display.location
+            range.location <= first.display.location || !first.linear
+            ? first.source.location : first.source.location + range.location - first.display.location
         let end =
             range.upperBound >= last.display.upperBound || !last.linear
-            ? b.upperBound : b.location + range.upperBound - last.display.location
+            ? last.source.upperBound : last.source.location + range.upperBound - last.display.location
         return end > start ? NSRange(location: start, length: end - start) : nil
     }
 
@@ -169,19 +185,24 @@ public struct PreviewText {
 
     // MARK: rows
 
-    /// The row of the rendered `text` that holds the character at `index`, which inline cards go under:
-    /// its last character, and whether it is a block painted behind (code, the frontmatter box), whose
-    /// paint reaches below its text. A paragraph, heading or list item is a row; a block of code and a
+    /// A row of the rendered text, which inline cards go under.
+    public struct Row: Equatable {
+        /// The row's last character.
+        public let end: Int
+        /// Whether it is a block painted behind (code, the frontmatter box), whose paint reaches below its text.
+        public let painted: Bool
+    }
+
+    /// The row of the rendered `text` that holds the character at `index`. A paragraph, heading or list item is a row; a block of code and a
     /// table are one row each, the table ending with the line after it, which is not in the table.
-    public static func row(at index: Int, in text: NSAttributedString) -> (end: Int, painted: Bool)? {
+    public static func row(at index: Int, in text: NSAttributedString) -> Row? {
         guard text.length > 0 else { return nil }
         let string = text.string as NSString
         let index = min(max(0, index), text.length - 1)
         var end = string.paragraphRange(for: NSRange(location: index, length: 0)).upperBound - 1
         var run = NSRange()
-        let kind =
-            text.attribute(.folioBlock, at: index, longestEffectiveRange: &run, in: NSRange(location: 0, length: text.length)) as? String
-        let painted = kind == "code" || kind == "box"
+        let block = PreviewBlock(attribute: text.attribute(.folioBlock, at: index, longestEffectiveRange: &run, in: text.fullRange))
+        let painted = block == .code || block == .box
         // The block is marked up to its last line break, which ends it.
         if painted { end = min(run.upperBound, text.length - 1) }
         while end + 1 < text.length, let style = text.attribute(.paragraphStyle, at: end, effectiveRange: nil) as? NSParagraphStyle,
@@ -189,6 +210,6 @@ public struct PreviewText {
         {
             end = string.paragraphRange(for: NSRange(location: end + 1, length: 0)).upperBound - 1
         }
-        return (end, painted)
+        return Row(end: end, painted: painted)
     }
 }

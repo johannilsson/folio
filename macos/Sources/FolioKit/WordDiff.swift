@@ -17,7 +17,7 @@ public struct WordDiff: Equatable, Sendable {
             self.was = was
         }
 
-        public static func == (a: Removed, b: Removed) -> Bool { a.text == b.text && a.at == b.at }
+        public static func == (a: Self, b: Self) -> Bool { a.text == b.text && a.at == b.at }
     }
 
     /// The words taken out, in the order of the text.
@@ -30,26 +30,42 @@ public struct WordDiff: Equatable, Sendable {
         self.added = added
     }
 
-    /// A token is a run of letters and digits, a run of white space, or one other character.
-    private static func tokens(_ text: String) -> [(text: String, at: Int)] {
-        var result: [(text: String, at: Int)] = []
+    /// A run of letters and digits, a run of white space, or one other character, and where it starts.
+    private struct Token {
+        let text: String
+        let at: Int
+    }
+
+    /// What a character makes a token with: neighbours of the same kind are one token, but `other`s are one each.
+    private enum Kind {
+        case word, space, other
+
+        init(_ character: Character) {
+            if character.isLetter || character.isNumber {
+                self = .word
+            } else {
+                self = character.isWhitespace ? .space : .other
+            }
+        }
+    }
+
+    private static func tokens(_ text: String) -> [Token] {
+        var result: [Token] = []
         var offset = 0
         var current = ""
         var currentAt = 0
-        var kind = 0  // 1 word, 2 space, 0 none
+        var kind = Kind.other
         func flush() {
-            if !current.isEmpty { result.append((current, currentAt)) }
+            if !current.isEmpty { result.append(Token(text: current, at: currentAt)) }
             current = ""
-            kind = 0
         }
         for character in text {
-            let next = character.isLetter || character.isNumber ? 1 : (character.isWhitespace ? 2 : 0)
-            if next == 0 || next != kind { flush() }
+            let next = Kind(character)
+            if next == .other || next != kind { flush() }
             if current.isEmpty { currentAt = offset }
             current.append(character)
             kind = next
-            if next == 0 { flush() }
-            offset += String(character).utf16.count
+            offset += character.utf16.count
         }
         flush()
         return result
@@ -60,7 +76,7 @@ public struct WordDiff: Equatable, Sendable {
         let old = Self.tokens(committed)
         let new = Self.tokens(now)
         var ids: [String: Int] = [:]
-        func id(_ token: (text: String, at: Int)) -> Int {
+        func id(_ token: Token) -> Int {
             if let known = ids[token.text] { return known }
             ids[token.text] = ids.count
             return ids.count - 1
@@ -138,22 +154,15 @@ public struct WordDiff: Equatable, Sendable {
     /// under, which should not run along a line break to the edge of the text.
     public static func words(in ranges: [NSRange], of text: String) -> [NSRange] {
         let string = text as NSString
-        func blank(_ index: Int) -> Bool {
-            guard let scalar = Unicode.Scalar(string.character(at: index)) else { return false }
-            return CharacterSet.whitespacesAndNewlines.contains(scalar)
-        }
         var result: [NSRange] = []
         for range in ranges where range.upperBound <= string.length {
             var from = range.location
             while from < range.upperBound {
                 // One line of the range.
                 var to = from
-                while to < range.upperBound, string.character(at: to) != 0x0A { to += 1 }
-                var low = from
-                var high = to
-                while low < high, blank(low) { low += 1 }
-                while high > low, blank(high - 1) { high -= 1 }
-                if high > low { result.append(NSRange(location: low, length: high - low)) }
+                while to < range.upperBound, string.character(at: to) != NSString.lineBreak { to += 1 }
+                let words = string.trimmingBlanks(NSRange(location: from, length: to - from))
+                if words.length > 0 { result.append(words) }
                 from = to + 1
             }
         }

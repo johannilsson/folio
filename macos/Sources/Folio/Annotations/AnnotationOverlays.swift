@@ -64,6 +64,7 @@ final class CommentAdderView: NSView {
         isHidden = true
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override var isFlipped: Bool { true }
@@ -107,6 +108,7 @@ final class ToastView: NSView {
         isHidden = true
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }

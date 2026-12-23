@@ -22,13 +22,12 @@ private final class SendButton: NSView {
 
 extension NSImage {
     fileprivate func tinted(_ color: NSColor) -> NSImage {
-        let copy = NSImage(size: size, flipped: false) { rect in
+        NSImage(size: size, flipped: false) { rect in
             self.draw(in: rect)
             color.set()
             rect.fill(using: .sourceAtop)
             return true
         }
-        return copy
     }
 }
 
@@ -66,6 +65,7 @@ final class ReplyBoxView: NSView {
         addSubview(send)
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override var isFlipped: Bool { true }
@@ -146,6 +146,7 @@ final class EditBoxView: NSView {
         addSubview(textView)
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override var isFlipped: Bool { true }
@@ -347,17 +348,27 @@ final class AnnotationCardView: NSView {
         }
     }
     private var itemHeading: PassthroughLabel?
-    /// An item: its box, its words, and the answer under them when it has one.
-    private var itemRows: [(box: NSButton, label: PassthroughLabel, note: PassthroughLabel?)] = []
+    private struct ItemRow {
+        let box: NSButton
+        let label: PassthroughLabel
+        /// The answer under its words, when it has one.
+        let note: PassthroughLabel?
+    }
+    private var itemRows: [ItemRow] = []
     /// The open items section, an item and its answer to a line, for the self-test.
     var itemTexts: [String] { itemRows.map { $0.label.stringValue + ($0.note.map { "\n" + $0.stringValue } ?? "") } }
     /// What the references section shows, top to bottom, and the room after each: the count, or its heading
     /// and for each page its name and where in it. (One label with a line break in it drew only its first line.)
     private var referenceViews: [(view: PassthroughLabel, gap: CGFloat)] = []
-    private var referenceRows: [(page: PassthroughLabel, context: PassthroughLabel, backlink: Backlink)] = []
+    private struct ReferenceRow {
+        let page: PassthroughLabel
+        let context: PassthroughLabel
+        let backlink: Backlink
+    }
+    private var referenceRows: [ReferenceRow] = []
     /// The lines of the references section, for the self-test.
-    var referenceTexts: [String] { referenceViews.map { $0.view.stringValue } }
-    var referenceFrames: [NSRect] { referenceViews.map { $0.view.frame } }
+    var referenceTexts: [String] { referenceViews.map(\.view.stringValue) }
+    var referenceFrames: [NSRect] { referenceViews.map(\.view.frame) }
     /// The count beside a collapsed card's header, for the self-test.
     var collapsedCountText: String? { replyCount?.stringValue }
 
@@ -397,8 +408,8 @@ final class AnnotationCardView: NSView {
     private var isMenuOpen = false
     /// Accept and more show on the focused card and under the mouse; they keep their place when hidden.
     private var actionsShown: Bool { isFocused || isHovered || isLinked || isMenuOpen }
-    /// Where the thread line goes between entries, in card coordinates: (x, from, to).
-    private var lines: [(CGFloat, CGFloat, CGFloat)] = []
+    /// The thread line between the entries, in card coordinates.
+    private var threadLines: [CGRect] = []
     private var rules: [CGRect] = []
     /// The last layout, kept until what the card shows changes: the controller lays every card out each frame
     /// while one moves.
@@ -430,6 +441,7 @@ final class AnnotationCardView: NSView {
         rebuild()
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override var isFlipped: Bool { true }
@@ -451,6 +463,10 @@ final class AnnotationCardView: NSView {
 
     private func label(_ text: NSAttributedString) -> PassthroughLabel {
         PassthroughLabel(text)
+    }
+
+    private func label(_ text: String, font: NSFont, color: NSColor) -> PassthroughLabel {
+        label(NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color]))
     }
 
     private func entry(name: String, created: String, bodies: [NSAttributedString], ruled: Bool, isComment: Bool = false) -> Entry {
@@ -486,6 +502,32 @@ final class AnnotationCardView: NSView {
     }
 
     private func rebuild() {
+        clear()
+        if isUnanchored {
+            let badge = label("Not found in document", font: .systemFont(ofSize: 10), color: AnnotationStyle.metaColor)
+            addSubview(badge)
+            self.badge = badge
+        }
+        applyAlpha()
+        buildEntries()
+        if isCollapsed, let first = entries.first {
+            buildCollapsed(first)
+            replyBox.removeFromSuperview()
+        } else {
+            for entry in entries {
+                for view in [entry.avatar, entry.name, entry.time] + entry.bodies { addSubview(view) }
+            }
+            buildReferences()
+            buildActions()
+            if isFocused { addSubview(replyBox) } else { replyBox.removeFromSuperview() }
+            if let editor { addSubview(editor) }
+        }
+        needsLayout = true
+        needsDisplay = true
+    }
+
+    /// Takes out everything `rebuild` makes. Accept and more are kept to start from (`buildActions`).
+    private func clear() {
         for entry in entries {
             for view in [entry.avatar, entry.name, entry.time] + entry.bodies { view.removeFromSuperview() }
         }
@@ -504,25 +546,14 @@ final class AnnotationCardView: NSView {
         entries = []
         risen = nil
         measured.forget()
+        badge = nil
         collapseButton = nil
         gist = nil
         replyCount = nil
+    }
 
-        if isUnanchored {
-            badge = label(
-                NSAttributedString(
-                    string: "Not found in document",
-                    attributes: [
-                        .font: NSFont.systemFont(ofSize: 10), .foregroundColor: AnnotationStyle.metaColor,
-                    ]
-                )
-            )
-            addSubview(badge!)
-        } else {
-            badge = nil
-        }
-        applyAlpha()
-
+    /// The annotation and its replies, not in the card yet.
+    private func buildEntries() {
         let primary: [NSAttributedString]
         if annotation.isComment {
             primary = [AnnotationStyle.markdown(annotation.comment ?? "", font: AnnotationStyle.bodyFont, color: AnnotationStyle.bodyColor)]
@@ -554,45 +585,25 @@ final class AnnotationCardView: NSView {
                 )
             )
         }
-        if isCollapsed, let first = entries.first {
-            // The open card's header, and the first line of what it says where its text is.
-            for view in [first.avatar, first.name, first.time] { addSubview(view) }
-            let gist = label(first.bodies.first?.attributedStringValue ?? NSAttributedString())
-            gist.maximumNumberOfLines = 1
-            gist.lineBreakMode = .byTruncatingTail
-            gist.cell?.wraps = false
-            addSubview(gist)
-            self.gist = gist
-            // How many replies, and the references and open items an open card would list.
-            if let counts = CardCounts.line(replies: annotation.replies?.count ?? 0, references: references.count, open: items.count) {
-                let count = label(
-                    NSAttributedString(
-                        string: "·  \(counts)",
-                        attributes: [
-                            .font: AnnotationStyle.timeFont, .foregroundColor: AnnotationStyle.metaColor,
-                        ]
-                    )
-                )
-                count.maximumNumberOfLines = 1
-                count.lineBreakMode = .byTruncatingTail
-                addSubview(count)
-                replyCount = count
-            }
-            replyBox.removeFromSuperview()
-            needsLayout = true
-            needsDisplay = true
-            return
-        }
-        for entry in entries {
-            for view in [entry.avatar, entry.name, entry.time] + entry.bodies { addSubview(view) }
-        }
-        buildReferences()
-        buildActions()
+    }
 
-        if isFocused { addSubview(replyBox) } else { replyBox.removeFromSuperview() }
-        if let editor { addSubview(editor) }
-        needsLayout = true
-        needsDisplay = true
+    /// The open card's header, and the first line of what it says where its text is.
+    private func buildCollapsed(_ first: Entry) {
+        for view in [first.avatar, first.name, first.time] { addSubview(view) }
+        let gist = label(first.bodies.first?.attributedStringValue ?? NSAttributedString())
+        gist.maximumNumberOfLines = 1
+        gist.lineBreakMode = .byTruncatingTail
+        gist.cell?.wraps = false
+        addSubview(gist)
+        self.gist = gist
+        // How many replies, and the references and open items an open card would list.
+        let counts = CardCounts.line(replies: annotation.replies?.count ?? 0, references: references.count, open: items.count)
+        guard let counts else { return }
+        let count = label("·  \(counts)", font: AnnotationStyle.timeFont, color: AnnotationStyle.metaColor)
+        count.maximumNumberOfLines = 1
+        count.lineBreakMode = .byTruncatingTail
+        addSubview(count)
+        replyCount = count
     }
 
     /// Below the thread: how many wiki pages link here, or, in focus, which, each as its page and where in it.
@@ -600,12 +611,9 @@ final class AnnotationCardView: NSView {
         guard !references.isEmpty || !items.isEmpty else { return }
         if !isFocused {
             let count = label(
-                NSAttributedString(
-                    string: CardCounts.line(references: references.count, open: items.count) ?? "",
-                    attributes: [
-                        .font: AnnotationStyle.timeFont, .foregroundColor: AnnotationStyle.metaColor,
-                    ]
-                )
+                CardCounts.line(references: references.count, open: items.count) ?? "",
+                font: AnnotationStyle.timeFont,
+                color: AnnotationStyle.metaColor
             )
             count.maximumNumberOfLines = 1
             addSubview(count)
@@ -629,28 +637,14 @@ final class AnnotationCardView: NSView {
         guard !references.isEmpty else { return }
         referenceViews = [(heading("REFERENCED IN"), 4)]
         for backlink in references {
-            let page = label(
-                NSAttributedString(
-                    string: backlink.page,
-                    attributes: [
-                        .font: NSFont.systemFont(ofSize: 12, weight: .medium), .foregroundColor: AnnotationStyle.accent,
-                    ]
-                )
-            )
+            let page = label(backlink.page, font: .systemFont(ofSize: 12, weight: .medium), color: AnnotationStyle.accent)
             page.maximumNumberOfLines = 1
             page.lineBreakMode = .byTruncatingTail
-            let context = label(
-                NSAttributedString(
-                    string: backlink.context,
-                    attributes: [
-                        .font: AnnotationStyle.timeFont, .foregroundColor: NSColor.secondaryLabelColor,
-                    ]
-                )
-            )
+            let context = label(backlink.context, font: AnnotationStyle.timeFont, color: .secondaryLabelColor)
             for view in [page, context] { addSubview(view) }
             referenceViews.append((page, 1))
             referenceViews.append((context, 6))
-            referenceRows.append((page, context, backlink))
+            referenceRows.append(ReferenceRow(page: page, context: context, backlink: backlink))
         }
     }
 
@@ -677,16 +671,9 @@ final class AnnotationCardView: NSView {
             )
             let row = label(text)
             addSubview(row)
-            let note = entry.item.note.map {
-                label(
-                    NSAttributedString(
-                        string: $0,
-                        attributes: [.font: AnnotationStyle.timeFont, .foregroundColor: NSColor.secondaryLabelColor]
-                    )
-                )
-            }
+            let note = entry.item.note.map { label($0, font: AnnotationStyle.timeFont, color: .secondaryLabelColor) }
             if let note { addSubview(note) }
-            itemRows.append((box, row, note))
+            itemRows.append(ItemRow(box: box, label: row, note: note))
         }
     }
 
@@ -865,7 +852,7 @@ final class AnnotationCardView: NSView {
         }
         let mainW = width - pad - Self.mainX
         var y = pad
-        lines = []
+        threadLines = []
         rules = []
         // Every entry goes in its place again.
         risen = nil
@@ -891,75 +878,20 @@ final class AnnotationCardView: NSView {
                 height: entry.time.frame.height
             )
 
-            var bodyY = top + 20
-            for (i, body) in entry.bodies.enumerated() {
-                let isEditedBody = editor != nil && index == 0 && ((entry.isComment && i == 0) || (!entry.isComment && i == 1))
-                if entry.ruled && i == 1 {
-                    rules.append(CGRect(x: Self.mainX, y: bodyY + 2, width: mainW, height: 1))
-                    bodyY += 7
-                }
-                if isEditedBody {
-                    body.isHidden = true
-                    editor!.layoutContent(width: mainW)
-                    editor!.frame.origin = NSPoint(x: Self.mainX, y: bodyY)
-                    bodyY += editor!.frame.height + 2
-                    continue
-                }
-                body.isHidden = false
-                let h = AnnotationStyle.height(of: body.attributedStringValue, width: mainW)
-                body.frame = NSRect(x: Self.mainX, y: bodyY, width: mainW, height: h)
-                bodyY += h + 2
-            }
-            // A suggestion with no comment still offers to add one while editing.
-            if editor != nil, index == 0, !entry.isComment, entry.bodies.count == 1 {
-                editor!.layoutContent(width: mainW)
-                editor!.frame.origin = NSPoint(x: Self.mainX, y: bodyY)
-                bodyY += editor!.frame.height + 2
-            }
-            let bottom = max(top + AnnotationStyle.avatarSize, bodyY - 2)
+            let bodiesEnd = layoutBodies(of: entry, editor: index == 0 ? editor : nil, from: top + 20, width: mainW)
+            let bottom = max(top + AnnotationStyle.avatarSize, bodiesEnd - 2)
 
             let isLast = index == entries.count - 1
             if !isLast {
-                lines.append((pad + 13, top + 34, bottom + 12 - 4))
+                addThreadLine(from: top + 34, to: bottom + 12 - 4)
             } else if isFocused {
                 // On to the reply field, or only to the references, which start at the card's edge.
-                lines.append((pad + 13, top + 34, bottom + 12 + (referenceViews.isEmpty && itemRows.isEmpty ? 6 : -4)))
+                addThreadLine(from: top + 34, to: bottom + 12 + (referenceViews.isEmpty && itemRows.isEmpty ? 6 : -4))
             }
             y = bottom + (isLast && !isFocused ? 0 : 12)
         }
 
-        if !referenceViews.isEmpty || !itemRows.isEmpty {
-            // A rule, then the count, or the pages that link here and the open items.
-            let top = y + (isFocused ? 0 : 10)
-            rules.append(CGRect(x: pad, y: top, width: width - 2 * pad, height: 1))
-            var below = top + 9
-            for (view, gap) in referenceViews {
-                let h = AnnotationStyle.height(of: view.attributedStringValue, width: width - 2 * pad)
-                view.frame = NSRect(x: pad, y: below, width: width - 2 * pad, height: h)
-                below += h + gap
-            }
-            // The last row's room is the card's, below.
-            if let last = referenceViews.last { below -= last.gap - 4 }
-            if let itemHeading {
-                let h = AnnotationStyle.height(of: itemHeading.attributedStringValue, width: width - 2 * pad)
-                itemHeading.frame = NSRect(x: pad, y: below + (referenceViews.isEmpty ? 0 : 6), width: width - 2 * pad, height: h)
-                below = itemHeading.frame.maxY + 4
-            }
-            for row in itemRows {
-                let labelW = width - 2 * pad - 22
-                let h = AnnotationStyle.height(of: row.label.attributedStringValue, width: labelW)
-                row.box.frame = NSRect(x: pad, y: below, width: 16, height: 16)
-                row.label.frame = NSRect(x: pad + 22, y: below, width: labelW, height: h)
-                var bottom = below + max(h, 16)
-                if let note = row.note {
-                    let noteH = AnnotationStyle.height(of: note.attributedStringValue, width: labelW)
-                    note.frame = NSRect(x: pad + 22, y: row.label.frame.maxY + 1, width: labelW, height: noteH)
-                    bottom = max(bottom, note.frame.maxY)
-                }
-                below = bottom + 4
-            }
-            y = below - 4 + (isFocused ? 12 : 0)
-        }
+        if !referenceViews.isEmpty || !itemRows.isEmpty { y = layoutReferences(from: y, width: width) }
 
         if let accept, let more {
             more.frame = NSRect(x: width - pad - 22, y: pad - 1, width: 22, height: 22)
@@ -977,6 +909,75 @@ final class AnnotationCardView: NSView {
         frame.size = NSSize(width: width, height: drawnHeight ?? height)
         needsDisplay = true
         return height
+    }
+
+    private func addThreadLine(from top: CGFloat, to bottom: CGFloat) {
+        guard bottom > top else { return }
+        threadLines.append(CGRect(x: AnnotationStyle.cardPadding + 13, y: top, width: 1, height: bottom - top))
+    }
+
+    /// Places what an entry says from `y` down, with `editor` in the place of the comment it edits; returns where it ends.
+    private func layoutBodies(of entry: Entry, editor: EditBoxView?, from y: CGFloat, width: CGFloat) -> CGFloat {
+        var y = y
+        func place(_ editor: EditBoxView) {
+            editor.layoutContent(width: width)
+            editor.frame.origin = NSPoint(x: Self.mainX, y: y)
+            y += editor.frame.height + 2
+        }
+        // A comment is all its annotation says; a suggestion's comes after its summary.
+        let commentIndex = entry.isComment ? 0 : 1
+        for (index, body) in entry.bodies.enumerated() {
+            if entry.ruled, index == 1 {
+                rules.append(CGRect(x: Self.mainX, y: y + 2, width: width, height: 1))
+                y += 7
+            }
+            if let editor, index == commentIndex {
+                body.isHidden = true
+                place(editor)
+                continue
+            }
+            body.isHidden = false
+            let height = AnnotationStyle.height(of: body.attributedStringValue, width: width)
+            body.frame = NSRect(x: Self.mainX, y: y, width: width, height: height)
+            y += height + 2
+        }
+        // A suggestion with no comment still offers to add one while editing.
+        if let editor, !entry.isComment, entry.bodies.count == 1 { place(editor) }
+        return y
+    }
+
+    /// Places a rule, then the count, or the pages that link here and the open items; returns where they end.
+    private func layoutReferences(from y: CGFloat, width: CGFloat) -> CGFloat {
+        let pad = AnnotationStyle.cardPadding
+        let top = y + (isFocused ? 0 : 10)
+        rules.append(CGRect(x: pad, y: top, width: width - 2 * pad, height: 1))
+        var below = top + 9
+        for (view, gap) in referenceViews {
+            let h = AnnotationStyle.height(of: view.attributedStringValue, width: width - 2 * pad)
+            view.frame = NSRect(x: pad, y: below, width: width - 2 * pad, height: h)
+            below += h + gap
+        }
+        // The last row's room is the card's, below.
+        if let last = referenceViews.last { below -= last.gap - 4 }
+        if let itemHeading {
+            let h = AnnotationStyle.height(of: itemHeading.attributedStringValue, width: width - 2 * pad)
+            itemHeading.frame = NSRect(x: pad, y: below + (referenceViews.isEmpty ? 0 : 6), width: width - 2 * pad, height: h)
+            below = itemHeading.frame.maxY + 4
+        }
+        for row in itemRows {
+            let labelW = width - 2 * pad - 22
+            let h = AnnotationStyle.height(of: row.label.attributedStringValue, width: labelW)
+            row.box.frame = NSRect(x: pad, y: below, width: 16, height: 16)
+            row.label.frame = NSRect(x: pad + 22, y: below, width: labelW, height: h)
+            var bottom = below + max(h, 16)
+            if let note = row.note {
+                let noteH = AnnotationStyle.height(of: note.attributedStringValue, width: labelW)
+                note.frame = NSRect(x: pad + 22, y: row.label.frame.maxY + 1, width: labelW, height: noteH)
+                bottom = max(bottom, note.frame.maxY)
+            }
+            below = bottom + 4
+        }
+        return below - 4 + (isFocused ? 12 : 0)
     }
 
     /// How tall a collapsed card is: its header and one line of text, padded as the open card's is.
@@ -1004,7 +1005,7 @@ final class AnnotationCardView: NSView {
             )
         }
         gist.frame = NSRect(x: Self.mainX, y: pad + 20, width: mainW, height: 18)
-        lines = []
+        threadLines = []
         rules = []
         frame.size = NSSize(width: width, height: drawnHeight ?? Self.collapsedHeight)
         needsDisplay = true
@@ -1049,7 +1050,7 @@ final class AnnotationCardView: NSView {
         // rules under them would be cut off at the moving edge. In the pane a card only grows (a reply, its
         // reply field), and its thread stays.
         guard drawnHeight == nil || !isInline else { return }
-        for (x, from, to) in lines where to > from { NSRect(x: x, y: from, width: 1, height: to - from).fill() }
+        for line in threadLines { line.fill() }
         for rule in rules { rule.fill() }
     }
 
@@ -1155,6 +1156,7 @@ final class NewCommentView: NSView {
         field.onResize = { [weak self] in self?.onResize?() }
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override var isFlipped: Bool { true }

@@ -57,6 +57,7 @@ private final class ChangeButton: NSButton {
         setAccessibilityIdentifier("change-" + title.lowercased().replacingOccurrences(of: "…", with: ""))
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     @objc private func fire() { onClick?() }
@@ -105,6 +106,7 @@ final class ChangeCardView: NSView {
         update(change)
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override var isFlipped: Bool { true }

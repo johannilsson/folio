@@ -35,8 +35,8 @@ final class Workspace {
     /// The tags that make a task item open (`Rust.SetInfo.tags`).
     private(set) var tags: [OpenTag] = OpenTag.defaults
 
-    /// A file's change event: "md:changed" or "folio:changed", and the id of the file.
-    var onEvent: ((_ type: String, _ id: String) -> Void)?
+    /// A file's change event, and the id of the file.
+    var onEvent: ((_ event: Document.Event, _ id: String) -> Void)?
     /// The set's list of files changed (added, removed or reordered).
     var onChange: (() -> Void)?
 
@@ -153,7 +153,7 @@ final class Workspace {
         // the ones known; once in a while the folders are walked instead, which can take a while: so not on
         // the main thread, and not again before the last reading is in.
         ticks += 1
-        let walk = ticks % Self.walkEvery == 0
+        let walk = ticks.isMultiple(of: Self.walkEvery)
         let lists = knownLists
         polling = true
         let reading = version
@@ -209,9 +209,9 @@ final class Workspace {
 
     private func wire(_ entry: Entry) {
         let document = entry.document
-        document.onEvent = { [weak self, weak document] type in
+        document.onEvent = { [weak self, weak document] event in
             guard let document else { return }
-            self?.onEvent?(type, document.id)
+            self?.onEvent?(event, document.id)
         }
     }
 

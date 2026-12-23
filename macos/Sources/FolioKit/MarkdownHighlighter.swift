@@ -9,6 +9,7 @@ public enum MarkdownHighlighter {
     // The preview's sizes: its body text, and its code a little smaller.
     static let fontSize: CGFloat = 15
 
+    /// Body text.
     public static let regular = NSFont.systemFont(ofSize: fontSize)
     private static let strong = NSFont.systemFont(ofSize: fontSize, weight: .semibold)
     /// Code and tables.
@@ -19,74 +20,57 @@ public enum MarkdownHighlighter {
     private static let code = NSColor.systemOrange.blended(withFraction: 0.35, of: .labelColor) ?? .systemOrange
     private static let link = NSColor.systemBlue
 
+    /// A form inside a line, and what its text looks like.
+    private struct InlineForm {
+        let expression: NSRegularExpression
+        let attributes: [NSAttributedString.Key: Any]
+    }
+
     // One pass over a line's text for the inline forms. Not a full CommonMark parse: the
     // forms below, in the order they should win.
-    private static let inline: [(NSRegularExpression, (NSMutableAttributedString, NSRange) -> Void)] = [
-        (
-            try! NSRegularExpression(pattern: "`[^`\\n]+`"),
-            { text, range in
-                text.addAttribute(.font, value: mono, range: range)
-                text.addAttribute(.foregroundColor, value: code, range: range)
-                text.addAttribute(.backgroundColor, value: NSColor.quaternaryLabelColor, range: range)
-            }
+    private static let inlineForms = [
+        InlineForm(
+            expression: NSRegularExpression(constant: #"`[^`\n]+`"#),
+            attributes: [.font: mono, .foregroundColor: code, .backgroundColor: NSColor.quaternaryLabelColor]
         ),
-        (
-            try! NSRegularExpression(pattern: "\\*\\*[^*\\n]+\\*\\*|__[^_\\n]+__"),
-            { text, range in
-                text.addAttribute(.font, value: strong, range: range)
-            }
+        InlineForm(
+            expression: NSRegularExpression(constant: #"\*\*[^*\n]+\*\*|__[^_\n]+__"#),
+            attributes: [.font: strong]
         ),
-        (
-            try! NSRegularExpression(pattern: "(?<![*\\w])\\*[^*\\s][^*\\n]*\\*(?![*\\w])|(?<![_\\w])_[^_\\s][^_\\n]*_(?![_\\w])"),
-            { text, range in
-                text.addAttribute(.obliqueness, value: 0.2, range: range)
-            }
+        InlineForm(
+            expression: NSRegularExpression(
+                constant: #"(?<![*\w])\*[^*\s][^*\n]*\*(?![*\w])|(?<![_\w])_[^_\s][^_\n]*_(?![_\w])"#
+            ),
+            attributes: [.obliqueness: 0.2]
         ),
-        (
-            try! NSRegularExpression(pattern: "!?\\[[^\\]\\n]*\\]\\([^)\\n]*\\)"),
-            { text, range in
-                text.addAttribute(.foregroundColor, value: link, range: range)
-            }
-        ),
-        (
-            try! NSRegularExpression(pattern: "<https?://[^>\\s]+>"),
-            { text, range in
-                text.addAttribute(.foregroundColor, value: link, range: range)
-            }
-        ),
-        // A bare address, as `SourceLinks` reads it: punctuation at the end is the sentence's.
-        (
-            try! NSRegularExpression(pattern: "https?://[^\\s<>()\\[\\]]*[^\\s<>()\\[\\].,;:!?'\"]"),
-            { text, range in
-                text.addAttribute(.foregroundColor, value: link, range: range)
-            }
-        ),
-        (
-            try! NSRegularExpression(pattern: "\\[\\[[^\\[\\]\\n]+\\]\\]"),
-            { text, range in
-                text.addAttribute(.foregroundColor, value: link, range: range)
-            }
-        ),
+        InlineForm(expression: SourceLinks.markdown, attributes: [.foregroundColor: link]),
+        InlineForm(expression: NSRegularExpression(constant: #"<https?://[^>\s]+>"#), attributes: [.foregroundColor: link]),
+        InlineForm(expression: SourceLinks.web, attributes: [.foregroundColor: link]),
+        InlineForm(expression: NSRegularExpression(constant: #"\[\[[^\[\]\n]+\]\]"#), attributes: [.foregroundColor: link]),
     ]
 
-    private static let heading = try! NSRegularExpression(pattern: "^(#{1,6})([ \\t].*)?$")
-    private static let fence = try! NSRegularExpression(pattern: "^\\s{0,3}(```|~~~)")
-    private static let listMarker = try! NSRegularExpression(pattern: "^\\s*([-*+]|\\d{1,9}[.)])[ \\t]")
-    private static let delimiter = try! NSRegularExpression(pattern: "^\\s{0,3}\\|?\\s*:?-+:?\\s*(\\|\\s*:?-+:?\\s*)*\\|?\\s*$")
-    private static let rule = try! NSRegularExpression(pattern: "^\\s{0,3}([-*_])(\\s*\\1){2,}\\s*$")
+    private static let heading = NSRegularExpression(constant: #"^(#{1,6})([ \t].*)?$"#)
+    private static let fence = NSRegularExpression(constant: #"^\s{0,3}(```|~~~)"#)
+    private static let listMarker = NSRegularExpression(constant: #"^\s*([-*+]|\d{1,9}[.)])[ \t]"#)
+    private static let delimiter = NSRegularExpression(constant: #"^\s{0,3}\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$"#)
+    private static let rule = NSRegularExpression(constant: #"^\s{0,3}([-*_])(\s*\1){2,}\s*$"#)
 
-    /// Each line of `text`, without its line break, and where it is.
-    private static func lines(of text: NSString) -> [(text: String, range: NSRange)] {
-        var lines: [(text: String, range: NSRange)] = []
-        let whole = NSRange(location: 0, length: text.length)
-        text.enumerateSubstrings(in: whole, options: [.byLines, .substringNotRequired]) { _, range, _, _ in
-            lines.append((text.substring(with: range), range))
+    /// A line without its line break, and where it is in the text.
+    private struct Line {
+        let text: String
+        let range: NSRange
+    }
+
+    private static func lines(of text: NSString) -> [Line] {
+        var lines: [Line] = []
+        text.enumerateSubstrings(in: text.fullRange, options: [.byLines, .substringNotRequired]) { _, range, _, _ in
+            lines.append(Line(text: text.substring(with: range), range: range))
         }
         return lines
     }
 
     private static func isDelimiter(_ line: String) -> Bool {
-        line.contains("|") && delimiter.firstMatch(in: line, range: NSRange(location: 0, length: (line as NSString).length)) != nil
+        line.contains("|") && delimiter.matches(line)
     }
 
     /// The tables of `text`, outside fenced blocks, as GitHub reads them: a row with a bar, then a `---|---`
@@ -99,7 +83,7 @@ public enum MarkdownHighlighter {
         var index = 0
         while index < lines.count {
             let line = lines[index].text
-            if fence.firstMatch(in: line, range: NSRange(location: 0, length: (line as NSString).length)) != nil { inFence.toggle() }
+            if fence.matches(line) { inFence.toggle() }
             guard !inFence, line.contains("|"), index + 1 < lines.count, isDelimiter(lines[index + 1].text) else {
                 index += 1
                 continue
@@ -118,66 +102,58 @@ public enum MarkdownHighlighter {
 
     /// Gives all of `storage` its look, its text at `zoom` (`TextZoom`).
     public static func apply(to storage: NSTextStorage, zoom: CGFloat = 1) {
-        let whole = NSRange(location: 0, length: storage.length)
         let text = storage.string as NSString
         storage.beginEditing()
-        storage.setAttributes([.font: regular, .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph], range: whole)
+        storage.setAttributes(
+            [.font: regular, .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph],
+            range: storage.fullRange
+        )
 
         let tables = tables(in: storage.string)
         var inFence = false
-        for (line, lineRange) in lines(of: text) {
-            let local = NSRange(location: 0, length: (line as NSString).length)
+        for line in lines(of: text) {
+            let text = line.text
+            let local = (text as NSString).fullRange
 
             func styleInline() {
-                for (expression, style) in inline {
-                    expression.enumerateMatches(in: line, range: local) { match, _, _ in
-                        guard let match else { return }
-                        style(storage, NSRange(location: lineRange.location + match.range.location, length: match.range.length))
+                for form in inlineForms {
+                    for match in form.expression.matches(in: text, range: local) {
+                        storage.addAttributes(form.attributes, range: match.range.shifted(by: line.range.location))
                     }
                 }
             }
 
-            if fence.firstMatch(in: line, range: local) != nil {
+            if fence.matches(text) {
                 inFence.toggle()
-                storage.addAttributes([.foregroundColor: marker, .font: mono], range: lineRange)
+                storage.addAttributes([.foregroundColor: marker, .font: mono], range: line.range)
                 continue
             }
             if inFence {
-                storage.addAttributes([.foregroundColor: code, .font: mono], range: lineRange)
+                storage.addAttributes([.foregroundColor: code, .font: mono], range: line.range)
                 continue
             }
             // A table stays monospaced so that its columns line up, and its lines run past the edge
             // rather than wrap: the editor scrolls it sideways.
-            if tables.contains(where: { NSLocationInRange(lineRange.location, $0) }) {
+            if tables.contains(where: { NSLocationInRange(line.range.location, $0) }) {
                 styleInline()
-                storage.addAttributes([.font: mono, .paragraphStyle: table], range: lineRange)
-                if isDelimiter(line) { storage.addAttribute(.foregroundColor, value: marker, range: lineRange) }
+                storage.addAttributes([.font: mono, .paragraphStyle: table], range: line.range)
+                if isDelimiter(text) { storage.addAttribute(.foregroundColor, value: marker, range: line.range) }
                 continue
             }
-            if rule.firstMatch(in: line, range: local) != nil {
-                storage.addAttribute(.foregroundColor, value: marker, range: lineRange)
+            if rule.matches(text) {
+                storage.addAttribute(.foregroundColor, value: marker, range: line.range)
                 continue
             }
-            if let match = heading.firstMatch(in: line, range: local) {
-                storage.addAttribute(.font, value: strong, range: lineRange)
-                let hashes = match.range(at: 1)
-                storage.addAttribute(
-                    .foregroundColor,
-                    value: marker,
-                    range: NSRange(location: lineRange.location + hashes.location, length: hashes.length)
-                )
+            if let match = heading.firstMatch(in: text, range: local) {
+                storage.addAttribute(.font, value: strong, range: line.range)
+                storage.addAttribute(.foregroundColor, value: marker, range: match.range(at: 1).shifted(by: line.range.location))
                 continue
             }
-            if line.hasPrefix(">") || line.drop(while: { $0 == " " }).hasPrefix(">") {
-                storage.addAttribute(.foregroundColor, value: quote, range: lineRange)
+            if text.drop(while: { $0 == " " }).hasPrefix(">") {
+                storage.addAttribute(.foregroundColor, value: quote, range: line.range)
             }
-            if let match = listMarker.firstMatch(in: line, range: local) {
-                let bullet = match.range(at: 1)
-                storage.addAttribute(
-                    .foregroundColor,
-                    value: marker,
-                    range: NSRange(location: lineRange.location + bullet.location, length: bullet.length)
-                )
+            if let match = listMarker.firstMatch(in: text, range: local) {
+                storage.addAttribute(.foregroundColor, value: marker, range: match.range(at: 1).shifted(by: line.range.location))
             }
             styleInline()
         }
@@ -194,17 +170,11 @@ public enum MarkdownHighlighter {
     }
 
     /// The paragraph style the whole text uses: room between lines.
-    public static let paragraph: NSParagraphStyle = {
-        let style = NSMutableParagraphStyle()
-        style.minimumLineHeight = 22
-        style.maximumLineHeight = 22
-        return style
-    }()
+    public static let paragraph = NSParagraphStyle.default.with {
+        $0.minimumLineHeight = 22
+        $0.maximumLineHeight = 22
+    }
 
     /// A table's lines: as the text's, but cut at the edge instead of wrapped.
-    static let table: NSParagraphStyle = {
-        let style = paragraph.mutableCopy() as! NSMutableParagraphStyle
-        style.lineBreakMode = .byClipping
-        return style
-    }()
+    static let table = paragraph.with { $0.lineBreakMode = .byClipping }
 }

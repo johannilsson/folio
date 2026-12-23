@@ -42,6 +42,7 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         build()
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     /// Brings the window forward with the lists as they are now, the first item selected.
@@ -285,20 +286,19 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
 
     /// Return opens the selection, as a double-click does.
     func pressReturn() {
-        table.keyDown(
-            with: NSEvent.keyEvent(
-                with: .keyDown,
-                location: .zero,
-                modifierFlags: [],
-                timestamp: 0,
-                windowNumber: window?.windowNumber ?? 0,
-                context: nil,
-                characters: "\r",
-                charactersIgnoringModifiers: "\r",
-                isARepeat: false,
-                keyCode: 36
-            )!
+        let event = NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: window?.windowNumber ?? 0,
+            context: nil,
+            characters: "\r",
+            charactersIgnoringModifiers: "\r",
+            isARepeat: false,
+            keyCode: 36
         )
+        if let event { table.keyDown(with: event) }
     }
 
     func select(_ row: Row) {
@@ -508,6 +508,7 @@ final class WelcomeDropView: NSView {
         highlight.isHidden = true
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override func layout() {

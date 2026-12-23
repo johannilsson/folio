@@ -8,7 +8,7 @@ public enum Palette {
         public enum Kind: Int, Equatable, Comparable {
             case file, annotation, command
 
-            public static func < (a: Kind, b: Kind) -> Bool { a.rawValue < b.rawValue }
+            public static func < (a: Self, b: Self) -> Bool { a.rawValue < b.rawValue }
         }
 
         public var kind: Kind
@@ -40,6 +40,7 @@ public enum Palette {
         case line(Int?)
     }
 
+    /// What the typed `text` asks for.
     public static func query(_ text: String) -> Query {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         if trimmed.hasPrefix(":") {
@@ -96,25 +97,35 @@ public enum Palette {
 
     // MARK: going to a line
 
-    /// What the palette says for a line query in a text of `lines` lines, and whether Return goes there.
-    public static func lineRow(_ line: Int?, lines: Int) -> (title: String, detail: String, goes: Bool) {
-        guard let line else { return ("Type a line number", "1 to \(lines)", false) }
-        guard line <= lines else { return ("Line \(line) isn't in the file", "it has \(lines)", false) }
-        return ("Go to line \(line)", "of \(lines)", true)
+    /// What the palette says for a line query, in place of rows.
+    public struct LineRow: Equatable {
+        /// "Go to line 42", or why it cannot go anywhere.
+        public let title: String
+        /// How many lines there are.
+        public let detail: String
+        /// The line Return goes to; nil when there is none to go to.
+        public let target: Int?
+    }
+
+    /// The row for the line `line`, as far as it is typed, in a text of `lines` lines.
+    public static func lineRow(_ line: Int?, lines: Int) -> LineRow {
+        guard let line else { return LineRow(title: "Type a line number", detail: "1 to \(lines)", target: nil) }
+        guard line <= lines else { return LineRow(title: "Line \(line) isn't in the file", detail: "it has \(lines)", target: nil) }
+        return LineRow(title: "Go to line \(line)", detail: "of \(lines)", target: line)
     }
 
     /// How many lines `text` has: a final line break ends the last line, it does not start one.
     public static func lineCount(_ text: String) -> Int {
         let units = Array(text.utf16)
-        let breaks = units.filter { $0 == 10 }.count
-        return units.last == 10 ? max(breaks, 1) : breaks + 1
+        let breaks = units.filter { $0 == NSString.lineBreak }.count
+        return units.last == NSString.lineBreak ? max(breaks, 1) : breaks + 1
     }
 
     /// Where line `line` (from 1) starts in `text`, as a UTF-16 offset, or nil when the text has fewer lines.
     public static func lineStart(_ line: Int, in text: String) -> Int? {
         guard line >= 1, line <= lineCount(text) else { return nil }
         var seen = 1
-        for (offset, unit) in text.utf16.enumerated() where unit == 10 {
+        for (offset, unit) in text.utf16.enumerated() where unit == NSString.lineBreak {
             seen += 1
             if seen == line { return offset + 1 }
         }

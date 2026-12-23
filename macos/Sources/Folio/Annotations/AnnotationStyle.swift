@@ -29,14 +29,17 @@ enum AnnotationStyle {
     /// A change's bar beside the text, at half strength: a reworded line is the label colour (so only what is new is
     /// green, and a file with many edits has no stripe of orange), a removal is red.
     static func bar(_ kind: LineChange.Kind, _ emphasis: Emphasis = .rest) -> NSColor {
-        let (rest, faded, strong): (CGFloat, CGFloat, CGFloat) =
-            switch kind {
-            case .added: (0.55, 0.25, 0.9)
-            case .changed: (0.2, 0.1, 0.55)
-            case .deleted: (0.6, 0.25, 0.9)
-            }
-        let alpha = emphasis == .rest ? rest : (emphasis == .faded ? faded : strong)
-        return (kind == .changed ? NSColor.labelColor : (kind == .added ? added : removed)).withAlphaComponent(alpha)
+        switch (kind, emphasis) {
+        case (.added, .rest): return added.withAlphaComponent(0.55)
+        case (.added, .faded): return added.withAlphaComponent(0.25)
+        case (.added, .strong): return added.withAlphaComponent(0.9)
+        case (.changed, .rest): return NSColor.labelColor.withAlphaComponent(0.2)
+        case (.changed, .faded): return NSColor.labelColor.withAlphaComponent(0.1)
+        case (.changed, .strong): return NSColor.labelColor.withAlphaComponent(0.55)
+        case (.deleted, .rest): return removed.withAlphaComponent(0.6)
+        case (.deleted, .faded): return removed.withAlphaComponent(0.25)
+        case (.deleted, .strong): return removed.withAlphaComponent(0.9)
+        }
     }
 
     /// The faint band behind the lines of a change that is hovered: the accent, as the caret's band.

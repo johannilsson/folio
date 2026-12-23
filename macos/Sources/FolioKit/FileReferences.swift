@@ -29,13 +29,18 @@ public struct FileReference: Equatable {
     }
 }
 
+/// The places in the wiki pages that link to one file.
 public enum FileReferences {
     /// A wiki page, as the References tab sees it: its id in the window, its name, and what it holds.
     public struct Page {
+        /// Its id in the window.
         public let id: String
+        /// Its name, as the sidebar has it.
         public let name: String
+        /// The links in it.
         public let references: [WikiReferences.Reference]
 
+        /// The page `id`, called `name`, with the links found in it.
         public init(id: String, name: String, references: [WikiReferences.Reference]) {
             self.id = id
             self.name = name

@@ -64,14 +64,19 @@ extension SelfTest {
 
         // Links in a wiki page: a page that is there is live, one that is not is grey with the reason.
         let preview = win.scrollHost.preview
-        func attributes(_ word: String) -> (link: URL?, color: NSColor?, tip: String?) {
+        struct Shown {
+            var link: URL?
+            var color: NSColor?
+            var tip: String?
+        }
+        func attributes(_ word: String) -> Shown {
             let storage = preview.textView.textStorage!
             let at = (storage.string as NSString).range(of: word).location
-            guard at != NSNotFound else { return (nil, nil, nil) }
-            return (
-                storage.attribute(.folioLink, at: at, effectiveRange: nil) as? URL,
-                storage.attribute(.foregroundColor, at: at, effectiveRange: nil) as? NSColor,
-                storage.attribute(.toolTip, at: at, effectiveRange: nil) as? String
+            guard at != NSNotFound else { return Shown() }
+            return Shown(
+                link: storage.attribute(.folioLink, at: at, effectiveRange: nil) as? URL,
+                color: storage.attribute(.foregroundColor, at: at, effectiveRange: nil) as? NSColor,
+                tip: storage.attribute(.toolTip, at: at, effectiveRange: nil) as? String
             )
         }
         await check("the page shows each [[link]] as what it names, without the brackets") {
@@ -476,7 +481,7 @@ extension SelfTest {
         }
         write("# Review notes\n\nNothing here any more.\n")
         await check("a page with no links to it leaves the card with none") {
-            await self.until(seconds: 4) { card()?.referenceTexts == [] }
+            await self.until(seconds: 4) { card()?.referenceTexts.isEmpty == true }
         }
         write(page)
         await check("and a link put back is listed again") {
@@ -502,8 +507,8 @@ extension SelfTest {
             let at = (storage.string as NSString).range(of: label).location
             guard at != NSNotFound else { return (nil, "no such text") }
             return (
-                storage.attribute(.foregroundColor, at: at, effectiveRange: nil) as? NSColor,
-                storage.attribute(.toolTip, at: at, effectiveRange: nil) as? String
+                color: storage.attribute(.foregroundColor, at: at, effectiveRange: nil) as? NSColor,
+                tip: storage.attribute(.toolTip, at: at, effectiveRange: nil) as? String
             )
         }
         await check("while their targets are there, the links to an annotation and a passage are live") {
@@ -701,7 +706,7 @@ extension SelfTest {
 
         // The Open pane: the window's inspector, at the right beside the editor and its comments pane.
         let pane = win.openPane
-        /// Where a view is across the window, so the editor and the pane (in different panes of the split) compare.
+        // Where a view is across the window, so the editor and the pane (in different panes of the split) compare.
         func inWindow(_ view: NSView) -> NSRect { view.convert(view.bounds, to: nil) }
         let windowWidth = { win.window?.contentView?.bounds.width ?? 0 }
         await check("the Open pane starts closed, its button counting the set's items") {
@@ -837,7 +842,7 @@ extension SelfTest {
             }
         }
         await check("and the item leaves the card") {
-            await self.until(seconds: 4) { card()?.itemTexts == [] }
+            await self.until(seconds: 4) { card()?.itemTexts.isEmpty == true }
         }
         await check("and the pane") { await self.until(seconds: 4) { pane.rowTexts == ["Not about this file"] } }
 

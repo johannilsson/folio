@@ -63,7 +63,7 @@ enum AppConfig {
         set { UserDefaults.standard.set(Double(TextZoom.level(newValue)), forKey: "TextZoom") }
     }
     /// `shade` of the theme, for the look it is drawn in, and of the new theme when drawn again after it changes.
-    static func color(_ shade: KeyPath<Theme, Theme.Shade>) -> NSColor { Theme.color(shade) { AppConfig.theme } }
+    static func color(_ shade: KeyPath<Theme, Theme.Shade>) -> NSColor { Theme.color(shade) { Self.theme } }
     /// `--set <name>`, `--screenshot <png>` and `--appearance light|dark`: see Screenshot.swift.
     static var openSet: String?
     static var screenshot: String?
@@ -76,7 +76,7 @@ enum AppConfig {
 final class FolioDocument: NSDocument {
     private(set) var files: Document!
 
-    override class var autosavesInPlace: Bool { false }
+    override static var autosavesInPlace: Bool { false }
 
     // Undo belongs to the editors: the source's text view and the annotation actions. With a document
     // undo manager the window would answer Edit > Undo itself and they would never get it.

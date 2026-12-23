@@ -19,8 +19,8 @@ import Testing
         #expect(!found[0].link.points(to: FolioLink.Candidate(repo: "payments-svc", branch: "fix", path: "docs/t.md"), file: "/x/t.md"))
     }
 
-    @Test func aDocumentLinkHasNoTargetToLose() {
-        let link = FolioLink(URL(string: "folio://document?\(place)")!)
+    @Test func aDocumentLinkHasNoTargetToLose() throws {
+        let link = FolioLink(try #require(URL(string: "folio://document?\(place)")))
         #expect(link?.targetFound(markdown: "", sidecar: "") == true)
         #expect(link?.repo == "payments-svc" && link?.path == "docs/t.md")
         #expect(FolioLink(URL(string: "folio://wiki?name=x")!) == nil)

@@ -71,7 +71,7 @@ extension SelfTest {
         // Closing and opening again, sampling the width on the way: it passes through in-between values.
         await check("the comments pane animates when it closes and opens, rather than jumping") {
             // Samples until the pane has settled (or 2 s), so a slow runner delays the samples instead of missing the animation.
-            @MainActor func sampleWidths(until settled: @escaping (Double) -> Bool) async -> [Double] {
+            @MainActor func sampleWidths(until settled: (Double) -> Bool) async -> [Double] {
                 var widths: [Double] = []
                 let deadline = Date().addingTimeInterval(2)
                 while Date() < deadline {

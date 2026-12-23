@@ -30,8 +30,8 @@ final class PalettePanel: NSObject, NSSearchFieldDelegate, NSTableViewDataSource
 
     private var items: [Palette.Item] = []
     private(set) var rows: [Palette.Row] = []
-    /// What a line query says instead of rows (`Palette.lineRow`), and the line it goes to.
-    private var line: (title: String, detail: String, goes: Bool, number: Int?)?
+    /// What a line query says instead of rows, and the line it goes to.
+    private var line: Palette.LineRow?
     private var lines = 1
 
     /// A row was chosen; the panel has closed.
@@ -171,9 +171,9 @@ final class PalettePanel: NSObject, NSSearchFieldDelegate, NSTableViewDataSource
 
     private func choose(_ index: Int) {
         if let line {
-            guard line.goes, let number = line.number else { return }
+            guard let target = line.target else { return }
             close()
-            onLine(number)
+            onLine(target)
             return
         }
         guard rows.indices.contains(index) else { return }
@@ -187,8 +187,7 @@ final class PalettePanel: NSObject, NSSearchFieldDelegate, NSTableViewDataSource
     private func refresh() {
         let text = field.stringValue
         if case .line(let number) = Palette.query(text) {
-            let said = Palette.lineRow(number, lines: lines)
-            line = (said.title, said.detail, said.goes, number)
+            line = Palette.lineRow(number, lines: lines)
             rows = []
         } else {
             line = nil
@@ -241,8 +240,8 @@ final class PalettePanel: NSObject, NSSearchFieldDelegate, NSTableViewDataSource
                 symbol: "arrow.right.to.line",
                 title: NSAttributedString(string: line.title, attributes: Self.titleAttributes),
                 detail: line.detail,
-                keys: line.goes ? "↩" : "",
-                dimmed: !line.goes
+                keys: line.target == nil ? "" : "↩",
+                dimmed: line.target == nil
             )
         }
         guard rows.indices.contains(row) else {
@@ -325,5 +324,6 @@ private final class PaletteRowView: NSTableCellView {
         setAccessibilityLabel([title.string, detail, keys].filter { !$0.isEmpty }.joined(separator: ", "))
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 }

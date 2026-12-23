@@ -223,7 +223,7 @@ extension SelfTest {
         send("toggleSource:")
         await check("the source replaces the preview, and the comments stay") {
             await self.until(seconds: 8) {
-                self.controller.sourceOn && self.previewView.isHidden && !self.sourceView.isHidden && self.visibleCards().count > 0
+                self.controller.sourceOn && self.previewView.isHidden && !self.sourceView.isHidden && !self.visibleCards().isEmpty
             }
         }
         sourceView.textView.insertText("ZZ", replacementRange: NSRange(location: 0, length: 0))
@@ -351,10 +351,10 @@ extension SelfTest {
         await check("the box is marked for painting, in a small type, and the heading after it is large") {
             guard let storage = textView.textStorage else { return false }
             let text = self.previewText as NSString
-            let box = storage.attribute(.folioBlock, at: 0, effectiveRange: nil) as? String
+            let box = PreviewBlock(attribute: storage.attribute(.folioBlock, at: 0, effectiveRange: nil))
             let small = (storage.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize ?? 99
             let heading = (storage.attribute(.font, at: text.range(of: "Blocks").location, effectiveRange: nil) as? NSFont)?.pointSize ?? 0
-            return box == "box" && small < 14 && heading > 20
+            return box == .box && small < 14 && heading > 20
         }
         await check(
             "a quote has its bars (two deep for the inner one), a rule and a code block are painted, and no rule characters are typed"
@@ -363,12 +363,14 @@ extension SelfTest {
             let text = self.previewText as NSString
             let quoted = storage.attribute(.folioQuote, at: text.range(of: "quoted").location, effectiveRange: nil) as? Int
             let deeper = storage.attribute(.folioQuote, at: text.range(of: "deeper").location, effectiveRange: nil) as? Int
-            let code = storage.attribute(.folioBlock, at: text.range(of: "const").location, effectiveRange: nil) as? String
+            let code = PreviewBlock(
+                attribute: storage.attribute(.folioBlock, at: text.range(of: "const").location, effectiveRange: nil)
+            )
             var rules = 0
-            storage.enumerateAttribute(.folioBlock, in: NSRange(location: 0, length: storage.length)) { value, _, _ in
-                if value as? String == "rule" { rules += 1 }
+            storage.enumerateAttribute(.folioBlock, in: storage.fullRange) { value, _, _ in
+                if PreviewBlock(attribute: value) == .rule { rules += 1 }
             }
-            return quoted == 1 && deeper == 2 && code == "code" && rules == 1 && !self.previewText.contains("─")
+            return quoted == 1 && deeper == 2 && code == .code && rules == 1 && !self.previewText.contains("─")
         }
         await check("a table is drawn as cells, without its pipes and rule row") {
             await self.until(seconds: 8) { self.previewText.contains("Count") }
@@ -395,7 +397,7 @@ extension SelfTest {
             await self.until(seconds: 8) {
                 guard let storage = textView.textStorage else { return false }
                 var found = false
-                storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, _, _ in
+                storage.enumerateAttribute(.attachment, in: storage.fullRange) { value, _, _ in
                     if let attachment = value as? NSTextAttachment, attachment.image != nil, attachment.bounds.width == 80 { found = true }
                 }
                 return found
@@ -404,7 +406,7 @@ extension SelfTest {
         await check("an image in a block of its own is centred, and may use the sides of the window") {
             guard let storage = textView.textStorage else { return false }
             var centred = false
-            storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+            storage.enumerateAttribute(.attachment, in: storage.fullRange) { value, range, _ in
                 guard value != nil, storage.attribute(.folioAsset, at: range.location, effectiveRange: nil) != nil else { return }
                 let style = storage.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle
                 if style?.alignment == .center, storage.attribute(.folioCentered, at: range.location, effectiveRange: nil) != nil {
@@ -559,7 +561,7 @@ extension SelfTest {
             let ok = await self.until(seconds: 10) {
                 guard let storage = textView.textStorage else { return false }
                 var width: CGFloat = 0
-                storage.enumerateAttribute(.attachment, in: NSRange(location: 0, length: storage.length)) { value, _, _ in
+                storage.enumerateAttribute(.attachment, in: storage.fullRange) { value, _, _ in
                     if let attachment = value as? NSTextAttachment, attachment.image != nil { width = max(width, attachment.bounds.width) }
                 }
                 return width > column + 100

@@ -40,6 +40,7 @@ final class GrowingTextView: NSTextView {
         typingAttributes = [.font: AnnotationStyle.bodyFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph]
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     func fittingHeight(width: CGFloat) -> CGFloat {
@@ -71,7 +72,7 @@ final class GrowingTextView: NSTextView {
     }
 
     private func isSubmit(_ event: NSEvent) -> Bool {
-        event.keyCode == 36 && !event.modifierFlags.intersection([.command, .control]).isEmpty
+        event.keyCode == 36 && !event.modifierFlags.isDisjoint(with: [.command, .control])
     }
 
     override func cancelOperation(_ sender: Any?) {
@@ -178,6 +179,7 @@ final class AvatarView: NSView {
         super.init(frame: NSRect(x: 0, y: 0, width: AnnotationStyle.avatarSize, height: AnnotationStyle.avatarSize))
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override var isFlipped: Bool { true }

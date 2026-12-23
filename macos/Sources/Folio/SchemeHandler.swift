@@ -31,12 +31,17 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
 
     private func respond(_ task: any WKURLSchemeTask, url: URL, status: Int, mime: String, data: Data) {
-        let response = HTTPURLResponse(
-            url: url,
-            statusCode: status,
-            httpVersion: "HTTP/1.1",
-            headerFields: ["Content-Type": mime, "Content-Length": String(data.count)]
-        )!
+        guard
+            let response = HTTPURLResponse(
+                url: url,
+                statusCode: status,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Type": mime, "Content-Length": String(data.count)]
+            )
+        else {
+            task.didFailWithError(URLError(.badServerResponse))
+            return
+        }
         task.didReceive(response)
         task.didReceive(data)
         task.didFinish()

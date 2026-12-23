@@ -10,7 +10,7 @@ struct AnchorRect: Equatable {
     var bottom: Double
     var left: Double
     /// The row its text ends in, which its card goes under when the cards are inline.
-    var row: CardLayout.Row? = nil
+    var row: CardLayout.Row?
 }
 
 /// The text the reader has selected, and the words an annotation on it is anchored by.
@@ -74,7 +74,7 @@ protocol AnnotationSurface: AnyObject {
     /// text no longer has it.
     func select(passage text: String, before: String) -> (top: Double, bottom: Double)?
     /// Saves pending edits, so accepting patches the text as it is on screen.
-    func flush() async
+    func flush()
     /// The text changes only once the reloaded document arrives; flash it then.
     func flashAfterReload(_ text: String)
 

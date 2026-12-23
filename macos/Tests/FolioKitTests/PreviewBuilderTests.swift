@@ -4,12 +4,16 @@ import Testing
 
 @Suite struct PreviewBuilderTests {
     /// The self-test's document, `macos/selftest.md`.
-    let fixture = try! String(
-        contentsOf: URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("selftest.md"),
-        encoding: .utf8
-    )
+    let fixture: String
+
+    init() throws {
+        fixture = try String(
+            contentsOf: URL(fileURLWithPath: #filePath)
+                .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+                .appendingPathComponent("selftest.md"),
+            encoding: .utf8
+        )
+    }
 
     func attribute(_ key: NSAttributedString.Key, at text: String, in built: PreviewText) -> Any? {
         let at = (built.text.string as NSString).range(of: text).location
@@ -18,7 +22,7 @@ import Testing
 
     func assets(in built: PreviewText) -> [String] {
         var keys: [String] = []
-        built.text.enumerateAttribute(.folioAsset, in: NSRange(location: 0, length: built.text.length)) { value, _, _ in
+        built.text.enumerateAttribute(.folioAsset, in: built.text.fullRange) { value, _, _ in
             if let asset = value as? PreviewAsset { keys.append(asset.key) }
         }
         return keys
@@ -68,7 +72,7 @@ import Testing
 
     @Test func aPlantUMLBlockIsCodeUnlessItCanBeDrawn() {
         let plain = PreviewBuilder.build(fixture, plantUML: false)
-        #expect(attribute(.folioBlock, at: "Alice", in: plain) as? String == "code")
+        #expect(PreviewBlock(attribute: attribute(.folioBlock, at: "Alice", in: plain)) == .code)
         #expect(!assets(in: plain).contains { $0.hasPrefix("plantuml:") })
 
         let drawn = PreviewBuilder.build(fixture, plantUML: true)
@@ -127,7 +131,7 @@ import Testing
     @Test func theFrontmatterIsABoxOfRows() {
         let built = PreviewBuilder.build(blocks, plantUML: false)
         #expect(built.text.string.hasPrefix("title\tHello there\ntags\twine, notes\n"))
-        #expect(built.text.attribute(.folioBlock, at: 0, effectiveRange: nil) as? String == "box")
+        #expect(PreviewBlock(attribute: built.text.attribute(.folioBlock, at: 0, effectiveRange: nil)) == .box)
         let small = (built.text.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize ?? 99
         #expect(small < PreviewBuilder.bodySize)
     }
@@ -143,10 +147,10 @@ import Testing
         let built = PreviewBuilder.build(blocks, plantUML: false)
         #expect(attribute(.folioQuote, at: "quoted", in: built) as? Int == 1)
         #expect(attribute(.folioQuote, at: "deeper", in: built) as? Int == 2)
-        #expect(attribute(.folioBlock, at: "const", in: built) as? String == "code")
+        #expect(PreviewBlock(attribute: attribute(.folioBlock, at: "const", in: built)) == .code)
         var rules = 0
-        built.text.enumerateAttribute(.folioBlock, in: NSRange(location: 0, length: built.text.length)) { value, _, _ in
-            if value as? String == "rule" { rules += 1 }
+        built.text.enumerateAttribute(.folioBlock, in: built.text.fullRange) { value, _, _ in
+            if PreviewBlock(attribute: value) == .rule { rules += 1 }
         }
         #expect(rules == 1)
         #expect(!built.text.string.contains("─"))
@@ -167,7 +171,7 @@ import Testing
 
     func asset(in built: PreviewText) -> PreviewAsset? {
         var found: PreviewAsset?
-        built.text.enumerateAttribute(.folioAsset, in: NSRange(location: 0, length: built.text.length)) { value, _, _ in
+        built.text.enumerateAttribute(.folioAsset, in: built.text.fullRange) { value, _, _ in
             found = found ?? value as? PreviewAsset
         }
         return found
@@ -211,7 +215,7 @@ import Testing
         let html = "<details>\n<summary>More</summary>\n</details>"
         let built = PreviewBuilder.build(html, base: folder, plantUML: false)
         #expect(built.text.string.contains("<details>") && built.text.string.contains("<summary>More</summary>"))
-        #expect(attribute(.folioBlock, at: "<details>", in: built) as? String == "code")
+        #expect(PreviewBlock(attribute: attribute(.folioBlock, at: "<details>", in: built)) == .code)
     }
 
     @Test func anHTMLImageThatCannotBeFoundIsShownByItsAltText() {

@@ -59,6 +59,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTo
         select(.general)
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     /// Brings the window forward on `tab`, or on the tab last shown, with the settings as they are kept.
@@ -148,6 +149,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTo
 }
 
 /// The parts every tab is made of: a grid of right-aligned labels and their controls, with grey notes under them.
+@MainActor
 enum SettingsLayout {
     /// The width of the controls column.
     static let controlsWidth: CGFloat = 380

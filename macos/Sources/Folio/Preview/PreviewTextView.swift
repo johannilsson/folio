@@ -64,7 +64,7 @@ final class PreviewTextView: NSTextView {
 
     /// The text changed since the last commit (`PreviewChanges`): left of the column, a green bar beside text
     /// added, an orange one beside text changed, and a red wedge where text was taken out, as in the source.
-    var changes = PreviewChanges.none {
+    var changes = PreviewChanges.empty {
         didSet {
             guard changes != oldValue else { return }
             needsDisplay = true
@@ -108,6 +108,7 @@ final class PreviewTextView: NSTextView {
         setAccessibilityIdentifier("preview")
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     /// AppKit scrolls a text view's selection into view whenever the view is resized. This one is resized
@@ -133,7 +134,7 @@ final class PreviewTextView: NSTextView {
         let origin = textContainerOrigin
         let left = origin.x + columnInset
         let right = origin.x + container.size.width - columnInset
-        let whole = NSRange(location: 0, length: storage.length)
+        let whole = storage.fullRange
         func box(_ range: NSRange) -> NSRect {
             var found = layoutManager.boundingRect(
                 forGlyphRange: layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil),
@@ -144,23 +145,22 @@ final class PreviewTextView: NSTextView {
             return found
         }
         storage.enumerateAttribute(.folioBlock, in: whole) { value, range, _ in
-            guard let kind = value as? String else { return }
+            guard let block = PreviewBlock(attribute: value) else { return }
             let found = box(range)
-            switch kind {
-            case "code", "box":
+            switch block {
+            case .code, .box:
                 let pad: CGFloat = 10
                 // Both are the width of the text column: the bounding rect of a block can start further left (an empty line, a picture above).
                 let area = NSRect(x: left, y: found.minY - pad, width: 0, height: found.height + 2 * pad)
                 var drawn = area
                 drawn.size.width = right - drawn.minX
                 guard drawn.intersects(rect) else { return }
-                NSColor.labelColor.withAlphaComponent(kind == "box" ? 0.05 : 0.06).setFill()
-                NSBezierPath(roundedRect: drawn, xRadius: kind == "box" ? 10 : 6, yRadius: kind == "box" ? 10 : 6).fill()
-            case "rule":
+                NSColor.labelColor.withAlphaComponent(block == .box ? 0.05 : 0.06).setFill()
+                NSBezierPath(roundedRect: drawn, xRadius: block == .box ? 10 : 6, yRadius: block == .box ? 10 : 6).fill()
+            case .rule:
                 guard found.insetBy(dx: -left, dy: -4).intersects(rect) else { return }
                 NSColor.separatorColor.setFill()
                 NSRect(x: left, y: found.midY - 0.5, width: right - left, height: 1).fill()
-            default: break
             }
         }
         storage.enumerateAttribute(.folioQuote, in: whole) { value, range, _ in
@@ -203,7 +203,7 @@ final class PreviewTextView: NSTextView {
         let x = origin.x + columnInset - 22
         var bars: [(run: PreviewChanges.Run, rect: NSRect)] = []
         for run in changes.runs where run.range.upperBound <= storage.length {
-            if run.kind == .deleted && run.range.length == 0 {
+            if run.kind == .deleted, run.range.length == 0 {
                 let atEnd = run.range.location >= storage.length
                 let glyph = layoutManager.glyphIndexForCharacter(at: atEnd ? storage.length - 1 : run.range.location)
                 let line = layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
@@ -236,7 +236,7 @@ final class PreviewTextView: NSTextView {
                 ? .strong
                 : (run.state != .unreviewed ? .faded : .rest)
             AnnotationStyle.bar(run.kind, open ? .strong : emphasis).setFill()
-            if run.kind == .deleted && run.range.length == 0 {
+            if run.kind == .deleted, run.range.length == 0 {
                 NSBezierPath(roundedRect: NSRect(x: found.minX, y: found.midY - 1, width: found.width, height: 2), xRadius: 1, yRadius: 1)
                     .fill()
             } else {

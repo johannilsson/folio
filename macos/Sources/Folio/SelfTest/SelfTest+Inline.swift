@@ -39,7 +39,7 @@ extension SelfTest {
         send("toggleComments:")
         _ = await until { !self.controller.commentsOn && self.controller.scrollHost.paneWidth == 0 }
 
-        /// The top of the line where `words` start, in the text that is showing.
+        // The top of the line where `words` start, in the text that is showing.
         func top(of words: String) -> CGFloat? {
             let textView: NSTextView = controller.sourceOn ? sourceView.textView : previewView.textView
             let at = (textView.string as NSString).range(of: words).location
@@ -48,8 +48,8 @@ extension SelfTest {
         }
         let canvas = controller.scrollHost.floatingHost
         func card(_ id: String) -> AnnotationCardView? { pane.cards[id] }
-        /// Each card in the text under its row, the two of the first row in document order, and the text
-        /// after a row below its cards.
+        // Each card in the text under its row, the two of the first row in document order, and the text
+        // after a row below its cards.
         func underRows(next: String) -> Bool {
             guard let in1 = card("in1"), let in2 = card("in2"), let in3 = card("in3"),
                 let row1 = pane.anchors["in1"]?.row, let row3 = pane.anchors["in3"]?.row,

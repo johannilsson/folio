@@ -146,10 +146,11 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         scrollHost.preview.textView.keyHandler = keys
         syncButtons()
 
-        workspace.onEvent = { [weak self] type, id in self?.workspaceEvent(type, id) }
+        workspace.onEvent = { [weak self] event, id in self?.workspaceEvent(event, id) }
         workspace.startWatching()
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     // MARK: links into Folio
@@ -227,19 +228,22 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     }
 
     /// A file changed: the text and the annotations follow. Subclasses also update what they show.
-    func workspaceEvent(_ type: String, _ id: String) {
-        if type == "folio:changed", let document = workspace.document(id: id) { store(for: document).reload() }
-        // The source follows the file it is showing, unless typing is waiting to be saved.
-        if type == "md:changed", mode == .source, workspace.document(id: id) === currentDocument {
-            scrollHost.source.reloadFromDisk()
-        }
-        if type == "md:changed", workspace.document(id: id) === currentDocument {
+    func workspaceEvent(_ event: Document.Event, _ id: String) {
+        let document = workspace.document(id: id)
+        switch event {
+        case .sidecarChanged:
+            if let document { store(for: document).reload() }
+        case .fileChanged where document === currentDocument:
+            // The source follows the file it is showing, unless typing is waiting to be saved.
+            if mode == .source { scrollHost.source.reloadFromDisk() }
             scrollHost.preview.reloadFromDisk()
             // A checkout changes the file and moves HEAD: the change marks compare with the new commit.
             refreshCommitted()
+        case .fileChanged:
+            break
         }
         // An annotation or a passage a link points at may have gone, or come back.
-        if type == "md:changed" || type == "folio:changed" { AppServer.refreshLinks() }
+        AppServer.refreshLinks()
     }
 
     func stopWatching() {
@@ -725,5 +729,6 @@ final class FolioWindowController: EditorWindowController {
         windowFrameAutosaveName = "FolioDocumentWindow"
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 }

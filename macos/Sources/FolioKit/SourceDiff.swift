@@ -68,11 +68,11 @@ public struct SourceDiff: Equatable, Sendable {
             let at = removed.at + start
             guard at <= text.length else { continue }
             var line = 0
-            for index in 0..<at where text.character(at: index) == 0x0A { line += 1 }
+            for index in 0..<at where text.character(at: index) == NSString.lineBreak { line += 1 }
             let from = removed.was
             let to = removed.was + removed.text.utf16.count
             let oldLines = old.indices.filter { old[$0].start < to && from <= old[$0].start + old[$0].text.utf16.count }
-            let startsLine = at == 0 || text.character(at: at - 1) == 0x0A
+            let startsLine = at == 0 || text.character(at: at - 1) == NSString.lineBreak
             let above = removed.text.contains("\n") || startsLine || removed.text.utf16.count > Self.longestInline
             cuts.append(Cut(removed: removed, at: at, line: line, oldLines: oldLines, above: above))
         }
@@ -90,7 +90,7 @@ public struct SourceDiff: Equatable, Sendable {
         self.init(
             inline: inline,
             whole: whole.keys.sorted().map { Lines(line: $0, lines: whole[$0] ?? []) },
-            added: WordDiff.words(in: diff.added.map { NSRange(location: $0.location + start, length: $0.length) }, of: file)
+            added: WordDiff.words(in: diff.added.map { $0.shifted(by: start) }, of: file)
         )
     }
 }

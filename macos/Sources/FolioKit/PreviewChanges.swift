@@ -49,8 +49,8 @@ public struct PreviewChanges: Equatable {
         }
 
         /// The same run, shown at `range`.
-        public func shown(at range: NSRange) -> Run {
-            Run(
+        public func shown(at range: NSRange) -> Self {
+            Self(
                 range: range,
                 kind: kind,
                 id: id,
@@ -65,8 +65,8 @@ public struct PreviewChanges: Equatable {
         }
 
         /// The same run, in `state`.
-        func with(state: ChangeState) -> Run {
-            Run(
+        func with(state: ChangeState) -> Self {
+            Self(
                 range: range,
                 kind: kind,
                 id: id,
@@ -87,23 +87,12 @@ public struct PreviewChanges: Equatable {
         public func isMarked(by marks: [NSRange], in markdown: String) -> Bool {
             guard !marks.isEmpty else { return false }
             let text = markdown as NSString
-            func blank(_ index: Int) -> Bool {
-                guard let scalar = Unicode.Scalar(text.character(at: index)) else { return false }
-                return CharacterSet.whitespacesAndNewlines.contains(scalar)
-            }
-            // The run's words, without the blank space round them.
-            var from = source.location
-            var to = source.upperBound
-            while from < to, blank(from) { from += 1 }
-            while to > from, blank(to - 1) { to -= 1 }
+            let words = text.trimmingBlanks(source)
             return marks.contains { mark in
-                var low = mark.location
-                var high = mark.upperBound
-                while low > 0, blank(low - 1) { low -= 1 }
-                while high < text.length, blank(high) { high += 1 }
-                return to > from
-                    ? NSIntersectionRange(NSRange(location: low, length: high - low), NSRange(location: from, length: to - from)).length > 0
-                    : (low <= source.location && source.location <= high)
+                let marked = text.includingBlanks(around: mark)
+                return words.length > 0
+                    ? NSIntersectionRange(marked, words).length > 0
+                    : (marked.location <= source.location && source.location <= marked.upperBound)
             }
         }
 
@@ -114,35 +103,20 @@ public struct PreviewChanges: Equatable {
             guard !edits.isEmpty else { return nil }
             let diff = wordDiff(in: markdown)
             let text = markdown as NSString
-            func blank(_ index: Int) -> Bool {
-                guard let scalar = Unicode.Scalar(text.character(at: index)) else { return false }
-                return CharacterSet.whitespacesAndNewlines.contains(scalar)
-            }
-            // The edit and the blank space on either side of it.
-            let spans: [NSRange] = edits.map { edit in
-                var from = edit.location
-                var to = edit.upperBound
-                while from > 0, blank(from - 1) { from -= 1 }
-                while to < text.length, blank(to) { to += 1 }
-                return NSRange(location: from, length: to - from)
-            }
+            let spans = edits.map { text.includingBlanks(around: $0) }
             func covering(_ range: NSRange) -> Int? {
                 spans.firstIndex { $0.location <= range.location && range.upperBound <= $0.upperBound }
             }
             var first: Int?
             for added in diff.added {
-                // The words, not the blank space round them.
-                var from = added.location
-                var to = added.upperBound
-                while from < to, blank(from) { from += 1 }
-                while to > from, blank(to - 1) { to -= 1 }
-                guard to > from else { continue }
-                guard let index = covering(NSRange(location: from, length: to - from)) else { return nil }
-                first = first ?? index
+                let words = text.trimmingBlanks(added)
+                guard words.length > 0 else { continue }
+                guard let index = covering(words) else { return nil }
+                if first == nil { first = index }
             }
             for removed in diff.removed {
                 guard let index = covering(NSRange(location: removed.at, length: 0)) else { return nil }
-                first = first ?? index
+                if first == nil { first = index }
             }
             return first
         }
@@ -172,7 +146,7 @@ public struct PreviewChanges: Equatable {
             let diff = WordDiff(committed: committed, now: now)
             return WordDiff(
                 removed: diff.removed.map { .init(text: $0.text, at: $0.at + source.location, was: $0.was) },
-                added: diff.added.map { NSRange(location: $0.location + source.location, length: $0.length) }
+                added: diff.added.map { $0.shifted(by: source.location) }
             )
         }
     }
@@ -180,7 +154,8 @@ public struct PreviewChanges: Equatable {
     /// The runs, in the order of the text. A run with nothing displayed (a blank line, a comment) has none.
     public let runs: [Run]
 
-    public static let none = PreviewChanges(runs: [])
+    /// A file with no changes.
+    public static let empty = Self(runs: [])
 
     public init(runs: [Run]) {
         self.runs = runs
@@ -205,7 +180,7 @@ public struct PreviewChanges: Equatable {
         // Where each line starts in the file (UTF-16 offsets), and one past the end.
         let text = markdown as NSString
         var starts = [0]
-        for index in 0..<text.length where text.character(at: index) == 0x0A { starts.append(index + 1) }
+        for index in 0..<text.length where text.character(at: index) == NSString.lineBreak { starts.append(index + 1) }
         func start(_ line: Int) -> Int { line < starts.count ? starts[line] : text.length }
         let old = LineChanges.lines(committed)
         let now = LineChanges.lines(markdown)
@@ -289,25 +264,18 @@ public struct PreviewChanges: Equatable {
 
     /// What to write down to mark `run` as reviewed: the rendered words of its lines and the words before them, as a
     /// comment's selection is; no words for text taken out, only the words before the gap. Nil when nothing of it shows.
-    public static func reviewMark(of run: Run, in markdown: String) -> (contextBefore: String, target: String?)? {
+    public static func reviewMark(of run: Run, in markdown: String) -> TextPlace? {
         let text = markdown as NSString
-        var from = run.source.location
-        var to = run.source.upperBound
-        func blank(_ index: Int) -> Bool {
-            guard let scalar = Unicode.Scalar(text.character(at: index)) else { return false }
-            return CharacterSet.whitespacesAndNewlines.contains(scalar)
-        }
-        while from < to, blank(from) { from += 1 }
-        while to > from, blank(to - 1) { to -= 1 }
-        if to > from, let found = try? Rust.renderedSelection(doc: markdown, range: NSRange(location: from, length: to - from)) {
-            return (found.contextBefore, found.target)
+        let words = text.trimmingBlanks(run.source)
+        if words.length > 0, let found = try? Rust.renderedSelection(doc: markdown, range: words) {
+            return TextPlace(contextBefore: found.contextBefore, target: found.target)
         }
         // Text taken out: the words just before the gap are all there is to find it by.
         let start = max(0, run.source.location - 120)
         guard run.source.location > start,
             let before = try? Rust.renderedSelection(doc: markdown, range: NSRange(location: start, length: run.source.location - start))
         else { return nil }
-        return (String((before.contextBefore + before.target).suffix(30)), nil)
+        return TextPlace(contextBefore: String((before.contextBefore + before.target).suffix(30)), target: nil)
     }
 
     /// The next (or previous) run to look at after the run `id`, round the ends; with no `id`, after (or before) the
@@ -339,6 +307,7 @@ public struct PreviewChanges: Equatable {
 
 /// What a change card says about a run of lines, in counts: "2 lines became 1".
 public enum ChangeSummary {
+    /// The words for `was` lines that are `now` lines.
     public static func text(was: Int, now: Int) -> String {
         func lines(_ count: Int) -> String { count == 1 ? "1 line" : "\(count) lines" }
         if was == 0 { return "\(lines(now)) added" }
@@ -359,24 +328,32 @@ public enum ChangeState: Equatable, Sendable {
     case reviewed
 }
 
+/// A place in the text as the sidecar has it, to find it by.
+public struct TextPlace: Equatable {
+    /// The rendered words just before it.
+    public let contextBefore: String
+    /// The words themselves; nil for a point, where words were taken out.
+    public let target: String?
+}
+
 extension Annotation {
     /// What a mark of a change as reviewed holds, to find it by: the rendered words before the text and the text
     /// itself (nil for a change that took words out: the point). Nil for anything else.
-    public var reviewMark: (contextBefore: String, text: String?)? {
+    public var reviewMark: TextPlace? {
         guard resolved, kind == .reviewed else { return nil }
-        return (contextBefore, target)
+        return TextPlace(contextBefore: contextBefore, target: target)
     }
 
     /// What an accepted suggestion left in the file, to find it by: the rendered words before it and the text it
     /// put in (nil for one that took words out: the point where they were). Nil for what changes nothing
     /// (a comment, a highlight) and for a suggestion that was not accepted.
-    public var acceptedEdit: (contextBefore: String, text: String?)? {
+    public var acceptedEdit: TextPlace? {
         guard resolved, resolvedAs == "accepted" else { return nil }
         switch kind {
         case .replace, .insert:
             guard let replacement, !replacement.isEmpty else { return nil }
-            return (contextBefore, replacement)
-        case .delete: return (contextBefore, nil)
+            return TextPlace(contextBefore: contextBefore, target: replacement)
+        case .delete: return TextPlace(contextBefore: contextBefore, target: nil)
         default: return nil
         }
     }

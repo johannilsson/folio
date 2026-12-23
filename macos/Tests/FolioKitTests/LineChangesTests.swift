@@ -88,7 +88,7 @@ import Testing
         #expect(changes.next(after: 5).map(changes.line(of:)) == 0)
         #expect(changes.previous(before: 3).map(changes.line(of:)) == 0)
         #expect(changes.previous(before: 0).map(changes.line(of:)) == 5)
-        #expect(LineChanges.none.next(after: 0) == nil)
+        #expect(LineChanges.empty.next(after: 0) == nil)
     }
 
     @Test func gitIsFoundWithoutTheStandIn() {

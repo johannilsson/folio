@@ -9,37 +9,16 @@ import FolioKit
 enum TextSurface {
     /// Where each annotation is in the markdown `text`, as UTF-16 ranges, found with the same matcher the CLI uses.
     static func anchor(_ pending: [Annotation], in text: String) -> [String: NSRange] {
-        let items: [[String: Any]] = pending.map { annotation in
-            var item: [String: Any] = ["id": annotation.id, "context_before": annotation.contextBefore]
-            if let target = annotation.target { item["target"] = target }
-            return item
-        }
-        var found: [String: NSRange] = [:]
-        if !items.isEmpty,
-            let data = try? JSONSerialization.data(withJSONObject: items),
-            let answer = try? Rust.anchor(doc: text, itemsJSON: String(decoding: data, as: UTF8.self), raw: true),
-            let list = try? JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [[String: Any]]
-        {
-            for entry in list {
-                guard let id = entry["id"] as? String, let from = (entry["char_from"] as? NSNumber)?.intValue,
-                    let to = (entry["char_to"] as? NSNumber)?.intValue
-                else { continue }
-                found[id] = NSRange(location: from, length: max(0, to - from))
-            }
-        }
-        return found
+        guard !pending.isEmpty else { return [:] }
+        let anchors = pending.map { Rust.Anchor(id: $0.id, contextBefore: $0.contextBefore, target: $0.target) }
+        return (try? Rust.anchor(anchors, in: text)) ?? [:]
     }
 
     /// Where a passage is in the markdown `text`, found the way an annotation's target is: `before` is the
     /// rendered words just ahead of it, for a passage that appears more than once.
     static func anchorPassage(text target: String, before: String, in text: String) -> NSRange? {
-        let item: [String: Any] = ["id": "passage", "context_before": before, "target": target]
-        guard let data = try? JSONSerialization.data(withJSONObject: [item]),
-            let answer = try? Rust.anchor(doc: text, itemsJSON: String(decoding: data, as: UTF8.self), raw: true),
-            let entry = (try? JSONSerialization.jsonObject(with: Data(answer.utf8)) as? [[String: Any]])?.first,
-            let from = (entry["char_from"] as? NSNumber)?.intValue, let to = (entry["char_to"] as? NSNumber)?.intValue
-        else { return nil }
-        return NSRange(location: from, length: max(0, to - from))
+        let passage = Rust.Anchor(id: "passage", contextBefore: before, target: target)
+        return (try? Rust.anchor([passage], in: text))?[passage.id]
     }
 
     /// Draws each annotation over its text without touching the text: temporary attributes. `ranges` are
@@ -65,7 +44,7 @@ enum TextSurface {
     ) -> [Int] {
         guard let layoutManager = textView.layoutManager else { return [] }
         let text = textView.string as NSString
-        let whole = NSRange(location: 0, length: text.length)
+        let whole = text.fullRange
         var runs: [MarkRuns.Run<MarkLook>] = []
         // A mark is drawn line by line and never over a line break: the background of a break runs to
         // the edge of the line, outside the text column.
@@ -161,9 +140,15 @@ enum TextSurface {
         return inserts
     }
 
-    /// Where the character at `index` is, in the coordinates of the view the text view is in: the top
-    /// and bottom of its line, and how far along that line it is.
-    static func position(of index: Int, in textView: NSTextView) -> (top: Double, bottom: Double, left: Double)? {
+    /// Where a character is, in the coordinates of the view the text view is in: the top and bottom of its
+    /// line, and how far along that line it is.
+    struct Position {
+        let top: Double
+        let bottom: Double
+        let left: Double
+    }
+
+    static func position(of index: Int, in textView: NSTextView) -> Position? {
         guard let layoutManager = textView.layoutManager, let container = textView.textContainer,
             let length = textView.textStorage?.length, length > 0
         else { return nil }
@@ -174,9 +159,10 @@ enum TextSurface {
         if index >= length {
             x = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container).maxX + origin.x
         }
-        return (
-            Double(textView.frame.minY + line.minY + origin.y), Double(textView.frame.minY + line.maxY + origin.y),
-            Double(textView.frame.minX + x)
+        return Position(
+            top: Double(textView.frame.minY + line.minY + origin.y),
+            bottom: Double(textView.frame.minY + line.maxY + origin.y),
+            left: Double(textView.frame.minX + x)
         )
     }
 
@@ -221,11 +207,13 @@ enum TextSurface {
             in: container
         )
         let origin = textView.textContainerOrigin
-        var target = text.substring(with: fileRange)
-        var contextBefore: String
+        let target: String
+        let contextBefore: String
         if let rendered = try? Rust.renderedSelection(doc: document, range: fileRange) {
-            (target, contextBefore) = rendered
+            target = rendered.target
+            contextBefore = rendered.contextBefore
         } else {
+            target = text.substring(with: fileRange)
             // 30 UTF-16 units back, moved on to the start of a character so a pair is not cut in half.
             let start = text.rangeOfComposedCharacterSequence(at: max(0, fileRange.location - 30)).location
             let from = start < fileRange.location - 30 ? text.rangeOfComposedCharacterSequence(at: start).upperBound : start
@@ -295,7 +283,7 @@ enum TextSurface {
             ? NSRange(location: 0, length: selection.location)
             : NSRange(location: selection.upperBound, length: all.length - selection.upperBound)
         var found = match(in: ahead)
-        if found.location == NSNotFound { found = match(in: NSRange(location: 0, length: all.length)) }
+        if found.location == NSNotFound { found = match(in: all.fullRange) }
         guard found.location != NSNotFound else { return false }
         textView.setSelectedRange(found)
         textView.scrollRangeToVisible(found)
@@ -363,9 +351,9 @@ private struct MarkLook: Hashable {
         var paint: Paint
     }
 
-    var background: Paint? = nil
-    var strikethrough: Line? = nil
-    var underline: Line? = nil
+    var background: Paint?
+    var strikethrough: Line?
+    var underline: Line?
 
     var attributes: [NSAttributedString.Key: Any] {
         var attributes: [NSAttributedString.Key: Any] = [:]
@@ -391,9 +379,21 @@ final class MarkMotion {
     /// The window's clock (set by the annotation UI); without one nothing moves.
     var clock: FrameClock?
     private var arriving: [String: TimeInterval] = [:]
-    private var leaving: [String: (annotation: Annotation, range: NSRange, start: TimeInterval)] = [:]
-    /// How strongly each annotation stands out, moving from `from` to `to`.
-    private var emphasis: [String: (from: CGFloat, to: CGFloat, start: TimeInterval)] = [:]
+
+    private struct Leaving {
+        let annotation: Annotation
+        let range: NSRange
+        let start: TimeInterval
+    }
+    private var leaving: [String: Leaving] = [:]
+
+    /// How strongly an annotation stands out, moving from `from` to `to`.
+    private struct Emphasis {
+        let from: CGFloat
+        let to: CGFloat
+        let start: TimeInterval
+    }
+    private var emphasis: [String: Emphasis] = [:]
     /// Draws the marks again: a frame of the motion.
     var redraw: () -> Void = {}
 
@@ -413,21 +413,23 @@ final class MarkMotion {
         guard let clock, !(ids.isEmpty && gone.isEmpty) else { return }
         let now = run(clock)
         for id in ids { arriving[id] = now }
-        for (annotation, range) in gone where range.length > 0 { leaving[annotation.id] = (annotation, range, now) }
+        for (annotation, range) in gone where range.length > 0 {
+            leaving[annotation.id] = Leaving(annotation: annotation, range: range, start: now)
+        }
     }
 
     /// The annotations in focus or under the mouse are now `ids`: those that came in strengthen, those that
     /// left weaken, from wherever they were.
     func emphasize(_ ids: Set<String>) {
         guard let clock else {
-            emphasis = Dictionary(uniqueKeysWithValues: ids.map { ($0, (1, 1, 0)) })
+            emphasis = Dictionary(uniqueKeysWithValues: ids.map { ($0, Emphasis(from: 1, to: 1, start: 0)) })
             return
         }
         let targets = Dictionary(uniqueKeysWithValues: Set(emphasis.keys).union(ids).map { ($0, CGFloat(ids.contains($0) ? 1 : 0)) })
         guard targets.contains(where: { emphasis[$0.key]?.to != $0.value }) else { return }
         let now = run(clock)
         for (id, target) in targets where emphasis[id]?.to != target {
-            emphasis[id] = (level(id, at: now), target, now)
+            emphasis[id] = Emphasis(from: level(id, at: now), to: target, start: now)
         }
     }
 
@@ -456,31 +458,37 @@ final class MarkMotion {
         return moving
     }
 
-    /// What to draw now: the pending annotations with those still fading out, their ranges (a new one's
-    /// cut to as far as it has painted), how strongly each stands out, and how strong each is.
-    func marks(pending: [Annotation], ranges: [String: NSRange])
-        -> (pending: [Annotation], ranges: [String: NSRange], emphasis: [String: CGFloat], strength: [String: CGFloat])
-    {
-        let now = clock?.now ?? 0
+    /// The marks as they are at one moment.
+    struct Marks {
+        /// The pending annotations, with those still fading out.
+        var pending: [Annotation]
+        /// Where they are; a new one's range is cut to as far as it has painted.
+        var ranges: [String: NSRange]
+        /// How much each stands out for being in focus or under the mouse.
+        var emphasis: [String: CGFloat] = [:]
+        /// How strong each is drawn while it comes or goes.
         var strength: [String: CGFloat] = [:]
-        var drawn = pending
-        var places = ranges
+    }
+
+    /// What to draw now.
+    func marks(pending: [Annotation], ranges: [String: NSRange]) -> Marks {
+        let now = clock?.now ?? 0
+        var marks = Marks(pending: pending, ranges: ranges)
         for (id, start) in arriving {
             let inked = CardMotion.inked(now - start, reduced: reduced)
-            strength[id] = CGFloat(inked.strength)
-            if let range = places[id] {
-                places[id] = NSRange(location: range.location, length: Int((Double(range.length) * inked.covered).rounded(.up)))
+            marks.strength[id] = CGFloat(inked.strength)
+            if let range = ranges[id] {
+                marks.ranges[id] = NSRange(location: range.location, length: Int((Double(range.length) * inked.covered).rounded(.up)))
             }
         }
         let shown = Set(pending.map(\.id))
         for (id, gone) in leaving where !shown.contains(id) {
-            drawn.append(gone.annotation)
-            places[id] = gone.range
-            strength[id] = CGFloat(CardMotion.departure(now - gone.start, accepted: false, reduced: reduced).alpha)
+            marks.pending.append(gone.annotation)
+            marks.ranges[id] = gone.range
+            marks.strength[id] = CGFloat(CardMotion.departure(now - gone.start, accepted: false, reduced: reduced).alpha)
         }
-        var levels: [String: CGFloat] = [:]
-        for id in emphasis.keys { levels[id] = level(id, at: now) }
-        return (drawn, places, levels, strength)
+        for id in emphasis.keys { marks.emphasis[id] = level(id, at: now) }
+        return marks
     }
 }
 

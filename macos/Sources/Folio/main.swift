@@ -25,7 +25,7 @@ while !args.isEmpty {
     }
 }
 
-if AppConfig.selfTest && files.count != 1 {
+if AppConfig.selfTest, files.count != 1 {
     FileHandle.standardError.write(Data("usage: Folio --self-test [--only <areas>] <file.md>\n".utf8))
     exit(64)
 }
