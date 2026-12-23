@@ -1,0 +1,94 @@
+# What a reader of the code would otherwise have to check: docs/architecture/swift-style.md.
+# Every rule SwiftLint has is on, unless it is listed here with why it is not.
+opt_in_rules: [all]
+disabled_rules:
+  # Layout is swift-format's (.swift-format), and these disagree with it.
+  - attributes
+  - conditional_returns_on_newline
+  - contrasted_opening_brace
+  - extension_access_modifier
+  - indentation_width
+  - let_var_whitespace
+  - line_length
+  - multiline_function_chains
+  - opening_brace
+  - pattern_matching_keywords
+  - switch_case_on_newline
+  - trailing_comma
+  - vertical_whitespace_between_cases
+  # Swift leaves out what the compiler works out by itself.
+  - explicit_acl
+  - explicit_enum_raw_value
+  - explicit_top_level_acl
+  - explicit_type_interface
+  - required_deinit
+  # AppKit's text system counts in NSRange and NSString, and its actions and delegate methods have the
+  # parameters they have.
+  - legacy_objc_type
+  - unused_parameter
+  # AppKit writes `NSWindow!` in the methods to override, and a controller makes its parts in its initialiser.
+  - implicitly_unwrapped_optional
+  # A view's code is full of sizes and colours: a name for each says less than the line it is on.
+  - no_magic_numbers
+  - number_separator
+  # The order is the reader's: what belongs together stands together, and a file is named after its subject.
+  - file_name
+  - file_types_order
+  - no_grouping_extension
+  - one_declaration_per_file
+  - sorted_enum_cases
+  - type_contents_order
+  # A type keeps its state private by being in one file, however long. A function has a limit, below.
+  - closure_body_length
+  - cyclomatic_complexity
+  - file_length
+  - nesting
+  - strict_fileprivate
+  - type_body_length
+  # Bytes this app or libfolio wrote are UTF-8: `String(decoding:as:)` has no failure to handle.
+  - optional_data_string_conversion
+  # `guard … else { return super.follow(url) }`.
+  - return_value_from_void_function
+  # Ordinary Swift: `$0` in a closure of two lines, `let index = max(0, index)`, a coordinate called `y`,
+  # `if … { return a } else { return b }` on one line,
+  # a default in the middle where the call reads best, `nil` for "not known" where empty means none.
+  - anonymous_argument_in_multiline_closure
+  - discouraged_default_parameter
+  - discouraged_optional_collection
+  - function_default_parameter_at_end
+  - identifier_name
+  - prefixed_toplevel_constant
+  - superfluous_else
+  - variable_shadowing
+included:
+  - Package.swift
+  - Sources
+  - Tests
+  - scripts
+# Written by scripts/tokens.mjs.
+excluded:
+  - Sources/FolioKit/Tokens.swift
+
+# Only of a collection: a view can have a `count` of its own.
+empty_count:
+  only_after_dot: true
+# As clippy's `too_many_lines` for the Rust code.
+function_body_length:
+  warning: 100
+# As clippy's `too_many_arguments`.
+function_parameter_count:
+  warning: 7
+missing_docs:
+  excludes_trivial_init: true
+# A callback until it is set, a method for a subclass to override, an initialiser there to be public.
+no_empty_block:
+  disabled_block_types:
+    - closure_blocks
+    - function_bodies
+    - initializer_bodies
+# `compactMap { $0 }` is how everyone writes it.
+prefer_key_path:
+  ignore_identity_closures: true
+# A closure with a label keeps it: `uniquingKeysWith:` says what the closure is for.
+trailing_closure:
+  only_single_muted_parameter: true

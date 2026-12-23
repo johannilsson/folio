@@ -1,0 +1,5 @@
+# The self-test drives the real app, one long script for each part of it: what it unwraps it has just set up,
+# and a crash there is a failed run.
+disabled_rules:
+  - force_unwrapping
+  - function_body_length

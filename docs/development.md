@@ -29,6 +29,7 @@ swift run --package-path macos Folio notes.md
 ```bash
 cargo test                                               # Rust unit tests (anchoring, strip_markdown, sets, wiki, MCP)
 cargo fmt --check && cargo clippy --all-targets -- -D warnings   # format and lints, as verify.sh runs them
+scripts/swiftlint.sh                                     # the Swift lints; the first run downloads SwiftLint
 swift test --package-path macos                          # FolioKit's unit tests, no desktop session needed
 macos/.build/debug/Folio --self-test macos/selftest.md   # the real app against throwaway copies and the real CLI; needs a desktop session
 ./scripts/verify.sh                                      # everything; --skip-macos leaves the app out

@@ -23,6 +23,7 @@ still open. Start with the page for your question; each page links to the ones i
 - [How the Rust code is written](architecture/rust-style.md): the lints, and the rules they cannot check.
 - [The macOS app](architecture/macos-app.md): windows, FolioKit, the source editor, scrolling, wiki mode's types.
 - [Where Swift code goes](architecture/app-layers.md): the three layers and how each is tested.
+- [How the Swift code is written](architecture/swift-style.md): the lints, and the rules they cannot check.
 - [The native preview](architecture/preview.md).
 - [The annotation UI](architecture/annotation-ui.md): cards, focus, anchoring, undo.
 - [Decisions](decisions.md): choices that shape the code, and why.

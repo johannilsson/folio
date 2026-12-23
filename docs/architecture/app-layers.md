@@ -1,6 +1,6 @@
 # Where Swift code goes
 
-How a piece of Swift is placed in the app, and so how it is tested. Most of the app already works this way. Apply these rules to the code you touch rather than refactoring ahead of a change.
+How a piece of Swift is placed in the app, and so how it is tested. Most of the app already works this way. Apply these rules to the code you touch rather than refactoring ahead of a change. How the code itself is written, and its lints: [swift-style](swift-style.md).
 
 ```mermaid
 flowchart TB

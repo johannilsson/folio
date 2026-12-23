@@ -19,6 +19,7 @@ Folio is a local markdown editor and annotation review tool for macOS. Agents wr
 cd frontend && pnpm install && pnpm build                 # the diagram page the app reads (frontend/dist)
 cargo build && cargo test                                 # CLI and Rust unit tests
 cargo fmt && cargo clippy --all-targets                   # before committing Rust: zero warnings
+scripts/swiftlint.sh                                      # before committing Swift: zero reports (formatting: swift-style.md)
 cargo build --release && swift build --package-path macos # the app links a *release* libfolio.a
 swift test --package-path macos                           # FolioKit unit tests, no desktop session
 macos/.build/debug/Folio --self-test macos/selftest.md    # the real app (needs a desktop session)
@@ -54,7 +55,7 @@ Read only the pages for the area you are changing. Each lists the types, the rul
 
 | When you touch | Read |
 |---|---|
-| Any Swift in `macos/` | [docs/architecture/app-layers.md](docs/architecture/app-layers.md): where code goes and how it is tested |
+| Any Swift in `macos/` | [docs/architecture/app-layers.md](docs/architecture/app-layers.md): where code goes and how it is tested; [docs/architecture/swift-style.md](docs/architecture/swift-style.md): how it is written, and the lints |
 | Rust modules, the CLI (`src/commands/`), the frontend, design tokens | [docs/architecture/overview.md](docs/architecture/overview.md) |
 | Any Rust in `src/` | [docs/architecture/rust-style.md](docs/architecture/rust-style.md): how it is written, and the lints |
 | Windows, `FolioDocument`, `Workspace`, FolioKit, the source editor, scrolling, the set window and toolbar, recents | [docs/architecture/macos-app.md](docs/architecture/macos-app.md) |
