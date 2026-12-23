@@ -1,122 +1,112 @@
-use crate::sidecar::{Annotation, AnnotationKind, Sidecar};
+//! `folio review`: the pending annotations of a file.
+
+use crate::file;
+use crate::sidecar::{Annotation, AnnotationKind, AnnotationSource, Sidecar};
+use serde_json::json;
 use std::path::Path;
 
-/// Unresolved annotations, narrowed by kind and source when given.
-fn pending<'a>(
-    sidecar: &'a Sidecar,
-    kind_filter: Option<&str>,
-    source_filter: Option<&str>,
-) -> Vec<&'a Annotation> {
-    sidecar
-        .annotations
-        .iter()
-        .filter(|a| !a.resolved)
-        .filter(|a| kind_filter.map(|k| a.kind.to_string() == k).unwrap_or(true))
-        .filter(|a| source_filter.map(|s| a.source.to_string() == s).unwrap_or(true))
-        .collect()
+/// How `folio review` prints the annotations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Output {
+    /// Lines for a person.
+    Text,
+    /// JSON, as the sidecar has them.
+    Json,
+    /// JSON, with where each one anchors.
+    JsonWithPositions,
 }
 
-/// The file's name for the heading, or the path as given when it has none (`..`, `/`).
-fn display_name(file: &Path) -> String {
-    file.file_name().unwrap_or(file.as_os_str()).to_string_lossy().into_owned()
+/// Unresolved annotations, narrowed by kind (its name) and source when given.
+fn pending<'a>(sidecar: &'a Sidecar, kind: Option<&str>, source: Option<AnnotationSource>) -> Vec<&'a Annotation> {
+    sidecar
+        .pending()
+        .filter(|a| kind.is_none_or(|kind| a.kind.name() == kind))
+        .filter(|a| source.is_none_or(|source| a.source == source))
+        .collect()
 }
 
 /// An annotation as JSON, with where it anchors in `content`: `anchored`, and when it does,
 /// the `start` and `end` byte offsets into the file (equal for a comment or an insertion).
 fn with_position(ann: &Annotation, content: &str) -> serde_json::Value {
-    let mut value = serde_json::to_value(ann).unwrap_or_default();
+    let mut value = serde_json::to_value(ann).expect("an annotation is JSON");
     let span = ann.anchor(content);
-    value["anchored"] = serde_json::json!(span.is_some());
+    value["anchored"] = json!(span.is_some());
     if let Some((start, end)) = span {
-        value["start"] = serde_json::json!(start);
-        value["end"] = serde_json::json!(end);
+        value["start"] = json!(start);
+        value["end"] = json!(end);
     }
     value
 }
 
-pub fn run(
-    file: &Path,
-    kind_filter: Option<&str>,
-    source_filter: Option<&str>,
-    json: bool,
-    positions: bool,
-) -> anyhow::Result<()> {
+/// Prints the pending annotations of `file`, narrowed by kind and source when given.
+///
+/// # Errors
+///
+/// When the sidecar cannot be read, or for the positions the markdown.
+pub fn run(file: &Path, kind: Option<&str>, source: Option<AnnotationSource>, output: Output) -> anyhow::Result<()> {
     let folio_path = crate::location::folio_path(file);
     let sidecar = Sidecar::load(&folio_path)?;
 
-    let pending = pending(&sidecar, kind_filter, source_filter);
+    let pending = pending(&sidecar, kind, source);
 
-    if json {
-        if positions {
-            let content = std::fs::read_to_string(file)
-                .map_err(|e| anyhow::anyhow!("cannot read {}: {}", file.display(), e))?;
+    match output {
+        Output::Text => print_text(file, &pending),
+        Output::Json => println!("{}", serde_json::to_string_pretty(&pending)?),
+        Output::JsonWithPositions => {
+            let content = file::read(file)?;
             let located: Vec<_> = pending.iter().map(|a| with_position(a, &content)).collect();
             println!("{}", serde_json::to_string_pretty(&located)?);
-        } else {
-            println!("{}", serde_json::to_string_pretty(&pending)?);
         }
-        return Ok(());
     }
+    Ok(())
+}
 
-    let name = display_name(file);
-    println!("{name}  ·  {} pending annotations\n", pending.len());
+fn print_text(file: &Path, pending: &[&Annotation]) {
+    println!("{}  ·  {} pending annotations\n", file::title(file), pending.len());
 
-    for ann in &pending {
+    for ann in pending {
         let author_str = format!("{}/{}", ann.source, ann.author);
         println!("  {}  {}   {}", ann.id, ann.kind, author_str);
 
         match ann.kind {
             AnnotationKind::Replace => {
                 if let Some(t) = &ann.target {
-                    println!("  ❝ …{}❞", t);
+                    println!("  ❝ …{t}❞");
                 }
                 if let Some(r) = &ann.replacement {
-                    println!("  → {}", r);
+                    println!("  → {r}");
                 }
             }
             AnnotationKind::Delete => {
                 if let Some(t) = &ann.target {
-                    println!("  ❝ …{}❞", t);
+                    println!("  ❝ …{t}❞");
                 }
             }
             AnnotationKind::Insert => {
                 if let Some(r) = &ann.replacement {
-                    println!("  + {}", r);
+                    println!("  + {r}");
                 }
             }
             AnnotationKind::Comment | AnnotationKind::Highlight | AnnotationKind::Reviewed => {
-                println!(
-                    "  ❝ {}…❞",
-                    ann.context_before
-                        .chars()
-                        .take(60)
-                        .collect::<String>()
-                );
+                println!("  ❝ {}…❞", ann.context_before.chars().take(60).collect::<String>());
             }
         }
 
         if let Some(c) = &ann.comment {
-            println!("  {}", c);
+            println!("  {c}");
         }
         println!();
     }
-
-    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::annotated_document;
 
+    /// A delete of `world`, a highlight of `Hello`, and a resolved copy of the delete.
     fn sidecar(tag: &str) -> Sidecar {
-        let dir = std::env::temp_dir().join(format!("folio-review-{}-{}", tag, std::process::id()));
-        std::fs::create_dir_all(dir.join(".git")).unwrap();
-        let file = dir.join("a.md");
-        std::fs::write(&file, "Hello world.\n").unwrap();
-        let _ = std::fs::remove_file(crate::location::folio_path(&file));
-        super::super::annotate::run(&file, "delete", "Hello ", Some("world"), None, None, "bot", "agent").unwrap();
-        super::super::annotate::run(&file, "highlight", "", Some("Hello"), None, None, "me", "local").unwrap();
-        let mut s = Sidecar::load(&crate::location::folio_path(&file)).unwrap();
+        let mut s = Sidecar::load(&crate::location::folio_path(&annotated_document(tag))).unwrap();
         s.annotations.push(s.annotations[0].clone());
         s.annotations[2].resolved = true;
         s
@@ -132,8 +122,8 @@ mod tests {
     fn kind_and_source_filters_narrow_the_list() {
         let s = sidecar("filters");
         assert_eq!(pending(&s, Some("delete"), None).len(), 1);
-        assert_eq!(pending(&s, None, Some("local")).len(), 1);
-        assert!(pending(&s, Some("delete"), Some("local")).is_empty());
+        assert_eq!(pending(&s, None, Some(AnnotationSource::Local)).len(), 1);
+        assert!(pending(&s, Some("delete"), Some(AnnotationSource::Local)).is_empty());
         assert!(pending(&s, Some("bogus"), None).is_empty());
     }
 
@@ -152,12 +142,5 @@ mod tests {
         let value = with_position(&s.annotations[0], "Something else entirely.\n");
         assert_eq!(value["anchored"], false);
         assert!(value.get("start").is_none() && value.get("end").is_none());
-    }
-
-    #[test]
-    fn a_path_without_a_file_name_is_shown_as_given() {
-        assert_eq!(display_name(Path::new("docs/a.md")), "a.md");
-        assert_eq!(display_name(Path::new("..")), "..");
-        assert_eq!(display_name(Path::new("/")), "/");
     }
 }

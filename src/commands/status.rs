@@ -1,8 +1,9 @@
 //! `folio status`: the review state of files, or of a set, reported to the terminal with the Program
-//! Status Protocol (`OSC 7501`, https://www.superlogical.com/rex/docs/build/program-status), so a
+//! Status Protocol (`OSC 7501`, <https://www.superlogical.com/rex/docs/build/program-status>), so a
 //! terminal that supports it (Rex) shows on the tab when annotations are waiting on the reader.
 //! In a pipe it prints one plain line per change instead.
 
+use crate::file;
 use crate::sidecar::Sidecar;
 use std::collections::HashSet;
 use std::io::{IsTerminal, Write};
@@ -12,7 +13,9 @@ use std::time::Duration;
 /// What a file's sidecar holds now: the ids of its pending annotations, and how many it has.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Snapshot {
+    /// The ids of the annotations not resolved yet.
     pub pending: Vec<String>,
+    /// How many annotations it has, resolved ones too.
     pub total: usize,
 }
 
@@ -20,9 +23,17 @@ pub struct Snapshot {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Report {
     /// Annotations the reader has not looked at since they were added.
-    Done { new: usize },
+    Done {
+        /// How many.
+        new: usize,
+    },
     /// Annotations waiting on the reader, and the share resolved.
-    Blocked { pending: usize, total: usize },
+    Blocked {
+        /// How many wait.
+        pending: usize,
+        /// How many there are, resolved ones too.
+        total: usize,
+    },
     /// Nothing pending: the record goes.
     Clear,
 }
@@ -37,6 +48,7 @@ pub struct Watch {
 
 impl Watch {
     /// A watch that has seen what is pending in `first`.
+    #[must_use]
     pub fn start(first: &Snapshot) -> Self {
         Self { seen: first.pending.iter().cloned().collect(), last: None }
     }
@@ -62,13 +74,13 @@ impl Watch {
 }
 
 /// What the sidecar of `file` holds; nothing when it has none.
+///
+/// # Errors
+///
+/// When there is a sidecar and it cannot be read.
 pub fn snapshot(file: &Path) -> anyhow::Result<Snapshot> {
-    let path = crate::location::folio_path(file);
-    if !path.exists() {
-        return Ok(Snapshot::default());
-    }
-    let sidecar = Sidecar::load(&path)?;
-    let pending = sidecar.annotations.iter().filter(|a| !a.resolved).map(|a| a.id.clone()).collect();
+    let sidecar = Sidecar::load_or_empty(&crate::location::folio_path(file))?;
+    let pending = sidecar.pending().map(|a| a.id.clone()).collect();
     Ok(Snapshot { pending, total: sidecar.annotations.len() })
 }
 
@@ -85,11 +97,8 @@ fn message(report: &Report) -> String {
 /// One segment of a record id from a name and a suffix that keeps it distinct: the characters the
 /// protocol allows in a segment, at most 32 bytes, the suffix always kept whole.
 fn id_part(name: &str, suffix: &str) -> String {
-    let name: String = name
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || "_.+-".contains(c) { c } else { '-' })
-        .take(32 - suffix.len())
-        .collect();
+    let name: String =
+        name.chars().map(|c| if c.is_ascii_alphanumeric() || "_.+-".contains(c) { c } else { '-' }).take(32 - suffix.len()).collect();
     format!("{name}{suffix}")
 }
 
@@ -107,7 +116,7 @@ fn base64(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
     for chunk in bytes.chunks(3) {
-        let n = chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | (*b as u32) << (16 - 8 * i));
+        let n = chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
         for i in 0..4 {
             if i <= chunk.len() {
                 out.push(TABLE[(n >> (18 - 6 * i) & 63) as usize] as char);
@@ -120,6 +129,7 @@ fn base64(bytes: &[u8]) -> String {
 }
 
 /// The `OSC 7501` sequence for a file's record.
+#[must_use]
 pub fn osc(id: &str, title: &str, report: &Report) -> String {
     let mut pairs = vec![];
     match report {
@@ -150,20 +160,40 @@ fn line(title: &str, report: &Report) -> String {
     format!("{state:<8} {title}  {}", message(report))
 }
 
-/// Report the review state of some files, or of a set, until stopped (or once, with `once`).
-pub fn run(named: &[PathBuf], set_name: Option<&str>, once: bool, interval: u64) -> anyhow::Result<()> {
-    let files = super::items::files(named, set_name)?;
+/// How long `folio status` goes on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Repeat {
+    /// It reports once.
+    Once,
+    /// It looks at the sidecars again and again, this far apart, until stopped.
+    Every(Duration),
+}
+
+/// A file that is reported on.
+struct Watched {
+    file: PathBuf,
+    title: String,
+    watch: Watch,
+    /// What was found last, whether or not it was worth a report. None the first time.
+    last: Option<Report>,
+}
+
+/// Report the review state of some files, or of a set.
+///
+/// # Errors
+///
+/// When the set or a sidecar cannot be read, or the output cannot be written.
+pub fn run(named: &[PathBuf], set_name: Option<&str>, repeat: Repeat) -> anyhow::Result<()> {
     let terminal = std::io::stdout().is_terminal();
-    let prefix = set_name.map(|s| format!("{}/", id_part(s, ""))).unwrap_or_default();
-    let mut watched: Vec<(PathBuf, String, Watch, Option<Report>)> = Vec::new();
-    for file in files {
-        let title = file.file_name().unwrap_or(file.as_os_str()).to_string_lossy().into_owned();
+    let prefix = set_name.map_or_default(|s| format!("{}/", id_part(s, "")));
+    let mut watched = Vec::new();
+    for file in super::items::files(named, set_name)? {
         let watch = Watch::start(&snapshot(&file)?);
-        watched.push((file, title, watch, None));
+        watched.push(Watched { title: file::title(&file), file, watch, last: None });
     }
     let mut out = std::io::stdout();
     loop {
-        for (i, (file, title, watch, last)) in watched.iter_mut().enumerate() {
+        for (i, Watched { file, title, watch, last }) in watched.iter_mut().enumerate() {
             let report = watch.report(&snapshot(file)?);
             // A file with nothing pending says nothing until it has something.
             let first_clear = last.is_none() && report == Report::Clear;
@@ -178,10 +208,10 @@ pub fn run(named: &[PathBuf], set_name: Option<&str>, once: bool, interval: u64)
             }
             *last = Some(report);
         }
-        if once {
-            return Ok(());
+        match repeat {
+            Repeat::Once => return Ok(()),
+            Repeat::Every(interval) => std::thread::sleep(interval),
         }
-        std::thread::sleep(Duration::from_secs(interval.max(1)));
     }
 }
 
@@ -190,7 +220,7 @@ mod tests {
     use super::*;
 
     fn snap(pending: &[&str], total: usize) -> Snapshot {
-        Snapshot { pending: pending.iter().map(|s| s.to_string()).collect(), total }
+        Snapshot { pending: pending.iter().map(ToString::to_string).collect(), total }
     }
 
     #[test]

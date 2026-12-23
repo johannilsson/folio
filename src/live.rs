@@ -13,6 +13,7 @@ use std::path::PathBuf;
 pub enum LiveError {
     /// Nothing is listening: Folio is not running, or is a build without the link.
     NotRunning,
+    /// The app could not be reached or gave an error, and what it said.
     Failed(String),
 }
 
@@ -25,19 +26,28 @@ impl std::fmt::Display for LiveError {
     }
 }
 
+/// Where the app listens: `app.sock` in the config folder.
+///
+/// # Errors
+///
+/// When the config folder cannot be located.
 pub fn socket_path() -> anyhow::Result<PathBuf> {
     Ok(crate::set::config_dir()?.join("app.sock"))
 }
 
 /// Asks the running app. `args` is merged into the request next to `op`.
+///
+/// # Errors
+///
+/// When Folio is not running, does not answer in time, or answers with an error.
 pub fn request(op: &str, args: Value) -> Result<Value, LiveError> {
     imp::request(op, args)
 }
 
 #[cfg(unix)]
 mod imp {
-    use super::*;
-    use serde_json::json;
+    use super::{socket_path, LiveError, Value};
+    use serde_json::Map;
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::net::{UnixListener, UnixStream};
@@ -50,6 +60,9 @@ mod imp {
     const ANSWER_TIMEOUT: Duration = Duration::from_secs(15);
 
     pub fn request(op: &str, args: Value) -> Result<Value, LiveError> {
+        let Value::Object(args) = args else {
+            return Err(LiveError::Failed("the arguments are not a JSON object".to_string()));
+        };
         let path = socket_path().map_err(|e| LiveError::Failed(e.to_string()))?;
         let mut stream = UnixStream::connect(&path).map_err(|e| match e.kind() {
             std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused => LiveError::NotRunning,
@@ -59,31 +72,31 @@ mod imp {
         stream.set_read_timeout(Some(ANSWER_TIMEOUT)).map_err(failed)?;
         stream.set_write_timeout(Some(ANSWER_TIMEOUT)).map_err(failed)?;
 
-        let mut message = json!({ "op": op });
-        if let (Some(into), Value::Object(from)) = (message.as_object_mut(), args) {
-            into.extend(from);
-        }
-        writeln!(stream, "{message}").map_err(failed)?;
+        let mut message = Map::from_iter([("op".to_string(), Value::from(op))]);
+        message.extend(args);
+        writeln!(stream, "{}", Value::Object(message)).map_err(failed)?;
 
         let mut line = String::new();
         BufReader::new(stream).read_line(&mut line).map_err(failed)?;
-        let answer: Value = serde_json::from_str(&line)
-            .map_err(|_| LiveError::Failed("Folio gave an answer that is not JSON".to_string()))?;
-        match answer.get("error").and_then(Value::as_str) {
-            Some(error) => Err(LiveError::Failed(error.to_string())),
-            None => Ok(answer.get("ok").cloned().unwrap_or(Value::Null)),
+        let answer: Value =
+            serde_json::from_str(&line).map_err(|_| LiveError::Failed("Folio gave an answer that is not JSON".to_string()))?;
+        match (answer.get("error").and_then(Value::as_str), answer.get("ok")) {
+            (Some(error), _) => Err(LiveError::Failed(error.to_string())),
+            (None, Some(ok)) => Ok(ok.clone()),
+            (None, None) => Err(LiveError::Failed("Folio gave an answer that is neither `ok` nor `error`".to_string())),
         }
     }
 
     /// Serves the socket on a thread of its own. `handler` gets each request line and returns the
     /// response line. Fails when another Folio already answers on the socket; a socket left
     /// behind by one that died is replaced.
+    ///
+    /// # Errors
+    ///
+    /// When the path is too long for a socket, another Folio answers on it, or it cannot be created.
     pub fn listen(path: &Path, handler: impl Fn(String) -> String + Send + Sync + 'static) -> std::io::Result<()> {
         if path.as_os_str().len() > MAX_PATH {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                format!("socket path is too long: {}", path.display()),
-            ));
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("socket path is too long: {}", path.display())));
         }
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;
@@ -111,7 +124,8 @@ mod imp {
     fn serve_connection(mut stream: UnixStream, handler: &dyn Fn(String) -> String) {
         let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
         let mut line = String::new();
-        if BufReader::new(&stream).read_line(&mut line).unwrap_or(0) == 0 {
+        // One that hangs up or sends nothing has nobody to answer.
+        if !matches!(BufReader::new(&stream).read_line(&mut line), Ok(1..)) {
             return;
         }
         let answer = handler(line);
@@ -128,16 +142,22 @@ mod imp {
 
 #[cfg(not(unix))]
 mod imp {
-    use super::*;
+    use super::{LiveError, Value};
 
     pub fn request(_op: &str, _args: Value) -> Result<Value, LiveError> {
         Err(LiveError::NotRunning)
     }
 
+    /// Serving the app's socket needs Unix sockets, so there is none here.
+    ///
+    /// # Errors
+    ///
+    /// Always.
     pub fn listen(_path: &std::path::Path, _handler: impl Fn(String) -> String + Send + Sync + 'static) -> std::io::Result<()> {
         Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "the app link needs a Unix socket"))
     }
 
+    /// There is no socket to take away here.
     pub fn stop() {}
 }
 
@@ -146,7 +166,9 @@ pub use imp::{listen, stop};
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use crate::testing::ConfigDir;
     use serde_json::json;
+    use std::os::unix::fs::PermissionsExt;
 
     // Socket paths are short; the system temp folder on a Mac is already most of the way to the limit.
     fn short_config(tag: &str) -> PathBuf {
@@ -157,9 +179,8 @@ mod tests {
 
     #[test]
     fn a_request_reaches_the_handler_and_its_answer_comes_back() {
-        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
         let dir = short_config("roundtrip");
-        std::env::set_var("FOLIO_CONFIG_DIR", &dir);
+        let _config = ConfigDir::set(&dir);
 
         assert_eq!(request("state", json!({})), Err(LiveError::NotRunning));
 
@@ -168,6 +189,9 @@ mod tests {
             if request["op"] == "boom" {
                 return json!({ "error": "it broke" }).to_string();
             }
+            if request["op"] == "nothing" {
+                return json!({}).to_string();
+            }
             json!({ "ok": { "echo": request } }).to_string()
         })
         .unwrap();
@@ -175,9 +199,10 @@ mod tests {
         let answer = request("reveal", json!({ "file": "/a.md" })).unwrap();
         assert_eq!(answer["echo"], json!({ "op": "reveal", "file": "/a.md" }));
         assert_eq!(request("boom", json!({})), Err(LiveError::Failed("it broke".to_string())));
+        assert!(matches!(request("nothing", json!({})), Err(LiveError::Failed(message)) if message.contains("neither")));
+        assert!(matches!(request("state", json!([])), Err(LiveError::Failed(message)) if message.contains("not a JSON object")));
 
         // The socket is private to this user.
-        use std::os::unix::fs::PermissionsExt;
         let mode = std::fs::metadata(socket_path().unwrap()).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
 
@@ -185,15 +210,13 @@ mod tests {
         let again = listen(&socket_path().unwrap(), |_| String::new()).unwrap_err();
         assert_eq!(again.kind(), std::io::ErrorKind::AddrInUse);
 
-        std::env::remove_var("FOLIO_CONFIG_DIR");
         std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn a_socket_left_by_a_dead_app_is_replaced() {
-        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
         let dir = short_config("stale");
-        std::env::set_var("FOLIO_CONFIG_DIR", &dir);
+        let _config = ConfigDir::set(&dir);
         let path = socket_path().unwrap();
 
         // Bind and drop: the file stays, nothing answers.
@@ -206,7 +229,6 @@ mod tests {
 
         stop();
         assert!(!path.exists());
-        std::env::remove_var("FOLIO_CONFIG_DIR");
         std::fs::remove_dir_all(&dir).ok();
     }
 

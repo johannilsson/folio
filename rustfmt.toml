@@ -1,0 +1,3 @@
+# The code is written with one call or signature a line, so lines run longer than the default.
+max_width = 140
+use_small_heuristics = "Max"
