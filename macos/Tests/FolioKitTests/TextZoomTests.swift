@@ -2,7 +2,7 @@ import AppKit
 import FolioKit
 import Testing
 
-@Suite struct TextZoomTests {
+@Suite @MainActor struct TextZoomTests {
     @Test func theKeysStepThroughTheLevels() {
         #expect(TextZoom.bigger(1) == 1.1)
         #expect(TextZoom.smaller(1) == 0.9)

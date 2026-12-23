@@ -2,7 +2,7 @@ import FolioKit
 import Foundation
 import Testing
 
-@Suite struct PreviewChangesTests {
+@Suite @MainActor struct PreviewChangesTests {
     let committed = "# Title\n\nFirst paragraph.\n\nSecond paragraph.\n"
 
     private func shown(_ now: String) -> (PreviewChanges, NSString) {

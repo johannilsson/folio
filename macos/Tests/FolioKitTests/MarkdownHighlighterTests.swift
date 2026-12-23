@@ -2,7 +2,7 @@ import AppKit
 import FolioKit
 import Testing
 
-@Suite struct MarkdownHighlighterTests {
+@Suite @MainActor struct MarkdownHighlighterTests {
     let source = "# Title\n\nSome `code` and **bold**\n\n```\nlet x\n```\n"
 
     func highlighted() -> NSTextStorage {

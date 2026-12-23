@@ -48,7 +48,7 @@ macos/.build/debug/Folio --self-test --only wiki,sets macos/selftest.md   # only
 
 Which kind of test a rule gets depends on its layer ([where code goes](architecture/app-layers.md#tests)):
 
-- **A logic or layout rule** gets a unit test in `macos/Tests/FolioKitTests/`.
+- **A logic or layout rule** gets a unit test in `macos/Tests/FolioKitTests/`. A suite that builds styled text (`PreviewBuilder`, `MarkdownHighlighter`, `NSFont`) is `@MainActor`, as in the app: tests run in parallel, and AppKit's system fonts can come back nil when several threads ask for them at once.
 - **Wiring** gets a self-test check: windows, focus, files changing underneath, the CLI and MCP against the live app.
 
 Add a test for new behaviour instead of writing a throwaway script.

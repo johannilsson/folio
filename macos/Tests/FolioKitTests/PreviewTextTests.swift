@@ -2,7 +2,7 @@ import AppKit
 import FolioKit
 import Testing
 
-@Suite struct PreviewTextTests {
+@Suite @MainActor struct PreviewTextTests {
     /// "A **bold** word" as the preview shows it, "A bold word": the bold marks are left out.
     let file = "A **bold** word" as NSString
     func bold() -> PreviewText {
@@ -90,7 +90,7 @@ import Testing
     }
 }
 
-@Suite struct PreviewFrontmatterTests {
+@Suite @MainActor struct PreviewFrontmatterTests {
     let file = "---\ntitle: \"Hello\"\ntags:\n  - a\n  - b\n---\n# Heading\n"
 
     @Test func readsKeysAndValues() throws {

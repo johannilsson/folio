@@ -2,7 +2,7 @@ import AppKit
 import FolioKit
 import Testing
 
-@Suite struct PreviewBuilderTests {
+@Suite @MainActor struct PreviewBuilderTests {
     /// The self-test's document, `macos/selftest.md`.
     let fixture: String
 
