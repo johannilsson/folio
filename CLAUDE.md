@@ -29,7 +29,7 @@ A stale `libfolio.a` shows up only as a bare "linker command failed" from `swift
 
 ## Rules that always apply
 
-- The engine (`sidecar.rs`, `edit.rs`, `accept.rs`, `changes.rs`, `location.rs`) uses only itself: no CLI, MCP, sets, config folder or processes.
+- The engine (`sidecar.rs`, `edit.rs`, `accept.rs`, `changes.rs`, `location.rs`, `file.rs`) uses only itself: no CLI, MCP, sets, config folder or processes.
 - Anchoring and accept run in Rust (through `Rust.swift` → `ffi.rs`); never reimplement them in Swift.
 - Swift has three layers, each calling only the one below:
   - the engine (Rust);

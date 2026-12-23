@@ -15,7 +15,7 @@ flowchart LR
     app["Folio.app<br/>macos/"]
 
     subgraph lib["folio library: libfolio.a for the app"]
-        engine["Engine<br/>sidecar · edit · accept · changes · location"]
+        engine["Engine<br/>sidecar · edit · accept · changes · location · file"]
     end
 
     cli --> engine
@@ -48,6 +48,7 @@ flowchart TB
 
     subgraph engine["Engine: uses only itself"]
         accept["accept.rs"]
+        file["file.rs"]
         edit["edit.rs"]
         changes["changes.rs"]
         sidecar["sidecar.rs<br/>types, anchoring"]
@@ -62,19 +63,21 @@ flowchart TB
     wiki --> commands
     desktop --> engine
     accept & edit & changes --> sidecar
+    sidecar & location --> file
 ```
 
 ### The engine
 
-`sidecar.rs`, `edit.rs`, `accept.rs`, `changes.rs` and `location.rs` use only each other: no CLI, MCP, sets, config folder or launching processes, so the engine could serve another app (a mobile one, say). The build does not enforce this; keep it that way by convention.
+`sidecar.rs`, `edit.rs`, `accept.rs`, `changes.rs`, `location.rs` and `file.rs` use only each other: no CLI, MCP, sets, config folder or launching processes, so the engine could serve another app (a mobile one, say). The build does not enforce this; keep it that way by convention.
 
 - `sidecar.rs`: the Annotation and Sidecar types and the [anchoring](../reference/sidecar-format.md#anchoring) algorithm.
 - `edit.rs`: the editor's actions on a sidecar (resolve, add comment, reply, edit comment, restore for undo). They are applied to what is on disk so an agent's concurrent writes survive. A comment or reply with no text is refused here, so every entry point gets the same rule. The app's `AnnotationStore` calls it through `folio_edit`.
-- `accept.rs`: accepting: anchoring, reverse-order patch application, marking resolved (`folio accept` and `folio_accept`).
+- `accept.rs`: accepting: anchoring, reverse-order patch application, marking resolved (`folio accept` and `folio_accept`). A `replace` or `insert` without its `replacement` is refused: taken as empty, it would delete the target.
 - `changes.rs`: what changed since a time (new annotations, replies, resolutions; optional `exclude_author`), from the timestamps the sidecar holds (`folio changes` and the MCP tool `annotations_since`). The times are compared as text, so a `since` that is not a UTC time (`2026-01-01T10:00:00Z`, or a bare date) is refused rather than misread. So is a file that is not there: a mistyped path would otherwise report no changes on every poll.
 - `location.rs`:
   - `folio_path`: the sidecar is `<git root, else the file's folder>/.folio/<path relative to root>.folio`, wherever the command runs (`detect_root`, `folio_path_in`). The CLI, sets, MCP and the app use the same rule.
   - `repo_identity`: the repo (origin's last path segment, else the main checkout's folder) and branch of a root, read from `.git` without running `git`. It names a worktree by its repo and branch, never by its folder.
+- `file.rs`: reading a file with its path in the error, replacing one whole through a temporary file and a rename (sidecars, sets, wiki pages, other tools' configs), and a file's name as text.
 
 ### The desktop around it
 
@@ -98,6 +101,7 @@ flowchart TB
 - `mcp.rs`: the MCP server (JSON-RPC over stdio) that the app's binary becomes with `Folio --mcp`. See [MCP](../mcp.md).
 - `skill.rs`: the agent skill that ships in the binary, and where each agent keeps skills. See [the agent skill](macos-app.md#agent-skill).
 - `live.rs`: the Unix socket (`<config>/app.sock`) between the MCP server and the running app. libfolio serves it and calls back into Swift (`AppServer.swift`). See [the app socket](../mcp.md#the-app-socket).
+- `testing.rs` (tests only): throwaway folders, documents, checkouts and the config folder, for the unit tests of every module.
 
 ## Frontend (`frontend/src/`)
 

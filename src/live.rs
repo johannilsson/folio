@@ -47,7 +47,7 @@ pub fn request(op: &str, args: Value) -> Result<Value, LiveError> {
 #[cfg(unix)]
 mod imp {
     use super::{socket_path, LiveError, Value};
-    use serde_json::json;
+    use serde_json::Map;
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::fs::PermissionsExt;
     use std::os::unix::net::{UnixListener, UnixStream};
@@ -60,6 +60,9 @@ mod imp {
     const ANSWER_TIMEOUT: Duration = Duration::from_secs(15);
 
     pub fn request(op: &str, args: Value) -> Result<Value, LiveError> {
+        let Value::Object(args) = args else {
+            return Err(LiveError::Failed("the arguments are not a JSON object".to_string()));
+        };
         let path = socket_path().map_err(|e| LiveError::Failed(e.to_string()))?;
         let mut stream = UnixStream::connect(&path).map_err(|e| match e.kind() {
             std::io::ErrorKind::NotFound | std::io::ErrorKind::ConnectionRefused => LiveError::NotRunning,
@@ -69,19 +72,18 @@ mod imp {
         stream.set_read_timeout(Some(ANSWER_TIMEOUT)).map_err(failed)?;
         stream.set_write_timeout(Some(ANSWER_TIMEOUT)).map_err(failed)?;
 
-        let mut message = json!({ "op": op });
-        if let (Some(into), Value::Object(from)) = (message.as_object_mut(), args) {
-            into.extend(from);
-        }
-        writeln!(stream, "{message}").map_err(failed)?;
+        let mut message = Map::from_iter([("op".to_string(), Value::from(op))]);
+        message.extend(args);
+        writeln!(stream, "{}", Value::Object(message)).map_err(failed)?;
 
         let mut line = String::new();
         BufReader::new(stream).read_line(&mut line).map_err(failed)?;
         let answer: Value =
             serde_json::from_str(&line).map_err(|_| LiveError::Failed("Folio gave an answer that is not JSON".to_string()))?;
-        match answer.get("error").and_then(Value::as_str) {
-            Some(error) => Err(LiveError::Failed(error.to_string())),
-            None => Ok(answer.get("ok").cloned().unwrap_or(Value::Null)),
+        match (answer.get("error").and_then(Value::as_str), answer.get("ok")) {
+            (Some(error), _) => Err(LiveError::Failed(error.to_string())),
+            (None, Some(ok)) => Ok(ok.clone()),
+            (None, None) => Err(LiveError::Failed("Folio gave an answer that is neither `ok` nor `error`".to_string())),
         }
     }
 
@@ -122,7 +124,8 @@ mod imp {
     fn serve_connection(mut stream: UnixStream, handler: &dyn Fn(String) -> String) {
         let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
         let mut line = String::new();
-        if BufReader::new(&stream).read_line(&mut line).unwrap_or(0) == 0 {
+        // One that hangs up or sends nothing has nobody to answer.
+        if !matches!(BufReader::new(&stream).read_line(&mut line), Ok(1..)) {
             return;
         }
         let answer = handler(line);
@@ -163,6 +166,7 @@ pub use imp::{listen, stop};
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use crate::testing::ConfigDir;
     use serde_json::json;
     use std::os::unix::fs::PermissionsExt;
 
@@ -175,9 +179,8 @@ mod tests {
 
     #[test]
     fn a_request_reaches_the_handler_and_its_answer_comes_back() {
-        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let dir = short_config("roundtrip");
-        std::env::set_var("FOLIO_CONFIG_DIR", &dir);
+        let _config = ConfigDir::set(&dir);
 
         assert_eq!(request("state", json!({})), Err(LiveError::NotRunning));
 
@@ -186,6 +189,9 @@ mod tests {
             if request["op"] == "boom" {
                 return json!({ "error": "it broke" }).to_string();
             }
+            if request["op"] == "nothing" {
+                return json!({}).to_string();
+            }
             json!({ "ok": { "echo": request } }).to_string()
         })
         .unwrap();
@@ -193,6 +199,8 @@ mod tests {
         let answer = request("reveal", json!({ "file": "/a.md" })).unwrap();
         assert_eq!(answer["echo"], json!({ "op": "reveal", "file": "/a.md" }));
         assert_eq!(request("boom", json!({})), Err(LiveError::Failed("it broke".to_string())));
+        assert!(matches!(request("nothing", json!({})), Err(LiveError::Failed(message)) if message.contains("neither")));
+        assert!(matches!(request("state", json!([])), Err(LiveError::Failed(message)) if message.contains("not a JSON object")));
 
         // The socket is private to this user.
         let mode = std::fs::metadata(socket_path().unwrap()).unwrap().permissions().mode();
@@ -202,15 +210,13 @@ mod tests {
         let again = listen(&socket_path().unwrap(), |_| String::new()).unwrap_err();
         assert_eq!(again.kind(), std::io::ErrorKind::AddrInUse);
 
-        std::env::remove_var("FOLIO_CONFIG_DIR");
         std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn a_socket_left_by_a_dead_app_is_replaced() {
-        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let dir = short_config("stale");
-        std::env::set_var("FOLIO_CONFIG_DIR", &dir);
+        let _config = ConfigDir::set(&dir);
         let path = socket_path().unwrap();
 
         // Bind and drop: the file stays, nothing answers.
@@ -223,7 +229,6 @@ mod tests {
 
         stop();
         assert!(!path.exists());
-        std::env::remove_var("FOLIO_CONFIG_DIR");
         std::fs::remove_dir_all(&dir).ok();
     }
 

@@ -3,15 +3,20 @@
 
 use std::path::{Component, Path, PathBuf};
 
+/// `path` in its canonical form when it exists, else as given: a file that is gone is still known by the path it was
+/// added with.
+pub(crate) fn canonical(path: &Path) -> PathBuf {
+    dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
 /// The file as an absolute path: canonical when it exists.
 pub(crate) fn absolute(file: &Path) -> PathBuf {
-    dunce::canonicalize(file).unwrap_or_else(|_| {
-        if file.is_absolute() {
-            file.to_path_buf()
-        } else {
-            std::env::current_dir().expect("cannot read cwd").join(file)
-        }
-    })
+    let file = canonical(file);
+    if file.is_absolute() {
+        return file;
+    }
+    // Without a working folder (it was deleted) the file cannot be read either, and that error names it.
+    std::env::current_dir().map_or(file.clone(), |folder| folder.join(&file))
 }
 
 /// `<root>/.folio/<file relative to root>.folio`, where `root` is the file's git root (or its
@@ -64,7 +69,7 @@ pub fn repo_identity(root: &Path) -> Option<RepoIdentity> {
     // A linked worktree's git directory names the shared one in `commondir`.
     let common = std::fs::read_to_string(git_dir.join("commondir")).ok().map(|text| git_dir.join(text.trim()));
     let worktree = common.is_some();
-    let common = common.map_or_else(|| git_dir.clone(), |c| dunce::canonicalize(&c).unwrap_or(c));
+    let common = common.map_or_else(|| git_dir.clone(), |c| canonical(&c));
 
     let branch = std::fs::read_to_string(git_dir.join("HEAD")).ok().and_then(|head| {
         let head = head.trim();
@@ -73,8 +78,7 @@ pub fn repo_identity(root: &Path) -> Option<RepoIdentity> {
                 let reference = reference.trim();
                 Some(reference.strip_prefix("refs/heads/").unwrap_or(reference).to_string())
             }
-            None if head.len() >= 7 => Some(head[..7].to_string()),
-            None => None,
+            None => head.get(..7).map(str::to_string),
         }
     });
 
@@ -125,29 +129,14 @@ pub fn folio_path_in(root: &Path, file: &Path) -> PathBuf {
     };
     let dir = relative.parent().unwrap_or(Path::new(""));
     // A path with no file name (`/`, or one ending in `..`) must not panic the MCP server.
-    let name = relative.file_name().map_or_default(|n| n.to_string_lossy());
+    let name = crate::file::name(&relative);
     root.join(".folio").join(dir).join(format!("{name}.folio"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "folio-location-{}-{}-{}",
-            tag,
-            std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        dunce::canonicalize(dir).unwrap()
-    }
-
-    fn write(path: &Path, text: &str) {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    }
+    use crate::testing::{temp_dir, write};
 
     #[test]
     fn a_checkout_is_named_after_its_origin_and_its_branch() {
@@ -196,6 +185,9 @@ mod tests {
         let tmp = temp_dir("detached");
         write(&tmp.join(".git/HEAD"), "0123456789abcdef0123456789abcdef01234567\n");
         assert_eq!(repo_identity(&tmp).unwrap().branch.as_deref(), Some("0123456"));
+        // Not a commit: no branch, even where the seventh byte is inside a character.
+        write(&tmp.join(".git/HEAD"), "abcdefåäö\n");
+        assert_eq!(repo_identity(&tmp).unwrap().branch, None);
     }
 
     #[test]

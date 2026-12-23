@@ -4,7 +4,7 @@
 //! (never to a copy of its own), so what an agent wrote in the meantime survives. Accepting
 //! is separate: it also patches the markdown (`commands::accept`).
 
-use crate::sidecar::{fresh_id, now_iso8601, Annotation, AnnotationKind, AnnotationSource, ResolvedAs, Sidecar, ThreadReply};
+use crate::sidecar::{fresh_id, now_iso8601, Annotation, AnnotationKind, AnnotationSource, Decision, NewAnnotation, Sidecar, ThreadReply};
 use serde::{Deserialize, Serialize};
 
 /// One action of the reader's.
@@ -83,7 +83,19 @@ pub struct Edited {
 }
 
 fn find<'a>(sidecar: &'a mut Sidecar, id: &str) -> Result<&'a mut Annotation, String> {
-    sidecar.annotations.iter_mut().find(|a| a.id == id).ok_or_else(|| format!("no annotation with id {id}"))
+    sidecar.annotations.iter_mut().find(|a| a.id == id).ok_or_else(|| missing(id))
+}
+
+fn missing(id: &str) -> String {
+    format!("no annotation with id {id}")
+}
+
+/// Refuses a `field` (of a comment or a reply, `what`) that is empty or blank.
+fn require_text(text: &str, field: &str, what: &str) -> Result<(), String> {
+    if text.trim().is_empty() {
+        return Err(format!("`{field}` is required (a {what} with some text)"));
+    }
+    Ok(())
 }
 
 /// Applies `edit` to `sidecar`.
@@ -100,70 +112,43 @@ pub fn apply(mut sidecar: Sidecar, edit: Edit) -> Result<Edited, String> {
             if ann.resolved {
                 return Ok(Edited { sidecar, id: None });
             }
-            ann.resolved = true;
-            ann.resolved_as = Some(ResolvedAs::outcome(&ann.kind, false));
-            ann.resolved_at = Some(now_iso8601());
+            ann.resolve(Decision::Reject, now_iso8601());
         }
         Edit::Restore { annotation } => match sidecar.annotations.iter_mut().find(|a| a.id == annotation.id) {
             Some(slot) => *slot = annotation,
             None => sidecar.annotations.push(annotation),
         },
         Edit::AddComment { context_before, target, comment, author, source } => {
-            if comment.trim().is_empty() {
-                return Err("`comment` is required (a comment with some text)".into());
-            }
-            let id = fresh_id(|c| sidecar.annotations.iter().any(|a| a.id == c), "ann_");
-            sidecar.annotations.push(Annotation::pending(
-                id.clone(),
-                AnnotationKind::Comment,
-                source,
-                author,
-                context_before,
-                target,
-                None,
-                Some(comment),
-            ));
-            created = Some(id);
+            require_text(&comment, "comment", "comment")?;
+            let (kind, replacement, comment) = (AnnotationKind::Comment, None, Some(comment));
+            let added = sidecar.add(NewAnnotation { kind, source, author, context_before, target, replacement, comment });
+            created = Some(added.id.clone());
         }
         Edit::MarkReviewed { context_before, target, author } => {
-            let id = fresh_id(|c| sidecar.annotations.iter().any(|a| a.id == c), "ann_");
-            let mut entry = Annotation::pending(
-                id.clone(),
-                AnnotationKind::Reviewed,
-                AnnotationSource::Local,
-                author,
-                context_before,
-                target,
-                None,
-                None,
-            );
-            entry.resolved = true;
-            entry.resolved_as = Some(ResolvedAs::Accepted);
-            entry.resolved_at = Some(entry.created.clone());
-            sidecar.annotations.push(entry);
-            created = Some(id);
+            let (kind, source) = (AnnotationKind::Reviewed, AnnotationSource::Local);
+            let added = sidecar.add(NewAnnotation { kind, source, author, context_before, target, replacement: None, comment: None });
+            added.resolve(Decision::Accept, added.created.clone());
+            created = Some(added.id.clone());
         }
         Edit::Remove { id } => {
             let before = sidecar.annotations.len();
             sidecar.annotations.retain(|a| a.id != id);
             if sidecar.annotations.len() == before {
-                return Err(format!("no annotation with id {id}"));
+                return Err(missing(&id));
             }
         }
         Edit::Reply { id, body, author, source } => {
-            if body.trim().is_empty() {
-                return Err("`body` is required (a reply with some text)".into());
-            }
+            require_text(&body, "body", "reply")?;
             let ann = find(&mut sidecar, &id)?;
-            let reply_id = fresh_id(|c| ann.replies.iter().any(|r| r.id == c), "reply_");
+            let reply_id = fresh_id("reply_", |id| ann.replies.iter().any(|r| r.id == id));
             ann.replies.push(ThreadReply { id: reply_id.clone(), author, source, body, created: now_iso8601() });
             created = Some(reply_id);
         }
         Edit::EditComment { id, comment } => {
             let ann = find(&mut sidecar, &id)?;
             // A suggestion's note may be cleared; a comment is nothing without its text.
-            if ann.kind == AnnotationKind::Comment && comment.trim().is_empty() {
-                return Err("`comment` is required (a comment with some text)".into());
+            if ann.kind == AnnotationKind::Comment {
+                require_text(&comment, "comment", "comment")?;
             }
             ann.comment = Some(comment);
         }
@@ -174,6 +159,7 @@ pub fn apply(mut sidecar: Sidecar, edit: Edit) -> Result<Edited, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::sidecar::ResolvedAs;
 
     fn sidecar() -> Sidecar {
         serde_json::from_str(
@@ -232,7 +218,7 @@ mod tests {
         let id = added.id.clone().unwrap();
         assert!(id.starts_with("ann_") && id.len() == 12);
         let ann = added.sidecar.annotations.last().unwrap();
-        assert_eq!((ann.id.as_str(), ann.kind.clone(), ann.resolved), (id.as_str(), AnnotationKind::Comment, false));
+        assert_eq!((ann.id.as_str(), ann.kind, ann.resolved), (id.as_str(), AnnotationKind::Comment, false));
         assert_eq!(ann.comment.as_deref(), Some("note"));
         let out = apply(added.sidecar, Edit::Remove { id }).unwrap().sidecar;
         assert_eq!(out.annotations.len(), 2);

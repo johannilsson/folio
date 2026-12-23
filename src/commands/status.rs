@@ -3,6 +3,7 @@
 //! terminal that supports it (Rex) shows on the tab when annotations are waiting on the reader.
 //! In a pipe it prints one plain line per change instead.
 
+use crate::file;
 use crate::sidecar::Sidecar;
 use std::collections::HashSet;
 use std::io::{IsTerminal, Write};
@@ -78,12 +79,8 @@ impl Watch {
 ///
 /// When there is a sidecar and it cannot be read.
 pub fn snapshot(file: &Path) -> anyhow::Result<Snapshot> {
-    let path = crate::location::folio_path(file);
-    if !path.exists() {
-        return Ok(Snapshot::default());
-    }
-    let sidecar = Sidecar::load(&path)?;
-    let pending = sidecar.annotations.iter().filter(|a| !a.resolved).map(|a| a.id.clone()).collect();
+    let sidecar = Sidecar::load_or_empty(&crate::location::folio_path(file))?;
+    let pending = sidecar.pending().map(|a| a.id.clone()).collect();
     Ok(Snapshot { pending, total: sidecar.annotations.len() })
 }
 
@@ -163,24 +160,40 @@ fn line(title: &str, report: &Report) -> String {
     format!("{state:<8} {title}  {}", message(report))
 }
 
-/// Report the review state of some files, or of a set, until stopped (or once, with `once`).
+/// How long `folio status` goes on.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Repeat {
+    /// It reports once.
+    Once,
+    /// It looks at the sidecars again and again, this far apart, until stopped.
+    Every(Duration),
+}
+
+/// A file that is reported on.
+struct Watched {
+    file: PathBuf,
+    title: String,
+    watch: Watch,
+    /// What was found last, whether or not it was worth a report. None the first time.
+    last: Option<Report>,
+}
+
+/// Report the review state of some files, or of a set.
 ///
 /// # Errors
 ///
 /// When the set or a sidecar cannot be read, or the output cannot be written.
-pub fn run(named: &[PathBuf], set_name: Option<&str>, once: bool, interval: u64) -> anyhow::Result<()> {
-    let files = super::items::files(named, set_name)?;
+pub fn run(named: &[PathBuf], set_name: Option<&str>, repeat: Repeat) -> anyhow::Result<()> {
     let terminal = std::io::stdout().is_terminal();
     let prefix = set_name.map_or_default(|s| format!("{}/", id_part(s, "")));
-    let mut watched: Vec<(PathBuf, String, Watch, Option<Report>)> = Vec::new();
-    for file in files {
-        let title = file.file_name().unwrap_or(file.as_os_str()).to_string_lossy().into_owned();
+    let mut watched = Vec::new();
+    for file in super::items::files(named, set_name)? {
         let watch = Watch::start(&snapshot(&file)?);
-        watched.push((file, title, watch, None));
+        watched.push(Watched { title: file::title(&file), file, watch, last: None });
     }
     let mut out = std::io::stdout();
     loop {
-        for (i, (file, title, watch, last)) in watched.iter_mut().enumerate() {
+        for (i, Watched { file, title, watch, last }) in watched.iter_mut().enumerate() {
             let report = watch.report(&snapshot(file)?);
             // A file with nothing pending says nothing until it has something.
             let first_clear = last.is_none() && report == Report::Clear;
@@ -195,10 +208,10 @@ pub fn run(named: &[PathBuf], set_name: Option<&str>, once: bool, interval: u64)
             }
             *last = Some(report);
         }
-        if once {
-            return Ok(());
+        match repeat {
+            Repeat::Once => return Ok(()),
+            Repeat::Every(interval) => std::thread::sleep(interval),
         }
-        std::thread::sleep(Duration::from_secs(interval.max(1)));
     }
 }
 

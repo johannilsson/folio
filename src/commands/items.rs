@@ -1,7 +1,10 @@
 //! `folio items`: the open items of files or of a set.
 
+use super::Format;
+use crate::file;
+use crate::location::canonical;
 use crate::set;
-use crate::wiki::{open_items_with, OpenItem};
+use crate::wiki::{default_tag_names, open_items, OpenItem};
 use serde::Serialize;
 use std::path::PathBuf;
 
@@ -27,7 +30,7 @@ pub(crate) fn files(files: &[PathBuf], set_name: Option<&str>) -> anyhow::Result
         }
     }
     let mut seen = std::collections::HashSet::new();
-    all.retain(|file| seen.insert(dunce::canonicalize(file).unwrap_or_else(|_| file.clone())));
+    all.retain(|file| seen.insert(canonical(file)));
     Ok(all)
 }
 
@@ -38,17 +41,14 @@ pub(crate) fn files(files: &[PathBuf], set_name: Option<&str>) -> anyhow::Result
 /// When the set or one of the files cannot be read.
 pub fn find(named: &[PathBuf], set_name: Option<&str>, tag: Option<&str>) -> anyhow::Result<Vec<Found>> {
     let mut found = Vec::new();
-    let extra = match set_name {
+    let tags: Vec<String> = match set_name {
         Some(name) => set::load(name)?.open_tags().into_iter().map(|t| t.name).collect(),
-        None => crate::wiki::TAGS.map(String::from).to_vec(),
+        None => default_tag_names(),
     };
     for file in files(named, set_name)? {
-        let text = std::fs::read_to_string(&file).map_err(|e| anyhow::anyhow!("cannot read {}: {}", file.display(), e))?;
+        let text = file::read(&file)?;
         found.extend(
-            open_items_with(&text, &extra)
-                .into_iter()
-                .filter(|i| tag.is_none_or(|t| i.tag == t))
-                .map(|item| Found { file: file.clone(), item }),
+            open_items(&text, &tags).into_iter().filter(|i| tag.is_none_or(|t| i.tag == t)).map(|item| Found { file: file.clone(), item }),
         );
     }
     Ok(found)
@@ -59,9 +59,9 @@ pub fn find(named: &[PathBuf], set_name: Option<&str>, tag: Option<&str>) -> any
 /// # Errors
 ///
 /// As [`find`].
-pub fn run(named: &[PathBuf], set_name: Option<&str>, tag: Option<&str>, json: bool) -> anyhow::Result<()> {
+pub fn run(named: &[PathBuf], set_name: Option<&str>, tag: Option<&str>, format: Format) -> anyhow::Result<()> {
     let found = find(named, set_name, tag)?;
-    if json {
+    if format == Format::Json {
         println!("{}", serde_json::to_string_pretty(&found)?);
         return Ok(());
     }
@@ -82,17 +82,16 @@ pub fn run(named: &[PathBuf], set_name: Option<&str>, tag: Option<&str>, json: b
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{temp_dir, write, ConfigDir};
 
     #[test]
     fn a_set_is_its_files_and_the_markdown_of_its_folders() {
-        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
-        let tmp = dunce::canonicalize(std::env::temp_dir()).unwrap().join(format!("folio-items-{}", std::process::id()));
-        std::fs::create_dir_all(tmp.join("wiki/research")).unwrap();
-        std::fs::write(tmp.join("spec.md"), "- [ ] a #waiting\n").unwrap();
-        std::fs::write(tmp.join("wiki/index.md"), "- [ ] b #investigate\n").unwrap();
-        std::fs::write(tmp.join("wiki/research/r.md"), "- [ ] c #replied\n").unwrap();
-        std::fs::write(tmp.join("wiki/notes.txt"), "- [ ] not markdown #waiting\n").unwrap();
-        std::env::set_var("FOLIO_CONFIG_DIR", tmp.join("cfg"));
+        let tmp = temp_dir("items");
+        write(&tmp.join("spec.md"), "- [ ] a #waiting\n");
+        write(&tmp.join("wiki/index.md"), "- [ ] b #investigate\n");
+        write(&tmp.join("wiki/research/r.md"), "- [ ] c #replied\n");
+        write(&tmp.join("wiki/notes.txt"), "- [ ] not markdown #waiting\n");
+        let _config = ConfigDir::set(&tmp.join("cfg"));
         set::add_files("s", &[tmp.join("spec.md")], None).unwrap();
         set::add_folders("s", &[tmp.join("wiki")]).unwrap();
 
@@ -102,7 +101,7 @@ mod tests {
         // Files named too, and a set that is not there is an error.
         assert_eq!(files(&[tmp.join("other.md")], None).unwrap().len(), 1);
         assert!(files(&[], Some("nope")).is_err());
-        assert!(run(&[tmp.join("missing.md")], None, None, true).is_err());
+        assert!(run(&[tmp.join("missing.md")], None, None, Format::Json).is_err());
 
         // A file of the set that is also in one of its folders, a nested folder, and a file named
         // as well: each is read once, so its items are listed once.
@@ -111,7 +110,5 @@ mod tests {
         assert_eq!(files(&[tmp.join("spec.md")], Some("s")).unwrap().len(), 3);
         let tags: Vec<_> = find(&[], Some("s"), None).unwrap().into_iter().map(|f| f.item.tag).collect();
         assert_eq!(tags, ["waiting", "investigate", "replied"]);
-        std::env::remove_var("FOLIO_CONFIG_DIR");
-        std::fs::remove_dir_all(&tmp).ok();
     }
 }

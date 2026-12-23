@@ -1,12 +1,22 @@
 //! The `folio` command: reads the arguments and hands each subcommand to its module in `folio::commands`.
 
+use clap::builder::{PossibleValuesParser, TypedValueParser};
 use clap::{Parser, Subcommand};
-use folio::commands;
+use folio::commands::annotate::{parse_kind, parse_source};
+use folio::commands::open::Subject;
+use folio::commands::refs::Links;
+use folio::commands::review::Output;
+use folio::commands::status::Repeat;
+use folio::commands::{self, Format, Run, Selection};
+use folio::sidecar::{AnnotationSource, NewAnnotation};
 use std::path::PathBuf;
+use std::time::Duration;
 
-/// The sources an annotation can have, for the `--source` filters: a misspelt one would match
-/// nothing and look like there is nothing pending.
-const SOURCES: [&str; 4] = ["local", "agent", "github", "gitlab"];
+/// Reads a `--source` filter. A misspelt one would match nothing and look like there is nothing pending.
+fn source_filter() -> impl TypedValueParser<Value = AnnotationSource> {
+    PossibleValuesParser::new(AnnotationSource::NAMES.iter().copied())
+        .map(|name| AnnotationSource::from_name(&name).expect("clap takes only the names"))
+}
 
 #[derive(Parser)]
 #[command(name = "folio", about = "Local markdown editor with annotation sidecar")]
@@ -86,8 +96,8 @@ enum Commands {
         file: PathBuf,
         #[arg(long)]
         kind: Option<String>,
-        #[arg(long, value_parser = SOURCES)]
-        source: Option<String>,
+        #[arg(long, value_parser = source_filter())]
+        source: Option<AnnotationSource>,
         #[arg(long)]
         json: bool,
         /// With --json: add where each annotation anchors (`anchored`, and byte offsets `start` and `end`)
@@ -113,8 +123,8 @@ enum Commands {
         #[arg(long)]
         all: bool,
         /// Only with `--all`: only annotations from this source
-        #[arg(long, requires = "all", conflicts_with = "id", value_parser = SOURCES)]
-        source: Option<String>,
+        #[arg(long, requires = "all", conflicts_with = "id", value_parser = source_filter())]
+        source: Option<AnnotationSource>,
         #[arg(long)]
         dry_run: bool,
     },
@@ -127,8 +137,8 @@ enum Commands {
         #[arg(long)]
         all: bool,
         /// Only with `--all`: only annotations from this source
-        #[arg(long, requires = "all", conflicts_with = "id", value_parser = SOURCES)]
-        source: Option<String>,
+        #[arg(long, requires = "all", conflicts_with = "id", value_parser = source_filter())]
+        source: Option<AnnotationSource>,
         #[arg(long)]
         dry_run: bool,
     },
@@ -237,50 +247,87 @@ enum SetCommands {
     },
 }
 
-fn main() {
-    let cli = Cli::parse();
+fn format(json: bool) -> Format {
+    if json {
+        Format::Json
+    } else {
+        Format::Text
+    }
+}
 
-    let result = match cli.command {
-        Commands::Open { file, set } => commands::open::run(file.as_deref(), set.as_deref()),
-        Commands::Set { command } => match command {
-            SetCommands::Add { name, files, folders, root, references } => {
-                commands::set::add(&name, &files, &folders, root.as_ref(), &references)
-            }
-            SetCommands::Rm { name, files } => commands::set::rm(&name, &files),
-            SetCommands::List { name, files, json } => commands::set::list(name.as_deref(), files, json),
-            SetCommands::References { name, folder, add, remove } => commands::set::references(&name, &folder, &add, &remove),
-            SetCommands::Tags { name, add, remove } => commands::set::tags(&name, &add, &remove),
-        },
-        Commands::Items { files, set, tag, json } => commands::items::run(&files, set.as_deref(), tag.as_deref(), json),
-        Commands::Status { files, set, once, interval } => commands::status::run(&files, set.as_deref(), once, interval),
-        Commands::Refs { file, set, dead, json } => commands::refs::run(file.as_deref(), &set, dead, json),
-        Commands::Relink { set, dry_run } => commands::refs::relink(&set, dry_run),
+fn run_or_dry(dry_run: bool) -> Run {
+    if dry_run {
+        Run::Dry
+    } else {
+        Run::Write
+    }
+}
+
+/// What `accept` and `reject` are about. Without an id, clap has seen to it that `--all` is there.
+fn selection(id: Option<String>, source: Option<AnnotationSource>) -> Selection {
+    id.map_or(Selection::All(source), Selection::One)
+}
+
+fn run_set(command: SetCommands) -> anyhow::Result<()> {
+    match command {
+        SetCommands::Add { name, files, folders, root, references } => {
+            commands::set::add(&name, &files, &folders, root.as_deref(), &references)
+        }
+        SetCommands::Rm { name, files } => commands::set::rm(&name, &files),
+        SetCommands::List { name: None, files: false, json: false } => commands::set::list(),
+        SetCommands::List { name: None, .. } => anyhow::bail!("--files and --json need a set name"),
+        SetCommands::List { name: Some(name), files: false, .. } => commands::set::show(&name),
+        SetCommands::List { name: Some(name), files: true, json } => commands::set::list_files(&name, format(json)),
+        SetCommands::References { name, folder, add, remove } => commands::set::references(&name, &folder, &add, &remove),
+        SetCommands::Tags { name, add, remove } => commands::set::tags(&name, &add, &remove),
+    }
+}
+
+fn run(command: Commands) -> anyhow::Result<()> {
+    match command {
+        Commands::Open { file, set } => {
+            let subject = set.map(Subject::Set).or(file.map(Subject::File));
+            commands::open::run(&subject.expect("clap asks for a file or a set"))
+        }
+        Commands::Set { command } => run_set(command),
+        Commands::Items { files, set, tag, json } => commands::items::run(&files, set.as_deref(), tag.as_deref(), format(json)),
+        Commands::Status { files, set, once, interval } => {
+            let repeat = if once { Repeat::Once } else { Repeat::Every(Duration::from_secs(interval.max(1))) };
+            commands::status::run(&files, set.as_deref(), repeat)
+        }
+        Commands::Refs { file, set, json, dead: _ } => {
+            // Without a file, clap has seen to it that `--dead` is there.
+            commands::refs::run(&file.map_or(Links::Dead, Links::To), &set, format(json))
+        }
+        Commands::Relink { set, dry_run } => commands::refs::relink(&set, run_or_dry(dry_run)),
         Commands::Review { file, kind, source, json, positions } => {
-            commands::review::run(&file, kind.as_deref(), source.as_deref(), json, positions)
+            let output = match format(json) {
+                Format::Text => Output::Text,
+                Format::Json if positions => Output::JsonWithPositions,
+                Format::Json => Output::Json,
+            };
+            commands::review::run(&file, kind.as_deref(), source, output)
         }
         Commands::Changes { file, since, exclude_author } => commands::changes::run(&file, since.as_deref(), exclude_author.as_deref()),
-        Commands::Accept { file, id, all, source, dry_run } => commands::accept::run(&file, id.as_deref(), all, source.as_deref(), dry_run),
-        Commands::Reject { file, id, all, source, dry_run } => commands::reject::run(&file, id.as_deref(), all, source.as_deref(), dry_run),
-        Commands::Reply { file, id, body, author, source } => commands::reply::run(&file, &id, &body, &author, &source),
-        Commands::Annotate { file, kind, context_before, target, replacement, comment, author, source } => commands::annotate::run(
-            &file,
-            &kind,
-            &context_before,
-            target.as_deref(),
-            replacement.as_deref(),
-            comment.as_deref(),
-            &author,
-            &source,
-        ),
+        Commands::Accept { file, id, source, dry_run, all: _ } => commands::accept::run(&file, &selection(id, source), run_or_dry(dry_run)),
+        Commands::Reject { file, id, source, dry_run, all: _ } => commands::reject::run(&file, &selection(id, source), run_or_dry(dry_run)),
+        Commands::Reply { file, id, body, author, source } => commands::reply::run(&file, &id, &body, &author, parse_source(&source)?),
+        Commands::Annotate { file, kind, context_before, target, replacement, comment, author, source } => {
+            let (kind, source) = (parse_kind(&kind)?, parse_source(&source)?);
+            commands::annotate::run(&file, NewAnnotation { kind, source, author, context_before, target, replacement, comment })
+        }
         Commands::Init { file } => commands::init::run(&file),
-        Commands::Check { file, json } => commands::check::run(&file, json),
+        Commands::Check { file, json } => commands::check::run(&file, format(json)),
         Commands::Link { file, id, passage, before, markdown } => {
-            commands::link::run(&file, id.as_deref(), passage.as_deref(), before.as_deref(), markdown)
+            let target = commands::link::target(id.as_deref(), passage.as_deref(), before.as_deref())?;
+            commands::link::run(&file, &target, if markdown { commands::link::Form::Markdown } else { commands::link::Form::Address })
         }
         Commands::Render { file } => commands::render::run(&file),
-    };
+    }
+}
 
-    if let Err(e) = result {
+fn main() {
+    if let Err(e) = run(Cli::parse().command) {
         eprintln!("error: {e}");
         std::process::exit(1);
     }

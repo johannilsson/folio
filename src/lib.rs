@@ -6,10 +6,13 @@ pub mod changes;
 pub mod commands;
 pub mod edit;
 pub mod ffi;
+mod file;
 pub mod live;
 pub mod location;
 pub mod mcp;
 pub mod set;
 pub mod sidecar;
 pub mod skill;
+#[cfg(test)]
+mod testing;
 pub mod wiki;
