@@ -18,6 +18,7 @@ Folio is a local markdown editor and annotation review tool for macOS. Agents wr
 ```bash
 cd frontend && pnpm install && pnpm build                 # the diagram page the app reads (frontend/dist)
 cargo build && cargo test                                 # CLI and Rust unit tests
+cargo fmt && cargo clippy --all-targets                   # before committing Rust: zero warnings
 cargo build --release && swift build --package-path macos # the app links a *release* libfolio.a
 swift test --package-path macos                           # FolioKit unit tests, no desktop session
 macos/.build/debug/Folio --self-test macos/selftest.md    # the real app (needs a desktop session)
@@ -55,6 +56,7 @@ Read only the pages for the area you are changing. Each lists the types, the rul
 |---|---|
 | Any Swift in `macos/` | [docs/architecture/app-layers.md](docs/architecture/app-layers.md): where code goes and how it is tested |
 | Rust modules, the CLI (`src/commands/`), the frontend, design tokens | [docs/architecture/overview.md](docs/architecture/overview.md) |
+| Any Rust in `src/` | [docs/architecture/rust-style.md](docs/architecture/rust-style.md): how it is written, and the lints |
 | Windows, `FolioDocument`, `Workspace`, FolioKit, the source editor, scrolling, the set window and toolbar, recents | [docs/architecture/macos-app.md](docs/architecture/macos-app.md) |
 | The preview (`Preview/`, `PreviewBuilder`, `PreviewText`, `DiagramPage`) | [docs/architecture/preview.md](docs/architecture/preview.md) |
 | Cards, the comments pane, focus, the Comment button, undo of annotation actions | [docs/architecture/annotation-ui.md](docs/architecture/annotation-ui.md), and [docs/features/inline-comments.md](docs/features/inline-comments.md) for inline cards |

@@ -1,5 +1,5 @@
 //! `folio status`: the review state of files, or of a set, reported to the terminal with the Program
-//! Status Protocol (`OSC 7501`, https://www.superlogical.com/rex/docs/build/program-status), so a
+//! Status Protocol (`OSC 7501`, <https://www.superlogical.com/rex/docs/build/program-status>), so a
 //! terminal that supports it (Rex) shows on the tab when annotations are waiting on the reader.
 //! In a pipe it prints one plain line per change instead.
 
@@ -12,7 +12,9 @@ use std::time::Duration;
 /// What a file's sidecar holds now: the ids of its pending annotations, and how many it has.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Snapshot {
+    /// The ids of the annotations not resolved yet.
     pub pending: Vec<String>,
+    /// How many annotations it has, resolved ones too.
     pub total: usize,
 }
 
@@ -20,9 +22,17 @@ pub struct Snapshot {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Report {
     /// Annotations the reader has not looked at since they were added.
-    Done { new: usize },
+    Done {
+        /// How many.
+        new: usize,
+    },
     /// Annotations waiting on the reader, and the share resolved.
-    Blocked { pending: usize, total: usize },
+    Blocked {
+        /// How many wait.
+        pending: usize,
+        /// How many there are, resolved ones too.
+        total: usize,
+    },
     /// Nothing pending: the record goes.
     Clear,
 }
@@ -37,6 +47,7 @@ pub struct Watch {
 
 impl Watch {
     /// A watch that has seen what is pending in `first`.
+    #[must_use]
     pub fn start(first: &Snapshot) -> Self {
         Self { seen: first.pending.iter().cloned().collect(), last: None }
     }
@@ -62,6 +73,10 @@ impl Watch {
 }
 
 /// What the sidecar of `file` holds; nothing when it has none.
+///
+/// # Errors
+///
+/// When there is a sidecar and it cannot be read.
 pub fn snapshot(file: &Path) -> anyhow::Result<Snapshot> {
     let path = crate::location::folio_path(file);
     if !path.exists() {
@@ -104,7 +119,7 @@ fn base64(bytes: &[u8]) -> String {
     const TABLE: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
     for chunk in bytes.chunks(3) {
-        let n = chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | (*b as u32) << (16 - 8 * i));
+        let n = chunk.iter().enumerate().fold(0u32, |n, (i, b)| n | u32::from(*b) << (16 - 8 * i));
         for i in 0..4 {
             if i <= chunk.len() {
                 out.push(TABLE[(n >> (18 - 6 * i) & 63) as usize] as char);
@@ -117,6 +132,7 @@ fn base64(bytes: &[u8]) -> String {
 }
 
 /// The `OSC 7501` sequence for a file's record.
+#[must_use]
 pub fn osc(id: &str, title: &str, report: &Report) -> String {
     let mut pairs = vec![];
     match report {
@@ -148,10 +164,14 @@ fn line(title: &str, report: &Report) -> String {
 }
 
 /// Report the review state of some files, or of a set, until stopped (or once, with `once`).
+///
+/// # Errors
+///
+/// When the set or a sidecar cannot be read, or the output cannot be written.
 pub fn run(named: &[PathBuf], set_name: Option<&str>, once: bool, interval: u64) -> anyhow::Result<()> {
     let files = super::items::files(named, set_name)?;
     let terminal = std::io::stdout().is_terminal();
-    let prefix = set_name.map(|s| format!("{}/", id_part(s, ""))).unwrap_or_default();
+    let prefix = set_name.map_or_default(|s| format!("{}/", id_part(s, "")));
     let mut watched: Vec<(PathBuf, String, Watch, Option<Report>)> = Vec::new();
     for file in files {
         let title = file.file_name().unwrap_or(file.as_os_str()).to_string_lossy().into_owned();
@@ -187,7 +207,7 @@ mod tests {
     use super::*;
 
     fn snap(pending: &[&str], total: usize) -> Snapshot {
-        Snapshot { pending: pending.iter().map(|s| s.to_string()).collect(), total }
+        Snapshot { pending: pending.iter().map(ToString::to_string).collect(), total }
     }
 
     #[test]

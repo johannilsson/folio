@@ -1,7 +1,15 @@
+//! `folio reply`: a reply on an annotation's thread.
+
 use crate::edit::{self, Edit};
 use crate::sidecar::Sidecar;
 use std::path::Path;
 
+/// Adds a reply to the thread of the annotation `id` and prints the reply's id.
+///
+/// # Errors
+///
+/// When the source is unknown, no annotation has the id, the reply has no text, or the sidecar cannot be read or
+/// written.
 pub fn run(file: &Path, id: &str, body: &str, author: &str, source: &str) -> anyhow::Result<()> {
     let source = super::annotate::parse_source(source)?;
     let folio_path = crate::location::folio_path(file);

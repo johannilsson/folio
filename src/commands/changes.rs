@@ -1,8 +1,14 @@
+//! `folio changes`: what happened on a file's annotations since a time.
+
 use crate::sidecar::Sidecar;
 use std::path::Path;
 
 /// Print what changed on a file's annotations since a time, as JSON (see `changes`). A file that
 /// is not there is refused: a mistyped path would otherwise report no changes, every time.
+///
+/// # Errors
+///
+/// When the file is not there, its sidecar cannot be read, or `since` is not a UTC time.
 pub fn run(file: &Path, since: Option<&str>, exclude_author: Option<&str>) -> anyhow::Result<()> {
     if !file.is_file() {
         anyhow::bail!("cannot read {}", file.display());

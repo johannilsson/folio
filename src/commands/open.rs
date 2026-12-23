@@ -1,3 +1,5 @@
+//! `folio open`: a file or a set in the macOS app.
+
 use crate::set;
 use std::ffi::OsString;
 use std::path::Path;
@@ -8,6 +10,10 @@ const BUNDLE_ID: &str = "dev.folio.Folio";
 
 /// Open a file, or a named set (see `folio set`), in the Folio macOS app. `FOLIO_APP` names
 /// an app bundle to use instead of the registered one, e.g. a build that is not installed.
+///
+/// # Errors
+///
+/// When this is not macOS, the file or the set cannot be read, or the app cannot be launched.
 pub fn run(file: Option<&Path>, set_name: Option<&str>) -> anyhow::Result<()> {
     if !cfg!(target_os = "macos") {
         anyhow::bail!("`folio open` launches the macOS app, which is the only editor");
@@ -16,7 +22,7 @@ pub fn run(file: Option<&Path>, set_name: Option<&str>) -> anyhow::Result<()> {
     let target: OsString = match (file, set_name) {
         (_, Some(name)) => {
             set::load(name)?;
-            format!("folio://set/{}", name).into()
+            format!("folio://set/{name}").into()
         }
         (Some(file), None) => file.canonicalize().map_err(|e| anyhow::anyhow!("cannot open {}: {}", file.display(), e))?.into_os_string(),
         (None, None) => anyhow::bail!("provide a file or --set <name>"),
@@ -48,7 +54,7 @@ mod tests {
 
     #[test]
     fn an_unknown_set_is_reported_before_anything_launches() {
-        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let tmp = std::env::temp_dir().join(format!("folio-open-{}", std::process::id()));
         std::env::set_var("FOLIO_CONFIG_DIR", &tmp);
         let err = run(None, Some("nope")).unwrap_err().to_string();

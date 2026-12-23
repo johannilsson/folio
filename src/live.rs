@@ -13,6 +13,7 @@ use std::path::PathBuf;
 pub enum LiveError {
     /// Nothing is listening: Folio is not running, or is a build without the link.
     NotRunning,
+    /// The app could not be reached or gave an error, and what it said.
     Failed(String),
 }
 
@@ -25,18 +26,27 @@ impl std::fmt::Display for LiveError {
     }
 }
 
+/// Where the app listens: `app.sock` in the config folder.
+///
+/// # Errors
+///
+/// When the config folder cannot be located.
 pub fn socket_path() -> anyhow::Result<PathBuf> {
     Ok(crate::set::config_dir()?.join("app.sock"))
 }
 
 /// Asks the running app. `args` is merged into the request next to `op`.
+///
+/// # Errors
+///
+/// When Folio is not running, does not answer in time, or answers with an error.
 pub fn request(op: &str, args: Value) -> Result<Value, LiveError> {
     imp::request(op, args)
 }
 
 #[cfg(unix)]
 mod imp {
-    use super::*;
+    use super::{socket_path, LiveError, Value};
     use serde_json::json;
     use std::io::{BufRead, BufReader, Write};
     use std::os::unix::fs::PermissionsExt;
@@ -78,6 +88,10 @@ mod imp {
     /// Serves the socket on a thread of its own. `handler` gets each request line and returns the
     /// response line. Fails when another Folio already answers on the socket; a socket left
     /// behind by one that died is replaced.
+    ///
+    /// # Errors
+    ///
+    /// When the path is too long for a socket, another Folio answers on it, or it cannot be created.
     pub fn listen(path: &Path, handler: impl Fn(String) -> String + Send + Sync + 'static) -> std::io::Result<()> {
         if path.as_os_str().len() > MAX_PATH {
             return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("socket path is too long: {}", path.display())));
@@ -125,16 +139,22 @@ mod imp {
 
 #[cfg(not(unix))]
 mod imp {
-    use super::*;
+    use super::{LiveError, Value};
 
     pub fn request(_op: &str, _args: Value) -> Result<Value, LiveError> {
         Err(LiveError::NotRunning)
     }
 
+    /// Serving the app's socket needs Unix sockets, so there is none here.
+    ///
+    /// # Errors
+    ///
+    /// Always.
     pub fn listen(_path: &std::path::Path, _handler: impl Fn(String) -> String + Send + Sync + 'static) -> std::io::Result<()> {
         Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "the app link needs a Unix socket"))
     }
 
+    /// There is no socket to take away here.
     pub fn stop() {}
 }
 
@@ -144,6 +164,7 @@ pub use imp::{listen, stop};
 mod tests {
     use super::*;
     use serde_json::json;
+    use std::os::unix::fs::PermissionsExt;
 
     // Socket paths are short; the system temp folder on a Mac is already most of the way to the limit.
     fn short_config(tag: &str) -> PathBuf {
@@ -154,7 +175,7 @@ mod tests {
 
     #[test]
     fn a_request_reaches_the_handler_and_its_answer_comes_back() {
-        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let dir = short_config("roundtrip");
         std::env::set_var("FOLIO_CONFIG_DIR", &dir);
 
@@ -174,7 +195,6 @@ mod tests {
         assert_eq!(request("boom", json!({})), Err(LiveError::Failed("it broke".to_string())));
 
         // The socket is private to this user.
-        use std::os::unix::fs::PermissionsExt;
         let mode = std::fs::metadata(socket_path().unwrap()).unwrap().permissions().mode();
         assert_eq!(mode & 0o777, 0o600);
 
@@ -188,7 +208,7 @@ mod tests {
 
     #[test]
     fn a_socket_left_by_a_dead_app_is_replaced() {
-        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let dir = short_config("stale");
         std::env::set_var("FOLIO_CONFIG_DIR", &dir);
         let path = socket_path().unwrap();

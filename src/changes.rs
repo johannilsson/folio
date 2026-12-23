@@ -6,45 +6,59 @@
 use crate::sidecar::{now_iso8601, Annotation, AnnotationKind, AnnotationSource, ResolvedAs, Sidecar};
 use serde::Serialize;
 
+/// What happened to an annotation.
 #[derive(Debug, Serialize, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum ChangeKind {
+    /// It was written.
     NewAnnotation,
+    /// Someone replied on its thread.
     NewReply,
+    /// It was accepted, rejected or dismissed.
     Resolved,
 }
 
+/// One thing that happened on a sidecar.
 #[derive(Debug, Serialize)]
 pub struct Change {
+    /// What happened.
     pub change: ChangeKind,
     /// The annotation's id (for a reply, the annotation it is on).
     pub id: String,
     /// When it happened.
     pub time: String,
+    /// The new reply's id.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub reply_id: Option<String>,
     /// Who wrote the annotation or the reply. Not given for a resolution: none is recorded.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub author: Option<String>,
+    /// Where the new annotation or reply came from.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub source: Option<AnnotationSource>,
+    /// The new annotation's kind.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub kind: Option<AnnotationKind>,
+    /// The text the new annotation is about.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
+    /// The text the new annotation suggests.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub replacement: Option<String>,
     /// The comment of a new annotation, or the body of a new reply.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub text: Option<String>,
+    /// How the annotation was resolved.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub resolved_as: Option<ResolvedAs>,
 }
 
+/// The answer to `folio changes`: what happened, and where to go on from.
 #[derive(Debug, Serialize)]
 pub struct Changes {
     /// Pass this as `since` next time.
     pub cursor: String,
+    /// Oldest first.
     pub changes: Vec<Change>,
 }
 
@@ -69,6 +83,7 @@ fn change(kind: ChangeKind, annotation: &Annotation, time: &str) -> Change {
 /// that sees one twice recognises it by `id`, `reply_id` and `change`. New annotations and
 /// replies written by `exclude_author` are left out; resolutions are always given, since
 /// the sidecar does not say who resolved.
+#[must_use]
 pub fn since(sidecar: &Sidecar, since: Option<&str>, exclude_author: Option<&str>) -> Vec<Change> {
     let newer = |time: &str| since.is_none_or(|s| to_the_second(time) >= to_the_second(s));
     let wanted = |author: &str| exclude_author.is_none_or(|x| author != x);
@@ -120,6 +135,10 @@ fn to_the_second(time: &str) -> &str {
 /// `since` with the cursor to ask with next time: the time of this call. A `since` that is not a
 /// UTC time is refused: the times are compared as text, so `10:00:00+02:00` would be read as
 /// `10:00:00Z` and `yesterday` would quietly give nothing.
+///
+/// # Errors
+///
+/// When `since_time` is not a UTC time.
 pub fn report(sidecar: &Sidecar, since_time: Option<&str>, exclude_author: Option<&str>) -> Result<Changes, String> {
     if let Some(s) = since_time.filter(|s| !is_utc_time(s)) {
         return Err(format!("since must be a UTC time like 2026-01-01T10:00:00Z (the `cursor` of the last call), not {s:?}"));

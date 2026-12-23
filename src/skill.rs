@@ -1,7 +1,7 @@
 //! The Folio agent skill (`.claude/skills/folio/SKILL.md`), baked into the binary so the app can put the copy
 //! that matches its own version into each agent's skills folder, and tell when an installed copy is older.
 //!
-//! Which agents are present is read off their config folders. Claude Code reads `~/.claude/skills`, OpenCode
+//! Which agents are present is read off their config folders. Claude Code reads `~/.claude/skills`, `OpenCode`
 //! `~/.config/opencode/skills`, and Codex (and most other agents) the shared `~/.agents/skills`. When no agent
 //! is found, the shared folder is used, since anything that reads skills reads that one.
 
@@ -24,14 +24,20 @@ const AGENTS: [Agent; 3] = [
     Agent { name: "Codex and other agents", marker: &[".codex"], skills: &[".agents", "skills"] },
 ];
 
+/// How an agent's copy of the skill compares with this build's.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum State {
+    /// There is none.
     Missing,
+    /// There is one, and it is not this build's.
     Outdated,
+    /// It is this build's.
     Current,
 }
 
 impl State {
+    /// What the app calls it (`folio_skill_status`).
+    #[must_use]
     pub fn id(self) -> &'static str {
         match self {
             State::Missing => "missing",
@@ -41,14 +47,22 @@ impl State {
     }
 }
 
+/// A place the skill goes, for one agent.
 #[derive(Debug, PartialEq)]
 pub struct Place {
+    /// The agent.
     pub name: &'static str,
+    /// The skill file there.
     pub file: PathBuf,
+    /// Whether it is there and up to date.
     pub state: State,
 }
 
 /// The home folder skills go under: `FOLIO_SKILL_HOME` (tests), else `HOME`.
+///
+/// # Errors
+///
+/// When `HOME` is not set.
 pub fn home() -> anyhow::Result<PathBuf> {
     std::env::var_os("FOLIO_SKILL_HOME")
         .filter(|p| !p.is_empty())
@@ -70,6 +84,7 @@ fn state_of(file: &Path) -> State {
 }
 
 /// Where the skill goes: each agent that is installed or already has it, else the shared folder.
+#[must_use]
 pub fn places(home: &Path) -> Vec<Place> {
     let place = |agent: &Agent| {
         let file = join(home, agent.skills).join("folio").join("SKILL.md");
@@ -87,6 +102,7 @@ pub fn places(home: &Path) -> Vec<Place> {
 }
 
 /// The state of the skill overall: missing if any place lacks it, else outdated if any is old.
+#[must_use]
 pub fn overall(places: &[Place]) -> State {
     if places.iter().any(|p| p.state == State::Missing) {
         State::Missing
@@ -98,6 +114,11 @@ pub fn overall(places: &[Place]) -> State {
 }
 
 /// Writes this build's skill into every place that does not have it as it is. Returns the places after.
+///
+/// # Errors
+///
+/// When a skills folder or the skill in it cannot be written.
+#[expect(clippy::missing_panics_doc, reason = "every place is a file in a skills folder")]
 pub fn install(home: &Path) -> anyhow::Result<Vec<Place>> {
     for place in places(home).iter().filter(|p| p.state != State::Current) {
         let dir = place.file.parent().expect("a skill file has a folder");

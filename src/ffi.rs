@@ -2,6 +2,8 @@
 //! file IO and calls these for the anchoring and accept logic, so there is one
 //! implementation shared with the CLI.
 
+#![expect(unsafe_code, reason = "a C API takes raw pointers and exports unmangled names")]
+
 use crate::accept::{apply_ops, compute_ops, mark_accepted};
 use crate::location::{detect_root, folio_path_in};
 use crate::set;
@@ -145,7 +147,7 @@ fn set_load_known_json(name: &str, known: Option<&HashMap<PathBuf, Vec<PathBuf>>
                 .collect();
             json!({
                 "id": folder.id,
-                "name": folder.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+                "name": folder.path.file_name().map_or_default(|n| n.to_string_lossy().to_string()),
                 "path": folder.path,
                 "files": files,
             })
@@ -177,18 +179,18 @@ fn set_delete_json(name: &str) -> Result<String, String> {
 
 /// The open items of a markdown file: `{"items": [{line, tag, text, url?, folio?, note?}]}`. `tags` are the names the set
 /// lists.
-fn open_items_json(doc: &str, tags: &[String]) -> Result<String, String> {
-    Ok(json!({ "items": wiki::open_items_with(doc, tags) }).to_string())
+fn open_items_json(doc: &str, tags: &[String]) -> String {
+    json!({ "items": wiki::open_items_with(doc, tags) }).to_string()
 }
 
 /// The `folio://` links of a markdown page: `{"references": [{line, context, label, url, …}]}`, none in a fenced block.
-fn references_json(doc: &str) -> Result<String, String> {
-    Ok(json!({ "references": wiki::references(doc) }).to_string())
+fn references_json(doc: &str) -> String {
+    json!({ "references": wiki::references(doc) }).to_string()
 }
 
 /// `{"link": <the link's target, repo, branch, path and file, as in a reference> | null}`.
-fn parse_link_json(url: &str) -> Result<String, String> {
-    Ok(json!({ "link": wiki::FolioLink::parse(url) }).to_string())
+fn parse_link_json(url: &str) -> String {
+    json!({ "link": wiki::FolioLink::parse(url) }).to_string()
 }
 
 /// `{"doc": <markdown with the item on `line` ticked>}`.
@@ -269,7 +271,7 @@ pub unsafe extern "C" fn folio_open_items(doc: *const c_char, tags_json: *const 
         } else {
             serde_json::from_str(arg(tags_json)?).map_err(|e| e.to_string())?
         };
-        open_items_json(arg(doc)?, &tags)
+        Ok(open_items_json(arg(doc)?, &tags))
     })())
 }
 
@@ -280,7 +282,7 @@ pub unsafe extern "C" fn folio_open_items(doc: *const c_char, tags_json: *const 
 /// `doc` must be a valid NUL-terminated UTF-8 string.
 #[no_mangle]
 pub unsafe extern "C" fn folio_references(doc: *const c_char) -> *mut c_char {
-    finish((|| references_json(arg(doc)?))())
+    finish((|| Ok(references_json(arg(doc)?)))())
 }
 
 /// Returns `{"link": {...}}`, the `folio://` link `url` as the engine reads it, `{"link": null}` when it
@@ -290,7 +292,7 @@ pub unsafe extern "C" fn folio_references(doc: *const c_char) -> *mut c_char {
 /// `url` must be a valid NUL-terminated UTF-8 string.
 #[no_mangle]
 pub unsafe extern "C" fn folio_parse_link(url: *const c_char) -> *mut c_char {
-    finish((|| parse_link_json(arg(url)?))())
+    finish((|| Ok(parse_link_json(arg(url)?)))())
 }
 
 /// Returns `{"doc": <markdown>}` with the task item on `line` (1-based) ticked, or `{"error": ...}` when
@@ -547,10 +549,9 @@ mod tests {
 
     #[test]
     fn parse_link_gives_the_fields_a_reference_carries() {
-        let out: Value =
-            serde_json::from_str(&parse_link_json("folio://passage?repo=r&path=a.md&q=rotate%20it&before=We%20").unwrap()).unwrap();
+        let out: Value = serde_json::from_str(&parse_link_json("folio://passage?repo=r&path=a.md&q=rotate%20it&before=We%20")).unwrap();
         assert_eq!(out["link"], serde_json::json!({"kind": "passage", "text": "rotate it", "before": "We ", "repo": "r", "path": "a.md"}));
-        let out: Value = serde_json::from_str(&parse_link_json("folio://set/x").unwrap()).unwrap();
+        let out: Value = serde_json::from_str(&parse_link_json("folio://set/x")).unwrap();
         assert!(out["link"].is_null());
     }
 
@@ -628,7 +629,7 @@ mod tests {
     #[test]
     fn open_items_and_ticking_go_through_the_json_api() {
         let doc = "# Notes\n\n- [ ] Asked about rotation #waiting https://x.test/mr/1\n  - Sam: revoked by the gateway\n";
-        let out: Value = serde_json::from_str(&open_items_json(doc, &wiki::TAGS.map(String::from)).unwrap()).unwrap();
+        let out: Value = serde_json::from_str(&open_items_json(doc, &wiki::TAGS.map(String::from))).unwrap();
         let item = &out["items"][0];
         assert_eq!((item["line"].as_u64(), item["tag"].as_str()), (Some(3), Some("waiting")));
         assert_eq!(item["text"], "Asked about rotation");
@@ -645,7 +646,7 @@ mod tests {
     fn references_go_through_the_json_api_and_skip_fenced_blocks() {
         let link = "folio://annotation/c3d4?repo=svc&path=docs/t.md";
         let doc = format!("# Threat model\n\nAsked [Priya]({link}).\n\n```\n[shown]({link})\n```\n");
-        let out: Value = serde_json::from_str(&references_json(&doc).unwrap()).unwrap();
+        let out: Value = serde_json::from_str(&references_json(&doc)).unwrap();
         let refs = out["references"].as_array().unwrap();
         assert_eq!(refs.len(), 1);
         assert_eq!((refs[0]["line"].as_u64(), refs[0]["context"].as_str()), (Some(3), Some("Threat model")));
@@ -654,7 +655,7 @@ mod tests {
 
     #[test]
     fn sets_round_trip_through_the_json_api() {
-        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let tmp = std::env::temp_dir().join(format!("folio-ffi-sets-{}", std::process::id()));
         std::fs::create_dir_all(&tmp).unwrap();
         let tmp = dunce::canonicalize(&tmp).unwrap();
@@ -727,7 +728,7 @@ mod tests {
         let wiki = tmp.join("b/wiki");
         std::fs::create_dir_all(&wiki).unwrap();
         std::fs::write(wiki.join("one.md"), "").unwrap();
-        crate::set::add_folders("demo", &[wiki.clone()]).unwrap();
+        crate::set::add_folders("demo", std::slice::from_ref(&wiki)).unwrap();
         let folder_names = || -> Vec<Value> {
             let loaded: Value = serde_json::from_str(&set_load_json("demo").unwrap()).unwrap();
             let folder = &loaded["folders"][0];
@@ -788,7 +789,7 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_app_answers_the_mcp_server_through_a_callback() {
-        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let dir = std::path::PathBuf::from(format!("/tmp/folio-ffi-app-{}", std::process::id()));
         std::env::set_var("FOLIO_CONFIG_DIR", &dir);
 
@@ -805,7 +806,7 @@ mod tests {
 
     #[test]
     fn connecting_claude_reports_what_it_changed() {
-        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let dir = std::env::temp_dir().join(format!("folio-ffi-claude-{}", std::process::id()));
         std::fs::create_dir_all(&dir).unwrap();
         let config = dir.join("claude_desktop_config.json");

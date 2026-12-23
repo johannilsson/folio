@@ -1,4 +1,7 @@
+//! `folio link`: the `folio://` link to a document, a passage or an annotation.
+
 use crate::sidecar::Sidecar;
+use std::fmt::Write;
 use std::path::Path;
 
 /// Percent-encode everything but unreserved characters and `/`.
@@ -7,7 +10,7 @@ pub(crate) fn encode(path: &str) -> String {
     for b in path.bytes() {
         match b {
             b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'.' | b'_' | b'~' | b'/' => out.push(b as char),
-            _ => out.push_str(&format!("%{:02X}", b)),
+            _ => write!(out, "%{b:02X}").expect("a string takes any text"),
         }
     }
     out
@@ -17,30 +20,33 @@ pub(crate) fn encode(path: &str) -> String {
 /// that checkout (they outlive a worktree's folder), and the absolute path as a fallback.
 fn place(file: &Path) -> String {
     let here = crate::wiki::Here::of(file);
-    let mut query = String::new();
+    let mut pairs = Vec::new();
     if let Some(repo) = &here.repo {
-        query.push_str(&format!("repo={}&", encode(repo)));
+        pairs.push(format!("repo={}", encode(repo)));
         if let Some(branch) = &here.branch {
-            query.push_str(&format!("branch={}&", encode(branch)));
+            pairs.push(format!("branch={}", encode(branch)));
         }
-        query.push_str(&format!("path={}&", encode(&here.path)));
+        pairs.push(format!("path={}", encode(&here.path)));
     }
-    query.push_str(&format!("file={}", encode(&here.file.to_string_lossy())));
-    query
+    pairs.push(format!("file={}", encode(&here.file.to_string_lossy())));
+    pairs.join("&")
 }
 
 /// The link that opens `file` itself, for a wiki page about the document as a whole.
+#[must_use]
 pub fn document_url(file: &Path) -> String {
     format!("folio://document?{}", place(file))
 }
 
 /// The link that opens `file` in Folio with the annotation `id` in view.
+#[must_use]
 pub fn url(file: &Path, id: &str) -> String {
     format!("folio://annotation/{}?{}", encode(id), place(file))
 }
 
 /// The link that opens `file` with `text` selected. `before` is the rendered text just before it,
 /// for a passage that appears more than once; the engine anchors it as it does an annotation.
+#[must_use]
 pub fn passage_url(file: &Path, text: &str, before: &str) -> String {
     let before = if before.is_empty() { String::new() } else { format!("&before={}", encode(before)) };
     format!("folio://passage?{}&q={}{}", place(file), encode(text), before)
@@ -59,6 +65,11 @@ fn label(text: &str) -> String {
 /// The link to an annotation, a passage or (with neither) the document, for pasting into another
 /// document. With `markdown`, a whole markdown link whose text is the author and the start of the
 /// comment (or the passage, or the file's name), so the document still reads once the target is gone.
+///
+/// # Errors
+///
+/// When the annotation or the passage is not in the file, the passage is empty or appears more than once and
+/// `before` is not given, both an annotation and a passage are given, or the file cannot be read.
 pub fn build(file: &Path, id: Option<&str>, passage: Option<&str>, before: Option<&str>, markdown: bool) -> anyhow::Result<String> {
     let (link, text) = match (id, passage) {
         (Some(id), None) => {
@@ -91,15 +102,19 @@ pub fn build(file: &Path, id: Option<&str>, passage: Option<&str>, before: Optio
             if !file.is_file() {
                 anyhow::bail!("cannot read {}", file.display());
             }
-            let name = file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+            let name = file.file_name().map_or_default(|n| n.to_string_lossy().to_string());
             (document_url(file), label(&name))
         }
         _ => anyhow::bail!("give an annotation id or --passage, not both"),
     };
-    Ok(if markdown { format!("[{}]({})", text, link) } else { link })
+    Ok(if markdown { format!("[{text}]({link})") } else { link })
 }
 
 /// Print what `build` gives.
+///
+/// # Errors
+///
+/// As [`build`].
 pub fn run(file: &Path, id: Option<&str>, passage: Option<&str>, before: Option<&str>, markdown: bool) -> anyhow::Result<()> {
     println!("{}", build(file, id, passage, before, markdown)?);
     Ok(())

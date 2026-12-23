@@ -1,6 +1,15 @@
+//! `folio annotate`: adds one annotation, and the checks on its fields that MCP uses too.
+
 use crate::sidecar::{fresh_id, Annotation, AnnotationKind, AnnotationSource, Sidecar};
 use std::path::Path;
 
+/// Adds an annotation to the sidecar of `file`, once it is known to anchor there, and prints its id.
+///
+/// # Errors
+///
+/// When the kind or the source is unknown, a field the kind needs is missing, the annotation does not anchor, or a
+/// file cannot be read or written.
+#[expect(clippy::too_many_arguments, reason = "one for each option of the command")]
 pub fn run(
     file: &Path,
     kind: &str,
@@ -41,7 +50,7 @@ pub fn run(
     }
     sidecar.annotations.push(annotation);
     sidecar.save(&folio_path)?;
-    println!("{}", id);
+    println!("{id}");
     Ok(())
 }
 
@@ -52,7 +61,7 @@ pub(crate) fn parse_kind(s: &str) -> anyhow::Result<AnnotationKind> {
         "insert" => Ok(AnnotationKind::Insert),
         "comment" => Ok(AnnotationKind::Comment),
         "highlight" => Ok(AnnotationKind::Highlight),
-        _ => anyhow::bail!("unknown kind '{}'; expected replace, delete, insert, comment, or highlight", s),
+        _ => anyhow::bail!("unknown kind '{s}'; expected replace, delete, insert, comment, or highlight"),
     }
 }
 
@@ -62,7 +71,7 @@ pub(crate) fn parse_source(s: &str) -> anyhow::Result<AnnotationSource> {
         "agent" => Ok(AnnotationSource::Agent),
         "github" => Ok(AnnotationSource::Github),
         "gitlab" => Ok(AnnotationSource::Gitlab),
-        _ => anyhow::bail!("unknown source '{}'; expected local, agent, github, or gitlab", s),
+        _ => anyhow::bail!("unknown source '{s}'; expected local, agent, github, or gitlab"),
     }
 }
 
@@ -96,7 +105,7 @@ pub(crate) fn validate_fields(
         }
         AnnotationKind::Comment => {
             // Spaces are no comment either (unlike a target or an insert, where they are text).
-            if !comment.is_some_and(|c| !c.trim().is_empty()) {
+            if comment.is_none_or(|c| c.trim().is_empty()) {
                 anyhow::bail!("--comment is required for kind 'comment'");
             }
         }

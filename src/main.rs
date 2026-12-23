@@ -1,3 +1,5 @@
+//! The `folio` command: reads the arguments and hands each subcommand to its module in `folio::commands`.
+
 use clap::{Parser, Subcommand};
 use folio::commands;
 use std::path::PathBuf;
@@ -279,7 +281,7 @@ fn main() {
     };
 
     if let Err(e) = result {
-        eprintln!("error: {}", e);
+        eprintln!("error: {e}");
         std::process::exit(1);
     }
 }

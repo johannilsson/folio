@@ -1,29 +1,31 @@
+//! `folio accept`: applies pending annotations to the markdown.
+
 use crate::accept::{apply_ops, compute_ops, mark_accepted};
 use crate::sidecar::Sidecar;
 use std::path::Path;
 use std::process;
 
+/// Accepts the pending annotation `id`, or `all` of them (from `source_filter`, when given), and writes what they
+/// change in the markdown. With `dry_run` the changes are only printed. Exits with 1 when none match and with 2
+/// when one cannot be applied.
+///
+/// # Errors
+///
+/// When the sidecar or the markdown cannot be read or written.
 pub fn run(file: &Path, id: Option<&str>, all: bool, source_filter: Option<&str>, dry_run: bool) -> anyhow::Result<()> {
     let folio_path = crate::location::folio_path(file);
     let mut sidecar = Sidecar::load(&folio_path)?;
     let doc = std::fs::read_to_string(file).map_err(|e| anyhow::anyhow!("cannot read {}: {}", file.display(), e))?;
 
     // Collect indices of annotations to accept
-    let indices: Vec<usize> =
-        sidecar
-            .annotations
-            .iter()
-            .enumerate()
-            .filter(|(_, a)| !a.resolved)
-            .filter(|(_, a)| {
-                if all {
-                    source_filter.map(|s| a.source.to_string() == s).unwrap_or(true)
-                } else {
-                    id.map(|i| a.id == i).unwrap_or(false)
-                }
-            })
-            .map(|(i, _)| i)
-            .collect();
+    let indices: Vec<usize> = sidecar
+        .annotations
+        .iter()
+        .enumerate()
+        .filter(|(_, a)| !a.resolved)
+        .filter(|(_, a)| if all { source_filter.is_none_or(|s| a.source.to_string() == s) } else { id.is_some_and(|i| a.id == i) })
+        .map(|(i, _)| i)
+        .collect();
 
     if indices.is_empty() {
         eprintln!("no matching pending annotations");
@@ -40,7 +42,7 @@ pub fn run(file: &Path, id: Option<&str>, all: bool, source_filter: Option<&str>
 
     if dry_run {
         for (start, end, repl) in &ops {
-            println!("  [{start}..{end}] → {:?}", repl);
+            println!("  [{start}..{end}] → {repl:?}");
         }
         return Ok(());
     }

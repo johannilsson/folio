@@ -1,12 +1,21 @@
+//! `folio set`: adds to, removes from and lists the named sets.
+
 use crate::set;
 use std::path::PathBuf;
 
+/// Adds files and folders to the set `name`, creating it if needed. `references` are the extensions to list as
+/// reference files in those folders.
+///
+/// # Errors
+///
+/// When there are `references` but no folder, a path is missing or of the wrong kind, an extension is not valid, or
+/// the set cannot be read or written.
 pub fn add(name: &str, files: &[PathBuf], folders: &[PathBuf], root: Option<&PathBuf>, references: &[String]) -> anyhow::Result<()> {
     if !references.is_empty() && folders.is_empty() {
         anyhow::bail!("--references needs --folder");
     }
     if !files.is_empty() {
-        let outcome = set::add_files(name, files, root.map(|r| r.as_path()))?;
+        let outcome = set::add_files(name, files, root.map(PathBuf::as_path))?;
         report(&outcome, "");
     }
     if !folders.is_empty() {
@@ -29,10 +38,15 @@ fn report(outcome: &set::AddOutcome, what: &str) {
     }
 }
 
+/// Removes files and folders from the set `name`, or deletes the set when none are given.
+///
+/// # Errors
+///
+/// When a path is not in the set, or the set cannot be read, written or deleted.
 pub fn rm(name: &str, files: &[PathBuf]) -> anyhow::Result<()> {
     if files.is_empty() {
         set::delete(name)?;
-        println!("Deleted set {}", name);
+        println!("Deleted set {name}");
         return Ok(());
     }
     for path in set::remove_files(name, files)? {
@@ -41,6 +55,11 @@ pub fn rm(name: &str, files: &[PathBuf]) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Prints the names of the sets, or what is in the set `name`. With `files`, each file of its folders.
+///
+/// # Errors
+///
+/// When `files` or `json` is given without a set, or the set cannot be read.
 pub fn list(name: Option<&str>, files: bool, json: bool) -> anyhow::Result<()> {
     if (files || json) && name.is_none() {
         anyhow::bail!("--files and --json need a set name");
@@ -76,7 +95,7 @@ fn summary(name: &str, loaded: anyhow::Result<set::Set>) -> String {
     match loaded {
         Ok(s) if !s.folders.is_empty() => format!("{}  ({} files, {} folders)", name, s.files.len(), s.folders.len()),
         Ok(s) => format!("{}  ({} files)", name, s.files.len()),
-        Err(e) => format!("{}  (unreadable: {})", name, e),
+        Err(e) => format!("{name}  (unreadable: {e})"),
     }
 }
 
@@ -117,6 +136,10 @@ fn list_files(name: &str, json: bool) -> anyhow::Result<()> {
 }
 
 /// Show, add and remove the reference extensions of a set folder.
+///
+/// # Errors
+///
+/// When `folder` is not in the set, an extension is not valid, or the set cannot be read or written.
 pub fn references(name: &str, folder: &PathBuf, add: &[String], remove: &[String]) -> anyhow::Result<()> {
     let now = if add.is_empty() && remove.is_empty() {
         let canonical = dunce::canonicalize(folder).unwrap_or_else(|_| folder.clone());
@@ -134,6 +157,10 @@ pub fn references(name: &str, folder: &PathBuf, add: &[String], remove: &[String
 }
 
 /// The tags that make a set's task items open ones, with colours, after adding and removing some.
+///
+/// # Errors
+///
+/// When a tag or a colour is not valid, or the set cannot be read or written.
 pub fn tags(name: &str, add: &[String], remove: &[String]) -> anyhow::Result<()> {
     let tags = if add.is_empty() && remove.is_empty() { set::load(name)?.open_tags() } else { set::change_tags(name, add, remove)? };
     for tag in tags {

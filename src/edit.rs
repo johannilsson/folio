@@ -7,48 +7,67 @@
 use crate::sidecar::{fresh_id, now_iso8601, Annotation, AnnotationKind, AnnotationSource, ResolvedAs, Sidecar, ThreadReply};
 use serde::{Deserialize, Serialize};
 
+/// One action of the reader's.
 #[derive(Debug, Deserialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Edit {
     /// Reject a suggestion or dismiss a comment: the annotation stays in the file, resolved.
     Resolve {
+        /// The annotation to resolve.
         id: String,
     },
     /// Put an annotation back exactly as given: replaces the one with its id, or adds it.
     Restore {
+        /// The annotation as it was.
         annotation: Annotation,
     },
     /// A new comment from the reader. Its id and time are assigned here.
     AddComment {
+        /// The text just before the place it is about.
         context_before: String,
+        /// The text it is about, none for a comment on a place.
         #[serde(default)]
         target: Option<String>,
+        /// What it says.
         comment: String,
+        /// Who wrote it.
         author: String,
+        /// Where it was written.
         source: AnnotationSource,
     },
     /// The reader kept a change in the file since its last commit. The entry is written already resolved,
     /// so it is nobody's to deal with; `target` is the changed text, none for text taken out. Its id and
     /// time are assigned here. Undo is `Remove`.
     MarkReviewed {
+        /// The text just before the change.
         context_before: String,
+        /// The changed text.
         #[serde(default)]
         target: Option<String>,
+        /// Who kept it.
         author: String,
     },
     /// Undo of `AddComment` and `MarkReviewed`.
     Remove {
+        /// The annotation to take out.
         id: String,
     },
     /// A reply on a thread. Its id and time are assigned here.
     Reply {
+        /// The annotation to reply on.
         id: String,
+        /// What the reply says.
         body: String,
+        /// Who wrote it.
         author: String,
+        /// Where it was written.
         source: AnnotationSource,
     },
+    /// New text for an annotation's comment.
     EditComment {
+        /// The annotation to change.
         id: String,
+        /// What its comment says from now on.
         comment: String,
     },
 }
@@ -56,7 +75,9 @@ pub enum Edit {
 /// The sidecar after an edit, and the id of what the edit created (an annotation or a reply).
 #[derive(Debug, Serialize)]
 pub struct Edited {
+    /// The sidecar after the edit.
     pub sidecar: Sidecar,
+    /// What the edit created, if anything.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub id: Option<String>,
 }
@@ -65,6 +86,11 @@ fn find<'a>(sidecar: &'a mut Sidecar, id: &str) -> Result<&'a mut Annotation, St
     sidecar.annotations.iter_mut().find(|a| a.id == id).ok_or_else(|| format!("no annotation with id {id}"))
 }
 
+/// Applies `edit` to `sidecar`.
+///
+/// # Errors
+///
+/// When no annotation has the id, or a comment or a reply has no text.
 pub fn apply(mut sidecar: Sidecar, edit: Edit) -> Result<Edited, String> {
     let mut created = None;
     match edit {

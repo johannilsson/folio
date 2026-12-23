@@ -1,12 +1,17 @@
+//! `folio refs` and `folio relink`: the links to a file from a set's pages, the ones that no longer work, and
+//! repairing those whose branch is gone.
+
 use crate::set;
 use crate::wiki::{dead_reason, moved_to, references, Here, LinkTarget, Reference};
 use serde::Serialize;
 use std::path::{Path, PathBuf};
 
 /// A link to the file, and the page it is in.
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 pub struct Found {
+    /// The page the link is in.
     pub page: PathBuf,
+    /// The link.
     #[serde(flatten)]
     pub reference: Reference,
 }
@@ -32,6 +37,10 @@ fn pages(set_name: &str, file: &Path) -> anyhow::Result<Vec<PathBuf>> {
 }
 
 /// The links in the set's pages to `file`, its passages or its annotations, by page and line.
+///
+/// # Errors
+///
+/// When `file` is not there or the set cannot be read.
 pub fn find(file: &Path, set_name: &str) -> anyhow::Result<Vec<Found>> {
     if !file.is_file() {
         anyhow::bail!("cannot read {}", file.display());
@@ -49,15 +58,22 @@ pub fn find(file: &Path, set_name: &str) -> anyhow::Result<Vec<Found>> {
 }
 
 /// A link that cannot be followed, the page it is in and why.
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 pub struct Dead {
+    /// The page the link is in.
     pub page: PathBuf,
+    /// The link.
     #[serde(flatten)]
     pub reference: Reference,
+    /// Why it cannot be followed.
     pub reason: String,
 }
 
 /// The links of the set's pages that cannot be followed among the set's files.
+///
+/// # Errors
+///
+/// When the set cannot be read.
 pub fn find_dead(set_name: &str) -> anyhow::Result<Vec<Dead>> {
     let files = set_files(set_name)?;
     let open: Vec<Here> = files.iter().map(|f| Here::of(f)).collect();
@@ -75,6 +91,10 @@ pub fn find_dead(set_name: &str) -> anyhow::Result<Vec<Dead>> {
 
 /// Print the wiki pages of a set that link to `file`: to the document, a passage or an annotation.
 /// With `dead`, instead the links in the set's pages that cannot be followed.
+///
+/// # Errors
+///
+/// As [`find`] and [`find_dead`], and when there is neither a file nor `dead`.
 pub fn run(file: Option<&Path>, set_name: &str, dead: bool, json: bool) -> anyhow::Result<()> {
     if dead {
         let dead = find_dead(set_name)?;
@@ -100,8 +120,8 @@ pub fn run(file: Option<&Path>, set_name: &str, dead: bool, json: bool) -> anyho
     for Found { page, reference } in &found {
         let to = match &reference.link.target {
             LinkTarget::Document => "the document".to_string(),
-            LinkTarget::Annotation { id } => format!("annotation {}", id),
-            LinkTarget::Passage { text, .. } => format!("passage “{}”", text),
+            LinkTarget::Annotation { id } => format!("annotation {id}"),
+            LinkTarget::Passage { text, .. } => format!("passage “{text}”"),
         };
         println!("{}:{}  {}  → {}", page.display(), reference.line, reference.context, to);
     }
@@ -136,17 +156,25 @@ fn write(page: &Path, text: &str) -> anyhow::Result<()> {
 }
 
 /// A link `relink` repaired, or would.
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 pub struct Relinked {
+    /// The page the link is in.
     pub page: PathBuf,
+    /// 1-based.
     pub line: usize,
+    /// The branch the link named.
     pub from: String,
+    /// The branch it names now.
     pub to: String,
 }
 
 /// Repairs the links whose branch is gone when one checkout in the set has the file: the link names
 /// that branch (and file) instead. Everything else is the reader's or the agent's call (`refs --dead`).
 /// With `dry_run` nothing is written.
+///
+/// # Errors
+///
+/// When the set cannot be read or a page cannot be written.
 pub fn repair(set_name: &str, dry_run: bool) -> anyhow::Result<Vec<Relinked>> {
     let files = set_files(set_name)?;
     let open: Vec<Here> = files.iter().map(|f| Here::of(f)).collect();
@@ -173,6 +201,11 @@ pub fn repair(set_name: &str, dry_run: bool) -> anyhow::Result<Vec<Relinked>> {
     Ok(changed)
 }
 
+/// Repairs what [`repair`] can and prints each link, or with `dry_run` only prints them.
+///
+/// # Errors
+///
+/// As [`repair`].
 pub fn relink(set_name: &str, dry_run: bool) -> anyhow::Result<()> {
     let changed = repair(set_name, dry_run)?;
     for c in &changed {
@@ -194,7 +227,7 @@ mod tests {
 
     #[test]
     fn the_pages_of_a_set_that_link_to_a_file() {
-        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let tmp = dunce::canonicalize(std::env::temp_dir()).unwrap().join(format!("folio-refs-{}", std::process::id()));
         std::fs::create_dir_all(tmp.join("svc/.git")).unwrap();
         std::fs::write(tmp.join("svc/.git/HEAD"), "ref: refs/heads/main\n").unwrap();
@@ -215,7 +248,7 @@ mod tests {
         .unwrap();
         std::fs::write(tmp.join("wiki/index.md"), "Nothing here.\n").unwrap();
         std::env::set_var("FOLIO_CONFIG_DIR", tmp.join("cfg"));
-        set::add_files("s", &[spec.clone()], None).unwrap();
+        set::add_files("s", std::slice::from_ref(&spec), None).unwrap();
         set::add_folders("s", &[tmp.join("wiki")]).unwrap();
 
         let found = find(&spec, "s").unwrap();
@@ -257,7 +290,7 @@ mod tests {
 
     #[test]
     fn dead_links_say_why_and_a_gone_branch_moves_to_the_checkout_that_has_the_file() {
-        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let tmp = dunce::canonicalize(std::env::temp_dir()).unwrap().join(format!("folio-dead-{}", std::process::id()));
         let old = checkout(&tmp, "old", "fix/logout", "We rotate on every use.\n");
         let main = checkout(&tmp, "main", "main", "We rotate on every use.\n");
@@ -271,7 +304,7 @@ mod tests {
         )
         .unwrap();
         std::env::set_var("FOLIO_CONFIG_DIR", tmp.join("cfg"));
-        set::add_files("s", &[main.clone()], None).unwrap();
+        set::add_files("s", std::slice::from_ref(&main), None).unwrap();
         set::add_folders("s", &[tmp.join("wiki")]).unwrap();
 
         // Only `main` is in the set; the links name fix/logout, which no file of the set is on.

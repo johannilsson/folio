@@ -1,6 +1,13 @@
+//! `folio init`: an empty sidecar.
+
 use crate::sidecar::Sidecar;
 use std::path::Path;
 
+/// Creates an empty sidecar for `file`, unless it has one.
+///
+/// # Errors
+///
+/// When the sidecar cannot be written.
 pub fn run(file: &Path) -> anyhow::Result<()> {
     let folio_path = crate::location::folio_path(file);
     if folio_path.exists() {

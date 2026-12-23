@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds everything and runs all checks: the generated design tokens, the frontend build, Rust tests, and on macOS
+# Builds everything and runs all checks: the generated design tokens, the frontend build, Rust format, tests and lints, and on macOS
 # the app's unit tests (FolioKit) and its self-test.
 # Runs every step even if one fails, then reports a summary.
 # Usage: scripts/verify.sh [--skip-macos] [--changed [<base>]]
@@ -57,8 +57,10 @@ step() {
 step "design tokens" node scripts/tokens.mjs --check
 ((run_frontend)) && step "frontend build" bash -c 'cd frontend && pnpm build'
 if ((run_rust)); then
+  step "rust format" cargo fmt --check
   step "rust build" cargo build
   step "rust tests" cargo test
+  step "rust lints" cargo clippy --all-targets -- -D warnings
 fi
 # A Windows client calls the engine as a DLL. Not a crate type in Cargo.toml: next to libfolio.a,
 # a libfolio.dylib would be what the macOS app links.

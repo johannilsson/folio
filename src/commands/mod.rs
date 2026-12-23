@@ -1,3 +1,5 @@
+//! The CLI's subcommands, each a thin layer over the engine.
+
 pub mod accept;
 pub mod annotate;
 pub mod changes;

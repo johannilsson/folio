@@ -1,3 +1,5 @@
+//! `folio review`: the pending annotations of a file.
+
 use crate::sidecar::{Annotation, AnnotationKind, Sidecar};
 use std::path::Path;
 
@@ -7,8 +9,8 @@ fn pending<'a>(sidecar: &'a Sidecar, kind_filter: Option<&str>, source_filter: O
         .annotations
         .iter()
         .filter(|a| !a.resolved)
-        .filter(|a| kind_filter.map(|k| a.kind.to_string() == k).unwrap_or(true))
-        .filter(|a| source_filter.map(|s| a.source.to_string() == s).unwrap_or(true))
+        .filter(|a| kind_filter.is_none_or(|k| a.kind.to_string() == k))
+        .filter(|a| source_filter.is_none_or(|s| a.source.to_string() == s))
         .collect()
 }
 
@@ -30,6 +32,12 @@ fn with_position(ann: &Annotation, content: &str) -> serde_json::Value {
     value
 }
 
+/// Prints the pending annotations of `file`, narrowed by kind and source when given. With `json`, `positions` adds
+/// where each one anchors.
+///
+/// # Errors
+///
+/// When the sidecar cannot be read, or for `positions` the markdown.
 pub fn run(file: &Path, kind_filter: Option<&str>, source_filter: Option<&str>, json: bool, positions: bool) -> anyhow::Result<()> {
     let folio_path = crate::location::folio_path(file);
     let sidecar = Sidecar::load(&folio_path)?;
@@ -57,20 +65,20 @@ pub fn run(file: &Path, kind_filter: Option<&str>, source_filter: Option<&str>, 
         match ann.kind {
             AnnotationKind::Replace => {
                 if let Some(t) = &ann.target {
-                    println!("  ❝ …{}❞", t);
+                    println!("  ❝ …{t}❞");
                 }
                 if let Some(r) = &ann.replacement {
-                    println!("  → {}", r);
+                    println!("  → {r}");
                 }
             }
             AnnotationKind::Delete => {
                 if let Some(t) = &ann.target {
-                    println!("  ❝ …{}❞", t);
+                    println!("  ❝ …{t}❞");
                 }
             }
             AnnotationKind::Insert => {
                 if let Some(r) = &ann.replacement {
-                    println!("  + {}", r);
+                    println!("  + {r}");
                 }
             }
             AnnotationKind::Comment | AnnotationKind::Highlight | AnnotationKind::Reviewed => {
@@ -79,7 +87,7 @@ pub fn run(file: &Path, kind_filter: Option<&str>, source_filter: Option<&str>, 
         }
 
         if let Some(c) = &ann.comment {
-            println!("  {}", c);
+            println!("  {c}");
         }
         println!();
     }

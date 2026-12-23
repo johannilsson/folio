@@ -31,12 +31,14 @@ pub struct OpenTag {
 }
 
 impl OpenTag {
+    /// The tag `name` in `color`, labelled with its name, capitalised.
     pub fn new(name: &str, color: &str) -> Self {
         let label = name.chars().take(1).flat_map(char::to_uppercase).chain(name.chars().skip(1)).collect();
         Self { name: name.to_string(), label, color: color.to_string() }
     }
 
     /// With the label and colour filled in, for a tag written by hand with only a name.
+    #[must_use]
     pub fn resolved(&self) -> Self {
         let named = Self::new(&self.name, "");
         Self {
@@ -48,10 +50,12 @@ impl OpenTag {
 }
 
 /// The tags a new set starts with: an answer to read, a question waiting, something to look into.
+#[must_use]
 pub fn default_tags() -> Vec<OpenTag> {
     vec![OpenTag::new("replied", "green"), OpenTag::new("waiting", "orange"), OpenTag::new("investigate", "gray")]
 }
 
+/// A task item that is open: unticked, with one of the set's tags.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct OpenItem {
     /// 1-based.
@@ -77,6 +81,7 @@ pub fn open_items(markdown: &str) -> Vec<OpenItem> {
 }
 
 /// The open items of `markdown` that carry one of `tags` (names, as a set lists them: `Set::open_tags`).
+#[must_use]
 pub fn open_items_with(markdown: &str, names: &[String]) -> Vec<OpenItem> {
     let lines: Vec<&str> = markdown.lines().collect();
     let mut items = Vec::new();
@@ -105,27 +110,25 @@ pub fn open_items_with(markdown: &str, names: &[String]) -> Vec<OpenItem> {
 fn in_code(fence: &mut Option<(char, usize)>, line: &str) -> bool {
     let trimmed = line.trim_start();
     let run = |c: char| trimmed.len() - trimmed.trim_start_matches(c).len();
-    match *fence {
-        Some((c, len)) => {
-            if run(c) >= len && trimmed.trim_start_matches(c).trim().is_empty() {
-                *fence = None;
-            }
-            true
+    if let Some((c, len)) = *fence {
+        if run(c) >= len && trimmed.trim_start_matches(c).trim().is_empty() {
+            *fence = None;
         }
-        None => {
-            for c in ['`', '~'] {
-                if run(c) >= 3 {
-                    *fence = Some((c, run(c)));
-                    return true;
-                }
+        true
+    } else {
+        for c in ['`', '~'] {
+            if run(c) >= 3 {
+                *fence = Some((c, run(c)));
+                return true;
             }
-            false
         }
+        false
     }
 }
 
 /// Ticks the item on `line` (1-based): its `[ ]` becomes `[x]`. None when that line is not an unticked
 /// task item.
+#[must_use]
 pub fn tick(markdown: &str, line: usize) -> Option<String> {
     let mut out = String::with_capacity(markdown.len());
     let mut done = false;
@@ -207,15 +210,12 @@ fn clean(text: &str, names: &[String]) -> String {
             let target = &after[mid + 2..close];
             (target.starts_with("http://") || target.starts_with("https://") || target.starts_with("folio://")).then_some(close + 1)
         });
-        match linked {
-            Some(len) => {
-                out.push_str(&rest[..open]);
-                rest = &rest[open + len..];
-            }
-            None => {
-                out.push_str(&rest[..open + 1]);
-                rest = &rest[open + 1..];
-            }
+        if let Some(len) = linked {
+            out.push_str(&rest[..open]);
+            rest = &rest[open + len..];
+        } else {
+            out.push_str(&rest[..=open]);
+            rest = &rest[open + 1..];
         }
     }
     out.push_str(rest);
@@ -245,11 +245,16 @@ pub enum LinkTarget {
     /// `folio://document?…`: the file as a whole.
     Document,
     /// `folio://annotation/<id>?…`.
-    Annotation { id: String },
+    Annotation {
+        /// The annotation's id.
+        id: String,
+    },
     /// `folio://passage?…&q=…[&before=…]`: rendered text of the file, and the words just before it
     /// when it appears more than once.
     Passage {
+        /// The rendered text it points at.
         text: String,
+        /// The rendered text just before it, empty when the link has none.
         #[serde(skip_serializing_if = "String::is_empty")]
         before: String,
     },
@@ -259,14 +264,19 @@ pub enum LinkTarget {
 /// that checkout (`file`, where it was on disk, for an older link or a file in no repo).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct FolioLink {
+    /// What it points at in the file.
     #[serde(flatten)]
     pub target: LinkTarget,
+    /// The file's repo.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub repo: Option<String>,
+    /// The branch it was on. None is any checkout of the repo.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
+    /// The file's path in the checkout.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
+    /// Where the file was on disk.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub file: Option<String>,
 }
@@ -274,7 +284,9 @@ pub struct FolioLink {
 /// Where a file is, as links name it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Here {
+    /// The repo it is in, if any.
     pub repo: Option<String>,
+    /// The branch its checkout is on.
     pub branch: Option<String>,
     /// The path in the checkout ("docs/t.md"), with `/` between folders.
     pub path: String,
@@ -283,6 +295,8 @@ pub struct Here {
 }
 
 impl Here {
+    /// Where `file` is, read from its checkout.
+    #[must_use]
     pub fn of(file: &std::path::Path) -> Here {
         let file = crate::location::absolute(file);
         let root = crate::location::detect_root(&file);
@@ -293,6 +307,8 @@ impl Here {
 }
 
 impl FolioLink {
+    /// Reads a `folio://` link to a document, an annotation or a passage. None when `url` is not one.
+    #[must_use]
     pub fn parse(url: &str) -> Option<FolioLink> {
         let rest = url.strip_prefix("folio://")?;
         let (head, query) = rest.split_once('?').unwrap_or((rest, ""));
@@ -310,6 +326,7 @@ impl FolioLink {
 
     /// Whether the link names this file: by repo, branch and path when it has them (no branch: any
     /// checkout of the repo), else by where the file was. As `FolioLink.points(to:)` in the app.
+    #[must_use]
     pub fn points_to(&self, here: &Here) -> bool {
         if let (Some(repo), Some(path)) = (&self.repo, &self.path) {
             return here.repo.as_ref() == Some(repo) && &here.path == path && (self.branch.is_none() || self.branch == here.branch);
@@ -332,6 +349,8 @@ pub enum Resolution {
     Unknown,
 }
 
+/// Which of the `open` files `link` means.
+#[must_use]
 pub fn resolve(link: &FolioLink, open: &[Here]) -> Resolution {
     let (Some(repo), Some(path)) = (&link.repo, &link.path) else { return Resolution::Unknown };
     let same: Vec<usize> = (0..open.len()).filter(|&i| open[i].repo.as_ref() == Some(repo)).collect();
@@ -350,6 +369,7 @@ pub fn resolve(link: &FolioLink, open: &[Here]) -> Resolution {
 
 /// Whether what the link points at is in `file`: the document itself, an annotation its sidecar has,
 /// unresolved, whose text the markdown still has, or a passage the markdown has. Anchored as the app does.
+#[must_use]
 pub fn target_found(target: &LinkTarget, file: &std::path::Path) -> bool {
     let Ok(markdown) = std::fs::read_to_string(file) else { return false };
     match target {
@@ -368,8 +388,9 @@ pub fn target_found(target: &LinkTarget, file: &std::path::Path) -> bool {
 
 /// Why a link cannot be followed among the `open` files, None when it can. The same reasons the app
 /// greys a link with.
+#[must_use]
 pub fn dead_reason(link: &FolioLink, open: &[Here]) -> Option<String> {
-    let name = |file: &std::path::Path| file.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
+    let name = |file: &std::path::Path| file.file_name().map_or_default(|n| n.to_string_lossy().to_string());
     let in_file = |file: &std::path::Path| (!target_found(&link.target, file)).then(|| format!("Not found in {}", name(file)));
     match resolve(link, open) {
         Resolution::Found(index) => in_file(&open[index].file),
@@ -390,6 +411,7 @@ pub fn dead_reason(link: &FolioLink, open: &[Here]) -> Option<String> {
 /// The branch a link whose branch is gone can move to: the one checkout among `open` of the repo that
 /// has the file. None when the link is not in that state, or two branches have the file (the reader's
 /// call).
+#[must_use]
 pub fn moved_to(link: &FolioLink, open: &[Here]) -> Option<usize> {
     if !matches!(resolve(link, open), Resolution::BranchGone(_)) {
         return None;
@@ -410,7 +432,7 @@ fn decode(text: &str) -> String {
         let hex = |b: u8| (b as char).to_digit(16);
         match (bytes[i], bytes.get(i + 1).copied().and_then(hex), bytes.get(i + 2).copied().and_then(hex)) {
             (b'%', Some(high), Some(low)) => {
-                out.push((high * 16 + low) as u8);
+                out.push(u8::try_from(high * 16 + low).expect("two hex digits make one byte"));
                 i += 3;
             }
             (b, ..) => {
@@ -431,13 +453,16 @@ pub struct Reference {
     pub context: String,
     /// The words of the markdown link (`[these](folio://…)`), empty for a bare one.
     pub label: String,
+    /// The link as written.
     pub url: String,
+    /// What it says.
     #[serde(flatten)]
     pub link: FolioLink,
 }
 
 /// The `folio://document`, `folio://annotation` and `folio://passage` links of `markdown`, in order.
 /// A fenced block of code has none.
+#[must_use]
 pub fn references(markdown: &str) -> Vec<Reference> {
     let mut found = Vec::new();
     let mut heading: Option<String> = None;
@@ -473,7 +498,7 @@ pub fn references(markdown: &str) -> Vec<Reference> {
 /// The words of the markdown link whose target starts right after `before`: `[these](`.
 fn link_words(before: &str) -> String {
     let Some(head) = before.strip_suffix("](") else { return String::new() };
-    head.rfind('[').map(|open| head[open + 1..].trim().to_string()).unwrap_or_default()
+    head.rfind('[').map_or_default(|open| head[open + 1..].trim().to_string())
 }
 
 /// A line without its list marker, short.
@@ -543,15 +568,15 @@ mod tests {
 
     #[test]
     fn a_hash_inside_an_address_or_word_is_not_a_tag() {
-        assert!(open_items(&format!("- [ ] see {MR}#waiting\n")).is_empty());
-        assert!(open_items("- [ ] issue#waiting\n").is_empty());
-        assert!(open_items("- [ ] a #waiting-room\n").is_empty());
+        assert_eq!(open_items(&format!("- [ ] see {MR}#waiting\n")), []);
+        assert_eq!(open_items("- [ ] issue#waiting\n"), []);
+        assert_eq!(open_items("- [ ] a #waiting-room\n"), []);
     }
 
     #[test]
     fn ticked_and_plain_items_are_not_open() {
         let doc = "- [x] done #waiting\n- [X] done too #waiting\n- plain #waiting\n[ ] no marker #waiting\n- [ ]no space #waiting\n";
-        assert!(open_items(doc).is_empty());
+        assert_eq!(open_items(doc), []);
     }
 
     #[test]
@@ -567,7 +592,7 @@ mod tests {
         assert_eq!(items.iter().map(|i| (i.line, i.text.as_str())).collect::<Vec<_>>(), [(1, "first"), (2, "second"), (3, "nested")]);
         assert_eq!(tick(doc, 2).unwrap(), "1. [ ] first #waiting\n2) [x] second #investigate\n  10. [ ] nested #replied\n");
         // Not list items: no marker after the number, no space after it, or too many digits.
-        assert!(open_items("1 [ ] a #waiting\n1.[ ] b #waiting\n1234567890. [ ] c #waiting\n").is_empty());
+        assert_eq!(open_items("1 [ ] a #waiting\n1.[ ] b #waiting\n1234567890. [ ] c #waiting\n"), []);
     }
 
     #[test]
@@ -613,21 +638,21 @@ mod tests {
 
     #[test]
     fn code_blocks_have_no_items() {
-        assert!(open_items("```\n- [ ] in code #waiting\n```\n").is_empty());
+        assert_eq!(open_items("```\n- [ ] in code #waiting\n```\n"), []);
         assert_eq!(open_items("```\nx\n```\n- [ ] after #waiting\n").len(), 1);
     }
 
     #[test]
     fn tilde_fences_and_longer_fences_are_code_too() {
         // A tilde fence, as the engine reads one.
-        assert!(open_items("~~~\n- [ ] in code #waiting\n~~~\n").is_empty());
+        assert_eq!(open_items("~~~\n- [ ] in code #waiting\n~~~\n"), []);
         // A four-backtick block that shows a three-backtick one stays open until its own fence.
         let doc = "````md\n```\n- [ ] in code #waiting\n```\n````\n- [ ] after #waiting\n";
         let items = open_items(doc);
         assert_eq!(items.iter().map(|i| i.line).collect::<Vec<_>>(), [6]);
         // A backtick line does not close a tilde block, and an info string does not close one.
-        assert!(open_items("~~~\n```\n- [ ] a #waiting\n~~~\n").is_empty());
-        assert!(open_items("```\n```js\n- [ ] a #waiting\n```\n").is_empty());
+        assert_eq!(open_items("~~~\n```\n- [ ] a #waiting\n~~~\n"), []);
+        assert_eq!(open_items("```\n```js\n- [ ] a #waiting\n```\n"), []);
         // Links in such a block are not references either.
         let refs = references("~~~\nfolio://document?path=t.md\n~~~\n[spec](folio://document?path=t.md)\n");
         assert_eq!(refs.iter().map(|r| r.line).collect::<Vec<_>>(), [4]);

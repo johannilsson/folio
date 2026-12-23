@@ -23,10 +23,16 @@ const DEFAULT_AUTHOR: &str = "claude";
 
 /// What the running app can be asked. A trait so the tools can be tested without one.
 pub trait App {
+    /// Asks the app to do `op` with `args`, and gives its answer.
+    ///
+    /// # Errors
+    ///
+    /// When the app is not running, or answers with an error.
     fn ask(&self, op: &str, args: Value) -> Result<Value, LiveError>;
 }
 
 /// The app that is running on this Mac, if any.
+#[derive(Debug)]
 pub struct RunningApp;
 
 impl App for RunningApp {
@@ -36,6 +42,7 @@ impl App for RunningApp {
 }
 
 /// Runs the server on stdin and stdout until the client closes them. The exit code.
+#[must_use]
 pub fn serve_stdio() -> i32 {
     // `open` should launch the app this server belongs to, not whichever copy is registered.
     if std::env::var_os("FOLIO_APP").is_none() {
@@ -61,6 +68,7 @@ fn own_app_bundle() -> Option<PathBuf> {
 
 /// Whether the person has let MCP clients in: off until they turn on Allow MCP Clients in the app, which
 /// writes `<config>/mcp.json`. Read for every tool call, so turning it on or off needs no restart of the client.
+#[must_use]
 pub fn allowed() -> bool {
     let Ok(dir) = set::config_dir() else { return false };
     std::fs::read_to_string(dir.join("mcp.json"))
@@ -70,6 +78,10 @@ pub fn allowed() -> bool {
 }
 
 /// Lets MCP clients in, or shuts them out again: the app's Allow MCP Clients.
+///
+/// # Errors
+///
+/// When the config folder cannot be located or written to.
 pub fn set_allowed(on: bool) -> anyhow::Result<()> {
     let dir = set::config_dir()?;
     std::fs::create_dir_all(&dir)?;
@@ -83,6 +95,10 @@ ask them to turn on Allow MCP Clients in the Folio app (on the Mac in Folio ▸ 
 in the toolbar). Nothing was read or written.";
 
 /// Serves one client. `allowed` says, at each tool call, whether the person lets MCP clients in.
+///
+/// # Errors
+///
+/// When the input cannot be read or the output cannot be written.
 pub fn serve(input: impl BufRead, mut output: impl Write, app: &dyn App, allowed: &dyn Fn() -> bool) -> std::io::Result<()> {
     for line in input.lines() {
         let line = line?;
@@ -91,7 +107,7 @@ pub fn serve(input: impl BufRead, mut output: impl Write, app: &dyn App, allowed
         }
         let reply = match serde_json::from_str::<Value>(&line) {
             Ok(message) => handle(&message, app, allowed),
-            Err(_) => Some(failure(Value::Null, -32700, "parse error")),
+            Err(_) => Some(failure(&Value::Null, -32700, "parse error")),
         };
         if let Some(reply) = reply {
             writeln!(output, "{reply}")?;
@@ -101,18 +117,18 @@ pub fn serve(input: impl BufRead, mut output: impl Write, app: &dyn App, allowed
     Ok(())
 }
 
-fn success(id: Value, result: Value) -> Value {
+fn success(id: &Value, result: &Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "result": result })
 }
 
-fn failure(id: Value, code: i32, message: &str) -> Value {
+fn failure(id: &Value, code: i32, message: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
 }
 
 /// The response to one message, or None for a notification (and anything that is not a request).
 fn handle(message: &Value, app: &dyn App, allowed: &dyn Fn() -> bool) -> Option<Value> {
     let method = message.get("method")?.as_str()?;
-    let id = message.get("id")?.clone();
+    let id = message.get("id")?;
     let params = message.get("params").cloned().unwrap_or(Value::Null);
     Some(match method {
         "initialize" => {
@@ -120,7 +136,7 @@ fn handle(message: &Value, app: &dyn App, allowed: &dyn Fn() -> bool) -> Option<
             let version = PROTOCOL_VERSIONS.iter().find(|v| Some(**v) == asked).unwrap_or(&PROTOCOL_VERSIONS[0]);
             success(
                 id,
-                json!({
+                &json!({
                     "protocolVersion": version,
                     "capabilities": { "tools": {} },
                     "serverInfo": { "name": "folio", "version": env!("CARGO_PKG_VERSION") },
@@ -128,22 +144,22 @@ fn handle(message: &Value, app: &dyn App, allowed: &dyn Fn() -> bool) -> Option<
                 }),
             )
         }
-        "ping" => success(id, json!({})),
-        "tools/list" => success(id, json!({ "tools": tools() })),
+        "ping" => success(id, &json!({})),
+        "tools/list" => success(id, &json!({ "tools": tools() })),
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
             if !tools().as_array().is_some_and(|t| t.iter().any(|t| t["name"] == name)) {
                 return Some(failure(id, -32602, &format!("unknown tool: {name}")));
             }
             if !allowed() {
-                return Some(success(id, json!({ "content": [{ "type": "text", "text": NOT_ALLOWED }], "isError": true })));
+                return Some(success(id, &json!({ "content": [{ "type": "text", "text": NOT_ALLOWED }], "isError": true })));
             }
             let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
             let (text, is_error) = match call(name, &args, app) {
                 Ok(text) => (text, false),
                 Err(text) => (text, true),
             };
-            success(id, json!({ "content": [{ "type": "text", "text": text }], "isError": is_error }))
+            success(id, &json!({ "content": [{ "type": "text", "text": text }], "isError": is_error }))
         }
         _ => failure(id, -32601, &format!("method not found: {method}")),
     })
@@ -156,7 +172,7 @@ the Folio app. You never edit the markdown file itself. Call `render` first and 
 what the person works with: `list_annotations` shows them, `reply` answers one, and `focused_annotation` \
 is the one they have open right now.";
 
-fn tool(name: &str, description: &str, read_only: bool, properties: Value, required: &[&str]) -> Value {
+fn tool(name: &str, description: &str, read_only: bool, properties: &Value, required: &[&str]) -> Value {
     json!({
         "name": name,
         "description": description,
@@ -165,6 +181,7 @@ fn tool(name: &str, description: &str, read_only: bool, properties: Value, requi
     })
 }
 
+#[expect(clippy::too_many_lines, reason = "one entry for each tool, with its description and arguments")]
 fn tools() -> Value {
     let file = json!({ "type": "string", "description": "Absolute path of the markdown file." });
     let author = json!({ "type": "string", "description": "Who is writing; shown on the card. Defaults to \"claude\"." });
@@ -174,7 +191,7 @@ fn tools() -> Value {
             "The plain text of a markdown file as Folio anchors annotations against it: no heading marks, emphasis, \
              list markers or link syntax. Read this before annotating and copy `context_before` and `target` from it.",
             true,
-            json!({ "file": file }),
+            &json!({ "file": file }),
             &["file"],
         ),
         tool(
@@ -182,7 +199,7 @@ fn tools() -> Value {
             "The annotations on a markdown file, with their replies. Each pending one says whether it still \
              `anchored` in the text. Resolved (accepted, rejected or dismissed) ones are left out unless asked for.",
             true,
-            json!({ "file": file, "include_resolved": { "type": "boolean", "description": "Also list resolved annotations." } }),
+            &json!({ "file": file, "include_resolved": { "type": "boolean", "description": "Also list resolved annotations." } }),
             &["file"],
         ),
         tool(
@@ -193,7 +210,7 @@ fn tools() -> Value {
              Without `since` it gives everything. `since` is inclusive, so a change can come twice: recognise it by \
              `change`, `id` and `reply_id`. A resolution does not say who resolved.",
             true,
-            json!({
+            &json!({
                 "file": file,
                 "since": { "type": "string", "description": "The `cursor` of the last call, or a time like 2026-01-01T10:00:00Z." },
                 "exclude_author": { "type": "string", "description": "Leave out new annotations and replies written by this author, \
@@ -210,7 +227,7 @@ fn tools() -> Value {
              `target` is the exact text, both as `render` shows them: no markdown syntax. All annotations are checked \
              against the document first; if any does not anchor, none is written and the error says which.",
             false,
-            json!({
+            &json!({
                 "file": file,
                 "author": author,
                 "annotations": {
@@ -236,7 +253,7 @@ fn tools() -> Value {
             "Reply on an annotation's thread, for instance to answer a comment the person wrote. Replies to resolved \
              annotations are not shown in Folio.",
             false,
-            json!({
+            &json!({
                 "file": file,
                 "author": author,
                 "id": { "type": "string", "description": "The annotation's id, from list_annotations." },
@@ -249,7 +266,7 @@ fn tools() -> Value {
             "Check that every pending annotation of a markdown file still anchors in the text. Run it after annotating, \
              and after the document has changed.",
             true,
-            json!({ "file": file }),
+            &json!({ "file": file }),
             &["file"],
         ),
         tool(
@@ -257,7 +274,7 @@ fn tools() -> Value {
             "Without a name, the names of the sets. With one, the files in that set. A set groups markdown files, from \
              any folders, to be reviewed together in one window.",
             true,
-            json!({ "name": { "type": "string" } }),
+            &json!({ "name": { "type": "string" } }),
             &[],
         ),
         tool(
@@ -265,7 +282,7 @@ fn tools() -> Value {
             "Add markdown files, and wiki folders, to a set, creating the set if needed. A folder's markdown files \
              are all in the set, and follow the folder as it changes.",
             false,
-            json!({
+            &json!({
                 "name": { "type": "string", "description": "Letters, digits, \"-\", \"_\" and \".\"." },
                 "files": { "type": "array", "items": { "type": "string" }, "description": "Absolute paths." },
                 "folders": { "type": "array", "items": { "type": "string" }, "description": "Absolute paths of folders of markdown, such as a wiki." },
@@ -276,7 +293,7 @@ fn tools() -> Value {
             "set_remove",
             "Remove files from a set. The files themselves are not touched.",
             false,
-            json!({
+            &json!({
                 "name": { "type": "string" },
                 "files": { "type": "array", "items": { "type": "string" }, "description": "Absolute paths." },
             }),
@@ -288,7 +305,7 @@ fn tools() -> Value {
              including its wiki folders, and in any files named: file, line, tag, text, and the pull or merge \
              request or Folio link an item points at. Use it to see what is open or waiting.",
             true,
-            json!({
+            &json!({
                 "set": { "type": "string", "description": "A set's name." },
                 "files": { "type": "array", "items": { "type": "string" }, "description": "Absolute paths, besides the set." },
                 "tag": { "type": "string", "enum": ["investigate", "waiting", "replied"] },
@@ -301,7 +318,7 @@ fn tools() -> Value {
              the heading or line each link is under. With `dead`, instead the links in the set's pages that cannot \
              be followed, with the reason (branch not checked out, file missing, annotation resolved, text edited away).",
             true,
-            json!({
+            &json!({
                 "set": { "type": "string", "description": "A set's name." },
                 "file": { "type": "string", "description": "Absolute path of the markdown file; not needed with `dead`." },
                 "dead": { "type": "boolean", "description": "List the links that cannot be followed instead." },
@@ -314,7 +331,7 @@ fn tools() -> Value {
              the link names that branch instead. Other dead links (a moved file, edited-away text, two candidates) are \
              left for you to fix; find them with `refs` and `dead`. Pages are rewritten in place; use `dry_run` to see first.",
             false,
-            json!({
+            &json!({
                 "set": { "type": "string", "description": "A set's name." },
                 "dry_run": { "type": "boolean", "description": "Report what would change and write nothing." },
             }),
@@ -326,7 +343,7 @@ fn tools() -> Value {
              or, with neither, the document, for pasting into a wiki page or a note. With `markdown` a whole markdown \
              link. The link names repo, branch and path, so it finds the right copy of a file in a worktree.",
             true,
-            json!({
+            &json!({
                 "file": file,
                 "id": { "type": "string", "description": "An annotation's id, from list_annotations." },
                 "passage": { "type": "string", "description": "Rendered text in the document to link to." },
@@ -339,7 +356,7 @@ fn tools() -> Value {
             "open",
             "Open a markdown file, or a set, in the Folio app, starting it if needed.",
             false,
-            json!({ "file": file, "set": { "type": "string", "description": "Open this set instead of a file." } }),
+            &json!({ "file": file, "set": { "type": "string", "description": "Open this set instead of a file." } }),
             &[],
         ),
         tool(
@@ -347,7 +364,7 @@ fn tools() -> Value {
             "The files the person has open in Folio, the one in front first: path, sidecar, set, whether it shows \
              the preview or the source, and how many annotations are pending.",
             true,
-            json!({}),
+            &json!({}),
             &[],
         ),
         tool(
@@ -355,7 +372,7 @@ fn tools() -> Value {
             "The annotation the person has focused in the front Folio window (by clicking its card or its text, or \
              stepping to it), with its whole thread. Use it for requests like \"answer this one\" or \"fix this\".",
             true,
-            json!({}),
+            &json!({}),
             &[],
         ),
         tool(
@@ -364,14 +381,14 @@ fn tools() -> Value {
              that `annotate` takes (pass them as `target` and `context_before`), and whether it anchors. Use it for \
              requests like \"this passage\" or \"comment on this\".",
             true,
-            json!({}),
+            &json!({}),
             &[],
         ),
         tool(
             "reveal",
             "Bring a file into view in Folio, opening it if needed, and focus one of its annotations.",
             false,
-            json!({ "file": file, "id": { "type": "string", "description": "An annotation to focus." } }),
+            &json!({ "file": file, "id": { "type": "string", "description": "An annotation to focus." } }),
             &["file"],
         ),
     ])
@@ -758,12 +775,15 @@ fn reveal(args: &Value, app: &dyn App) -> Result<Value, String> {
 /// A tool whose config Folio can write itself (the Add for Me button in the app's Settings ▸ Agents).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Client {
+    /// Claude desktop.
     ClaudeDesktop,
+    /// Codex, the CLI and the app.
     Codex,
 }
 
 impl Client {
     /// As the app names it to `folio_mcp_connect`.
+    #[must_use]
     pub fn from_id(id: &str) -> Option<Client> {
         match id {
             "claude" => Some(Client::ClaudeDesktop),
@@ -772,6 +792,8 @@ impl Client {
         }
     }
 
+    /// What the app calls it (`folio_mcp_connect`).
+    #[must_use]
     pub fn id(self) -> &'static str {
         match self {
             Client::ClaudeDesktop => "claude",
@@ -779,6 +801,11 @@ impl Client {
         }
     }
 
+    /// The config file it reads its MCP servers from.
+    ///
+    /// # Errors
+    ///
+    /// When the home folder is not known.
     pub fn config_path(self) -> anyhow::Result<PathBuf> {
         match self {
             Client::ClaudeDesktop => claude_config_path(),
@@ -786,6 +813,11 @@ impl Client {
         }
     }
 
+    /// Registers `exe --mcp` as the `folio` MCP server in `config`.
+    ///
+    /// # Errors
+    ///
+    /// As [`connect_claude`] and [`connect_codex`].
     pub fn connect(self, exe: &Path, config: &Path) -> anyhow::Result<Connected> {
         match self {
             Client::ClaudeDesktop => connect_claude(exe, config),
@@ -795,6 +827,10 @@ impl Client {
 }
 
 /// Claude desktop's config file.
+///
+/// # Errors
+///
+/// When `HOME` is not set.
 pub fn claude_config_path() -> anyhow::Result<PathBuf> {
     if let Some(path) = std::env::var_os("FOLIO_CLAUDE_CONFIG").filter(|p| !p.is_empty()) {
         return Ok(PathBuf::from(path));
@@ -808,6 +844,10 @@ pub fn claude_config_path() -> anyhow::Result<PathBuf> {
 }
 
 /// Codex's config file (the CLI's and the app's): `$CODEX_HOME/config.toml`, by default in `~/.codex`.
+///
+/// # Errors
+///
+/// When neither `HOME` nor `USERPROFILE` is set.
 pub fn codex_config_path() -> anyhow::Result<PathBuf> {
     if let Some(dir) = std::env::var_os("CODEX_HOME").filter(|p| !p.is_empty()) {
         return Ok(PathBuf::from(dir).join("config.toml"));
@@ -819,13 +859,20 @@ pub fn codex_config_path() -> anyhow::Result<PathBuf> {
 /// What connecting did to a config.
 #[derive(Debug, PartialEq)]
 pub enum Connected {
+    /// `folio` was not there, and is now.
     Added,
+    /// `folio` was there with another command, and has this one now.
     Updated,
+    /// `folio` was there as it should be.
     Unchanged,
 }
 
 /// Registers `exe --mcp` as the `folio` MCP server in Claude desktop's config, keeping everything
 /// else in the file. Claude reads the file at startup, so it has to be restarted after.
+///
+/// # Errors
+///
+/// When Claude is not installed, or its config cannot be read, understood or written.
 pub fn connect_claude(exe: &Path, config: &Path) -> anyhow::Result<Connected> {
     let dir = config.parent().unwrap_or(Path::new("."));
     if !dir.is_dir() {
@@ -867,6 +914,11 @@ pub fn connect_claude(exe: &Path, config: &Path) -> anyhow::Result<Connected> {
 
 /// Registers `exe --mcp` as the `folio` MCP server in Codex's config (`[mcp_servers.folio]`), keeping
 /// everything else in the file, comments and layout included. Codex reads it when it starts.
+///
+/// # Errors
+///
+/// When Codex is not installed, or its config cannot be read, understood or written.
+#[expect(clippy::missing_panics_doc, reason = "the entry was just made a table")]
 pub fn connect_codex(exe: &Path, config: &Path) -> anyhow::Result<Connected> {
     use toml_edit::{value, Array, DocumentMut, Item, Table};
 
@@ -938,9 +990,11 @@ fn replace_file(path: &Path, text: &str) -> anyhow::Result<()> {
 /// What to run or paste to register `exe --mcp` as the `folio` server in a tool.
 #[derive(Debug, PartialEq)]
 pub struct Snippet {
+    /// The tool it is for.
     pub name: &'static str,
     /// Where it goes.
     pub hint: &'static str,
+    /// What to run or paste.
     pub text: String,
     /// Set when Folio can also write it into the tool's config itself.
     pub client: Option<Client>,
@@ -956,6 +1010,8 @@ fn quoted(text: &str) -> String {
     serde_json::to_string(text).unwrap_or_default()
 }
 
+/// How to register `exe --mcp` in each tool Folio knows, and in any other.
+#[must_use]
 pub fn client_snippets(exe: &Path) -> Vec<Snippet> {
     let exe = exe.to_string_lossy();
     let json =
@@ -1002,6 +1058,7 @@ pub fn client_snippets(exe: &Path) -> Vec<Snippet> {
 mod tests {
     use super::*;
     use std::io::Cursor;
+    use std::sync::Mutex;
 
     struct NoApp;
     impl App for NoApp {
@@ -1013,7 +1070,7 @@ mod tests {
     /// An app with canned answers; it remembers what it was asked.
     struct FakeApp {
         windows: Value,
-        asked: std::sync::Mutex<Vec<(String, Value)>>,
+        asked: Mutex<Vec<(String, Value)>>,
     }
     impl App for FakeApp {
         fn ask(&self, op: &str, args: Value) -> Result<Value, LiveError> {
@@ -1054,16 +1111,16 @@ mod tests {
 
     /// Sends the messages and returns the responses.
     fn exchange(app: &dyn App, messages: &[Value]) -> Vec<Value> {
-        let input: String = messages.iter().map(|m| format!("{m}\n")).collect();
+        let input: String = messages.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n");
         let mut output = Vec::new();
         serve(Cursor::new(input), &mut output, app, &|| true).unwrap();
         String::from_utf8(output).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
     }
 
     fn tool_call(app: &dyn App, name: &str, args: Value) -> (bool, String) {
-        let reply =
-            &exchange(app, &[json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } })])
-                [0];
+        let mut message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name } });
+        message["params"]["arguments"] = args;
+        let reply = &exchange(app, &[message])[0];
         (reply["result"]["isError"] == true, reply["result"]["content"][0]["text"].as_str().unwrap().to_string())
     }
 
@@ -1150,7 +1207,7 @@ mod tests {
 
     #[test]
     fn a_wiki_folder_in_a_set_open_items_links_and_references() {
-        let _guard = set::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = set::TEST_ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let dir = temp_dir("wiki");
         std::env::set_var("FOLIO_CONFIG_DIR", dir.join("cfg"));
         std::fs::create_dir_all(dir.join(".git")).unwrap();
@@ -1195,7 +1252,7 @@ mod tests {
 
     #[test]
     fn access_is_off_until_it_is_turned_on_and_can_be_turned_off_again() {
-        let _guard = set::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = set::TEST_ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let config = temp_dir("allowed-config");
         std::env::set_var("FOLIO_CONFIG_DIR", &config);
         assert!(!allowed());
@@ -1248,7 +1305,7 @@ mod tests {
         let file = document("since", DOC);
         // No sidecar yet: nothing, and a cursor to start from.
         let none = ok(&NoApp, "annotations_since", json!({ "file": file }));
-        assert!(none["changes"].as_array().unwrap().is_empty());
+        assert_eq!(none["changes"], json!([]));
         assert!(none["cursor"].as_str().unwrap().ends_with('Z'));
 
         ok(
@@ -1275,7 +1332,7 @@ mod tests {
         // An empty filter is no filter, and a later `since` leaves older changes out.
         assert_eq!(ok(&NoApp, "annotations_since", json!({ "file": file, "exclude_author": "" }))["changes"].as_array().unwrap().len(), 2);
         let later = ok(&NoApp, "annotations_since", json!({ "file": file, "since": "2999-01-01T00:00:00Z" }));
-        assert!(later["changes"].as_array().unwrap().is_empty());
+        assert_eq!(later["changes"], json!([]));
     }
 
     #[test]
@@ -1404,7 +1461,7 @@ mod tests {
 
     #[test]
     fn sets_are_listed_added_to_and_removed_from() {
-        let _guard = set::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = set::TEST_ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let config = temp_dir("sets-config");
         std::env::set_var("FOLIO_CONFIG_DIR", &config);
         let (a, b) = (document("set-a", DOC), document("set-b", DOC));
@@ -1426,7 +1483,7 @@ mod tests {
         std::env::remove_var("FOLIO_CONFIG_DIR");
     }
 
-    fn window(file: &Path, front: bool, focused: Value) -> Value {
+    fn window(file: &Path, front: bool, focused: &Value) -> Value {
         json!({
             "front": front,
             "file": file,
@@ -1448,8 +1505,7 @@ mod tests {
         let id = added["added"][0]["id"].clone();
         let other = document("live-other", DOC);
 
-        let app =
-            FakeApp { windows: json!([window(&other, false, Value::Null), window(&file, true, id.clone())]), asked: Default::default() };
+        let app = FakeApp { windows: json!([window(&other, false, &Value::Null), window(&file, true, &id)]), asked: Mutex::default() };
         let current = ok(&app, "current_document", json!({}));
         assert_eq!(current["windows"].as_array().unwrap().len(), 2);
         assert_eq!(current["windows"][1]["front"], true);
@@ -1466,18 +1522,18 @@ mod tests {
         assert_eq!(app.asked.lock().unwrap().last().unwrap(), &("reveal".to_string(), json!({ "file": file, "id": "ann_1" })));
 
         // Nothing focused is an answer, not an error.
-        let idle = FakeApp { windows: json!([window(&file, true, Value::Null)]), asked: Default::default() };
+        let idle = FakeApp { windows: json!([window(&file, true, &Value::Null)]), asked: Mutex::default() };
         assert!(ok(&idle, "focused_annotation", json!({})).as_str().unwrap().starts_with("No annotation is focused"));
-        let none = FakeApp { windows: json!([]), asked: Default::default() };
+        let none = FakeApp { windows: json!([]), asked: Mutex::default() };
         assert!(err(&none, "focused_annotation", json!({})).contains("No document is open"));
     }
 
     #[test]
     fn current_selection_gives_what_annotate_takes_and_says_when_nothing_is_selected() {
         let file = document("selection", DOC);
-        let mut with = window(&file, true, Value::Null);
+        let mut with = window(&file, true, &Value::Null);
         with["selection"] = json!({ "text": "fox", "context_before": "The quick brown ", "length": 3, "truncated": false });
-        let app = FakeApp { windows: json!([with]), asked: Default::default() };
+        let app = FakeApp { windows: json!([with]), asked: Mutex::default() };
         let got = ok(&app, "current_selection", json!({}));
         assert_eq!(got["selection"]["text"], "fox");
         assert_eq!(got["selection"]["anchored"], true);
@@ -1493,17 +1549,17 @@ mod tests {
         let fenced = document("selection-fenced", "```\nAlice -> Bob\n```\n\nThe last paragraph.\n");
         let rendered = render_plain_text(&read(&fenced).unwrap());
         let at = rendered.find("The last paragraph.").unwrap();
-        let mut across = window(&fenced, true, Value::Null);
+        let mut across = window(&fenced, true, &Value::Null);
         across["selection"] = json!({ "text": "The last paragraph.", "context_before": &rendered[..at], "length": 19, "truncated": false });
-        let app = FakeApp { windows: json!([across]), asked: Default::default() };
+        let app = FakeApp { windows: json!([across]), asked: Mutex::default() };
         assert_eq!(ok(&app, "current_selection", json!({}))["selection"]["anchored"], true);
 
-        let mut lost = window(&file, true, Value::Null);
+        let mut lost = window(&file, true, &Value::Null);
         lost["selection"] = json!({ "text": "no such words", "context_before": "", "length": 13, "truncated": false });
-        let app = FakeApp { windows: json!([lost]), asked: Default::default() };
+        let app = FakeApp { windows: json!([lost]), asked: Mutex::default() };
         assert_eq!(ok(&app, "current_selection", json!({}))["selection"]["anchored"], false);
 
-        let idle = FakeApp { windows: json!([window(&file, true, Value::Null)]), asked: Default::default() };
+        let idle = FakeApp { windows: json!([window(&file, true, &Value::Null)]), asked: Mutex::default() };
         assert!(ok(&idle, "current_selection", json!({})).as_str().unwrap().starts_with("No text is selected"));
     }
 

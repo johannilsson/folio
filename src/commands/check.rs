@@ -1,3 +1,5 @@
+//! `folio check`: whether a sidecar is valid and its annotations anchor.
+
 use crate::sidecar::Sidecar;
 use serde_json::json;
 use std::path::Path;
@@ -5,7 +7,7 @@ use std::process;
 
 fn warn_adjacent_sidecar(file: &Path, folio_path: &Path) {
     let ext = file.extension().unwrap_or_default().to_string_lossy();
-    let adjacent = file.with_extension(format!("{}.folio", ext));
+    let adjacent = file.with_extension(format!("{ext}.folio"));
     if adjacent.exists() {
         let adjacent_canonical = adjacent.canonicalize().ok();
         let folio_canonical = folio_path.canonicalize().ok();
@@ -30,6 +32,11 @@ fn document(file: &Path) -> anyhow::Result<String> {
     std::fs::read_to_string(file).map_err(|e| anyhow::anyhow!("cannot read {}: {}", file.display(), e))
 }
 
+/// Says whether the sidecar of `file` is valid and every pending annotation in it anchors. Exits with 3 when not.
+///
+/// # Errors
+///
+/// None: what is wrong is printed, and the process exits.
 pub fn run(file: &Path, json: bool) -> anyhow::Result<()> {
     let folio_path = crate::location::folio_path(file);
     warn_adjacent_sidecar(file, &folio_path);
@@ -37,7 +44,7 @@ pub fn run(file: &Path, json: bool) -> anyhow::Result<()> {
         if json {
             println!("{}", json!({ "valid": false, "sidecar": folio_path, "error": e.to_string() }));
         } else {
-            eprintln!("error: {}", e);
+            eprintln!("error: {e}");
         }
         process::exit(3);
     };
@@ -59,7 +66,7 @@ pub fn run(file: &Path, json: bool) -> anyhow::Result<()> {
             println!("{}", json!({ "valid": false, "sidecar": folio_path, "annotations": s.annotations.len(), "unanchorable": ids }));
         } else {
             for (id, kind) in &unanchorable {
-                eprintln!("error: {} ({}): cannot anchor — context_before + target not found in rendered document", id, kind);
+                eprintln!("error: {id} ({kind}): cannot anchor — context_before + target not found in rendered document");
             }
         }
         process::exit(3);
@@ -83,7 +90,7 @@ mod tests {
     #[test]
     fn anchorable_annotations_are_not_reported() {
         let s = sidecar("ok");
-        assert!(unanchorable(&s, "Hello world.\n").is_empty());
+        assert_eq!(unanchorable(&s, "Hello world.\n"), []);
     }
 
     #[test]
@@ -109,6 +116,6 @@ mod tests {
     fn resolved_annotations_are_not_checked() {
         let mut s = sidecar("resolved");
         s.annotations[0].resolved = true;
-        assert!(unanchorable(&s, "Something else entirely.\n").is_empty());
+        assert_eq!(unanchorable(&s, "Something else entirely.\n"), []);
     }
 }

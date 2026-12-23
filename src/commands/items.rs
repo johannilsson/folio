@@ -1,12 +1,16 @@
+//! `folio items`: the open items of files or of a set.
+
 use crate::set;
 use crate::wiki::{open_items_with, OpenItem};
 use serde::Serialize;
 use std::path::PathBuf;
 
 /// An open item and the file it is in.
-#[derive(Serialize)]
+#[derive(Debug, Serialize)]
 pub struct Found {
+    /// The markdown file.
     pub file: PathBuf,
+    /// The item in it.
     #[serde(flatten)]
     pub item: OpenItem,
 }
@@ -28,6 +32,10 @@ pub(crate) fn files(files: &[PathBuf], set_name: Option<&str>) -> anyhow::Result
 }
 
 /// The open items (`#investigate`, `#waiting`, `#replied`) of some files, or of a set.
+///
+/// # Errors
+///
+/// When the set or one of the files cannot be read.
 pub fn find(named: &[PathBuf], set_name: Option<&str>, tag: Option<&str>) -> anyhow::Result<Vec<Found>> {
     let mut found = Vec::new();
     let extra = match set_name {
@@ -39,7 +47,7 @@ pub fn find(named: &[PathBuf], set_name: Option<&str>, tag: Option<&str>) -> any
         found.extend(
             open_items_with(&text, &extra)
                 .into_iter()
-                .filter(|i| tag.map_or(true, |t| i.tag == t))
+                .filter(|i| tag.is_none_or(|t| i.tag == t))
                 .map(|item| Found { file: file.clone(), item }),
         );
     }
@@ -47,6 +55,10 @@ pub fn find(named: &[PathBuf], set_name: Option<&str>, tag: Option<&str>) -> any
 }
 
 /// Print the open items of some files, or of a set.
+///
+/// # Errors
+///
+/// As [`find`].
 pub fn run(named: &[PathBuf], set_name: Option<&str>, tag: Option<&str>, json: bool) -> anyhow::Result<()> {
     let found = find(named, set_name, tag)?;
     if json {
@@ -73,7 +85,7 @@ mod tests {
 
     #[test]
     fn a_set_is_its_files_and_the_markdown_of_its_folders() {
-        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let tmp = dunce::canonicalize(std::env::temp_dir()).unwrap().join(format!("folio-items-{}", std::process::id()));
         std::fs::create_dir_all(tmp.join("wiki/research")).unwrap();
         std::fs::write(tmp.join("spec.md"), "- [ ] a #waiting\n").unwrap();

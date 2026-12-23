@@ -1,26 +1,39 @@
+//! The sidecar: annotations and their replies, reading and writing them, and anchoring them in the markdown.
+
 use serde::{Deserialize, Serialize};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
+/// What an annotation asks for.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum AnnotationKind {
+    /// Put `replacement` in place of `target`.
     Replace,
+    /// Take `target` out.
     Delete,
+    /// Put `replacement` in after `context_before`.
     Insert,
+    /// A remark. Nothing changes in the markdown.
     Comment,
+    /// A mark on `target`. Nothing changes in the markdown.
     Highlight,
     /// The reader looked at a change in the file since its last commit and kept it. Written by the app, already
     /// resolved: `target` is the changed text (none for text taken out: the point is after `context_before`).
     Reviewed,
 }
 
+/// Where an annotation or a reply was written.
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
 #[serde(rename_all = "lowercase")]
 pub enum AnnotationSource {
+    /// By the person, in the app or the CLI.
     Local,
+    /// By an agent.
     Agent,
+    /// On GitHub.
     Github,
+    /// On GitLab.
     Gitlab,
 }
 
@@ -48,12 +61,18 @@ impl std::fmt::Display for AnnotationKind {
     }
 }
 
+/// A reply on an annotation's thread.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ThreadReply {
+    /// Unique in the thread.
     pub id: String,
+    /// The name shown for who wrote it.
     pub author: String,
+    /// Where it was written.
     pub source: AnnotationSource,
+    /// What it says.
     pub body: String,
+    /// When, as an ISO 8601 UTC time.
     pub created: String,
 }
 
@@ -61,15 +80,20 @@ pub struct ThreadReply {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ResolvedAs {
+    /// A suggestion was applied to the markdown, or a highlight accepted.
     Accepted,
+    /// A suggestion or a highlight was turned down.
     Rejected,
+    /// Resolved without saying how.
     Resolved,
+    /// A comment was dealt with.
     Dismissed,
 }
 
 impl ResolvedAs {
     /// The outcome of accepting or rejecting an annotation: a comment is dismissed
     /// either way; a suggestion or highlight is accepted or rejected.
+    #[must_use]
     pub fn outcome(kind: &AnnotationKind, accept: bool) -> Self {
         match (kind, accept) {
             (AnnotationKind::Comment, _) => Self::Dismissed,
@@ -79,31 +103,47 @@ impl ResolvedAs {
     }
 }
 
+/// A suggestion, comment or highlight on the markdown, and its thread.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Annotation {
+    /// Unique in the sidecar.
     pub id: String,
+    /// What it asks for.
     pub kind: AnnotationKind,
+    /// Where it was written.
     pub source: AnnotationSource,
+    /// The name shown for who wrote it.
     pub author: String,
+    /// The rendered text just before its place, which finds it.
     pub context_before: String,
+    /// The rendered text it is about. None for an insert, and for a comment on a place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
+    /// The new text of a replace or an insert.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replacement: Option<String>,
+    /// What a comment says, or why a suggestion is made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comment: Option<String>,
+    /// When, as an ISO 8601 UTC time.
     pub created: String,
+    /// Whether it has been dealt with. It stays in the sidecar either way.
     pub resolved: bool,
+    /// How it was resolved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolved_as: Option<ResolvedAs>,
+    /// When it was resolved, as an ISO 8601 UTC time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolved_at: Option<String>,
+    /// Oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub replies: Vec<ThreadReply>,
 }
 
 impl Annotation {
     /// A new, unresolved annotation with no replies, created now.
+    #[must_use]
+    #[expect(clippy::too_many_arguments, reason = "one for each field a new annotation is given")]
     pub fn pending(
         id: String,
         kind: AnnotationKind,
@@ -140,6 +180,7 @@ impl Annotation {
     ///    then map the found position back to raw byte offsets.
     ///
     /// For `insert`/`comment` (no target) both values are the same insertion point.
+    #[must_use]
     pub fn anchor(&self, doc: &str) -> Option<(usize, usize)> {
         anchor_raw_bytes(doc, &self.context_before, self.target.as_deref())
     }
@@ -175,7 +216,7 @@ fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) 
         match &tgt_decoded {
             Some(target) => {
                 let tgt = fold_case(target);
-                let exact = format!("{}{}", ctx, tgt);
+                let exact = format!("{ctx}{tgt}");
                 if let Some(pos) = doc_lower.find(&exact) {
                     let start = pos + ctx_decoded.len();
                     let end = start + target.len();
@@ -183,7 +224,7 @@ fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) 
                         return Some((start, end));
                     }
                 }
-                let spaced = format!("{} {}", ctx, tgt);
+                let spaced = format!("{ctx} {tgt}");
                 if let Some(pos) = doc_lower.find(&spaced) {
                     let start = pos + ctx_decoded.len() + 1;
                     let end = start + target.len();
@@ -235,9 +276,9 @@ fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) 
             let tgt_chars = tgt_stripped_lower.chars().count();
 
             // Pass 3: exact search in stripped text
-            let exact = format!("{}{}", ctx_stripped_lower, tgt_stripped_lower);
+            let exact = format!("{ctx_stripped_lower}{tgt_stripped_lower}");
             let found = stripped_lower.find(&exact).map(|b| (byte_to_char(b), 0usize)).or_else(|| {
-                let spaced = format!("{} {}", ctx_stripped_lower, tgt_stripped_lower);
+                let spaced = format!("{ctx_stripped_lower} {tgt_stripped_lower}");
                 stripped_lower.find(&spaced).map(|b| (byte_to_char(b), 1usize))
             });
             if let Some((match_ci, space)) = found {
@@ -259,7 +300,7 @@ fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) 
             let norm_ctx_chars = norm_ctx.chars().count();
             let norm_tgt_chars = norm_tgt.chars().count();
             let (norm_stripped, norm_map) = normalize_with_map(&stripped_lower);
-            let norm_search = format!("{}{}", norm_ctx, norm_tgt);
+            let norm_search = format!("{norm_ctx}{norm_tgt}");
             if let Some(norm_byte) = norm_stripped.find(&norm_search) {
                 let norm_from = norm_stripped[..norm_byte].chars().count() + norm_ctx_chars;
                 let norm_to = norm_from + norm_tgt_chars;
@@ -268,7 +309,7 @@ fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) 
                         let stripped_to = norm_map.get(norm_to).copied().unwrap_or_else(|| stripped.chars().count());
                         let raw_start = pos_map[stripped_from];
                         let raw_end = raw_end_from(stripped_to);
-                        eprintln!("warning: strict anchor failed, matched via normalization at offset {}", raw_start);
+                        eprintln!("warning: strict anchor failed, matched via normalization at offset {raw_start}");
                         return Some((raw_start, raw_end.max(raw_start)));
                     }
                 }
@@ -303,6 +344,7 @@ fn fold_case(s: &str) -> String {
 /// string offsets are per-code-unit, not per-byte) into the raw, unstripped
 /// `doc` — i.e. offsets that cover the literal source text including `**`,
 /// `#`, list markers, table pipes, etc.
+#[must_use]
 pub fn anchor_raw_chars(doc: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
     let (byte_from, byte_to) = anchor_raw_bytes(doc, context_before, target)?;
     let char_from = doc[..byte_from].chars().count();
@@ -312,6 +354,7 @@ pub fn anchor_raw_chars(doc: &str, context_before: &str, target: Option<&str>) -
 
 /// `anchor_raw_chars` with UTF-16 offsets, which is how the macOS source editor (an
 /// `NSString`) counts: a character outside the BMP is two units there and one char here.
+#[must_use]
 pub fn anchor_raw_utf16(doc: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
     let (from, to) = anchor_raw_chars(doc, context_before, target)?;
     let utf16 = |ci: usize| doc.chars().take(ci).map(char::len_utf16).sum();
@@ -323,6 +366,7 @@ pub fn anchor_raw_utf16(doc: &str, context_before: &str, target: Option<&str>) -
 /// `(target, context_before)`, the selected text and up to 30 characters before it, without
 /// markdown syntax. `from` and `to` are UTF-16 offsets into `doc`. `None` when none of the
 /// selection is rendered text (only markup, or code in a fenced block).
+#[must_use]
 pub fn rendered_selection(doc: &str, from: usize, to: usize) -> Option<(String, String)> {
     let byte_at = |utf16: usize| {
         let mut units = 0;
@@ -367,6 +411,7 @@ fn strip_markdown(doc: &str) -> (String, Vec<usize>, Vec<usize>) {
     (stripped, pos_map, raw_spans)
 }
 
+#[expect(clippy::too_many_lines, reason = "one pass over the text, whose branches share its position and its output")]
 fn strip_markdown_impl(doc: &str, at_block_start: bool) -> (String, Vec<usize>, Vec<usize>) {
     let mut stripped = String::new();
     let mut pos_map: Vec<usize> = Vec::new();
@@ -861,6 +906,7 @@ fn decode_html_entities(s: &str) -> String {
 }
 
 /// Returns the plain-text representation of `doc` as seen by the anchoring engine.
+#[must_use]
 pub fn render_plain_text(doc: &str) -> String {
     strip_markdown(doc).0
 }
@@ -874,6 +920,7 @@ pub fn render_plain_text(doc: &str) -> String {
 /// character sequence that `buildCharPos` constructs in the frontend.
 ///
 /// Returns `None` if no match is found.
+#[must_use]
 pub fn anchor_chars(doc: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
     anchor_in_rendered(&strip_markdown(doc).0, context_before, target)
 }
@@ -882,6 +929,7 @@ pub fn anchor_chars(doc: &str, context_before: &str, target: Option<&str>) -> Op
 /// returns UTF-16 offsets into it (JS string indices). The preview sends its text
 /// so the offsets line up with its positions whatever markdown it renders
 /// differently from `strip_markdown`.
+#[must_use]
 pub fn anchor_text(text: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
     let (from, to) = anchor_in_rendered(text, context_before, target)?;
     let utf16 = |ci: usize| text.chars().take(ci).map(char::len_utf16).sum();
@@ -934,72 +982,69 @@ fn anchor_chars_once(stripped_doc: &str, context_before: &str, target: Option<&s
 
     let byte_to_char = |b: usize| stripped_lower[..b].chars().count();
 
-    match tgt_stripped.as_deref() {
-        Some(tgt_str) => {
-            let tgt = fold_case(tgt_str);
-            let tgt_chars = tgt.chars().count();
+    if let Some(tgt_str) = tgt_stripped.as_deref() {
+        let tgt = fold_case(tgt_str);
+        let tgt_chars = tgt.chars().count();
 
-            // Exact then spaced search in stripped text
-            let found = stripped_lower
-                .find(&format!("{}{}", ctx, tgt))
-                .map(|b| (byte_to_char(b), 0usize))
-                .or_else(|| stripped_lower.find(&format!("{} {}", ctx, tgt)).map(|b| (byte_to_char(b), 1usize)));
+        // Exact then spaced search in stripped text
+        let found = stripped_lower
+            .find(&format!("{ctx}{tgt}"))
+            .map(|b| (byte_to_char(b), 0usize))
+            .or_else(|| stripped_lower.find(&format!("{ctx} {tgt}")).map(|b| (byte_to_char(b), 1usize)));
 
-            if let Some((match_ci, space)) = found {
-                let from_ci = match_ci + ctx_chars + space;
-                let to_ci = from_ci + tgt_chars;
-                return Some((from_ci, to_ci));
-            }
+        if let Some((match_ci, space)) = found {
+            let from_ci = match_ci + ctx_chars + space;
+            let to_ci = from_ci + tgt_chars;
+            return Some((from_ci, to_ci));
+        }
 
-            // Fuzzy: strip stray markers, collapse whitespace, try both separators
-            let norm_ctx = normalize_for_fuzzy(strip_trailing_table_pipe(&ctx));
-            // The separator loop below supplies any space between context and target.
-            let norm_ctx = norm_ctx.trim_end().to_string();
-            let norm_tgt = normalize_for_fuzzy(strip_leading_table_pipe(&tgt));
-            let norm_ctx_chars = norm_ctx.chars().count();
-            let norm_tgt_chars = norm_tgt.chars().count();
-            let (norm_stripped, norm_map) = normalize_with_map(&stripped_lower);
+        // Fuzzy: strip stray markers, collapse whitespace, try both separators
+        let norm_ctx = normalize_for_fuzzy(strip_trailing_table_pipe(&ctx));
+        // The separator loop below supplies any space between context and target.
+        let norm_ctx = norm_ctx.trim_end().to_string();
+        let norm_tgt = normalize_for_fuzzy(strip_leading_table_pipe(&tgt));
+        let norm_ctx_chars = norm_ctx.chars().count();
+        let norm_tgt_chars = norm_tgt.chars().count();
+        let (norm_stripped, norm_map) = normalize_with_map(&stripped_lower);
 
-            for sep in &["", " "] {
-                let needle = format!("{}{}{}", norm_ctx, sep, norm_tgt);
-                if let Some(norm_byte) = norm_stripped.find(&needle) {
-                    let norm_ci = norm_stripped[..norm_byte].chars().count();
-                    let norm_from = norm_ci + norm_ctx_chars + sep.len();
-                    let norm_to = norm_from + norm_tgt_chars;
-                    if let Some(&from_ci) = norm_map.get(norm_from) {
-                        let to_ci = norm_map.get(norm_to).copied().unwrap_or_else(|| stripped_doc.chars().count());
-                        return Some((from_ci, to_ci));
-                    }
+        for sep in &["", " "] {
+            let needle = format!("{norm_ctx}{sep}{norm_tgt}");
+            if let Some(norm_byte) = norm_stripped.find(&needle) {
+                let norm_ci = norm_stripped[..norm_byte].chars().count();
+                let norm_from = norm_ci + norm_ctx_chars + sep.len();
+                let norm_to = norm_from + norm_tgt_chars;
+                if let Some(&from_ci) = norm_map.get(norm_from) {
+                    let to_ci = norm_map.get(norm_to).copied().unwrap_or_else(|| stripped_doc.chars().count());
+                    return Some((from_ci, to_ci));
                 }
             }
+        }
 
-            None
+        None
+    } else {
+        if let Some(b) = stripped_lower.find(&ctx) {
+            let end_ci = byte_to_char(b) + ctx_chars;
+            return Some((end_ci, end_ci));
         }
-        None => {
-            if let Some(b) = stripped_lower.find(&ctx) {
-                let end_ci = byte_to_char(b) + ctx_chars;
-                return Some((end_ci, end_ci));
-            }
-            // Fuzzy fallback: handles padding spaces in table rows, etc.
-            let norm_ctx = normalize_for_fuzzy(&ctx);
-            let norm_ctx_chars = norm_ctx.chars().count();
-            let (norm_stripped, norm_map) = normalize_with_map(&stripped_lower);
-            if let Some(norm_byte) = norm_stripped.find(&norm_ctx) {
-                let norm_ci = norm_stripped[..norm_byte].chars().count();
-                let norm_end = norm_ci + norm_ctx_chars;
-                let end_ci = norm_map.get(norm_end).copied().unwrap_or_else(|| stripped_doc.chars().count());
-                return Some((end_ci, end_ci));
-            }
-            None
+        // Fuzzy fallback: handles padding spaces in table rows, etc.
+        let norm_ctx = normalize_for_fuzzy(&ctx);
+        let norm_ctx_chars = norm_ctx.chars().count();
+        let (norm_stripped, norm_map) = normalize_with_map(&stripped_lower);
+        if let Some(norm_byte) = norm_stripped.find(&norm_ctx) {
+            let norm_ci = norm_stripped[..norm_byte].chars().count();
+            let norm_end = norm_ci + norm_ctx_chars;
+            let end_ci = norm_map.get(norm_end).copied().unwrap_or_else(|| stripped_doc.chars().count());
+            return Some((end_ci, end_ci));
         }
+        None
     }
 }
 
 /// Strips formatting markers and collapses whitespace runs to a single space.
 /// Strips a stray trailing "|" (and any padding space before it) — the
-/// closing pipe of a table row that ended up in context_before without the
-/// leading "|" strip_markdown needs to recognize it as table syntax in the
-/// first place. Leaves ordinary trailing whitespace (e.g. a context_before
+/// closing pipe of a table row that ended up in `context_before` without the
+/// leading "|" `strip_markdown` needs to recognize it as table syntax in the
+/// first place. Leaves ordinary trailing whitespace (e.g. a `context_before`
 /// ending "Some ") untouched — only strings that actually end in "|" are
 /// affected.
 fn strip_trailing_table_pipe(s: &str) -> &str {
@@ -1064,17 +1109,27 @@ fn normalize_with_map(s: &str) -> (String, Vec<usize>) {
     (norm, map)
 }
 
+/// What a `.folio` file holds.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Sidecar {
+    /// The format's version, 1.
     pub version: u32,
+    /// In the order they were written.
     pub annotations: Vec<Annotation>,
 }
 
 impl Sidecar {
+    /// A sidecar without annotations.
+    #[must_use]
     pub fn empty() -> Self {
         Self { version: 1, annotations: Vec::new() }
     }
 
+    /// Reads the sidecar at `path`.
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be read, is not a sidecar, or is of a version other than 1.
     pub fn load(path: &Path) -> anyhow::Result<Self> {
         let content = std::fs::read_to_string(path).map_err(|e| anyhow::anyhow!("cannot read {}: {}", path.display(), e))?;
         let sidecar: Self = serde_json::from_str(&content).map_err(|e| {
@@ -1084,9 +1139,9 @@ impl Sidecar {
             if line > 0 && line <= lines.len() {
                 let bad_line = lines[line - 1];
                 let caret = format!("{}^-- here", " ".repeat(col.saturating_sub(1)));
-                anyhow::anyhow!("invalid sidecar JSON: {}\n\n{:>4} | {}\n       {}", e, line, bad_line, caret)
+                anyhow::anyhow!("invalid sidecar JSON: {e}\n\n{line:>4} | {bad_line}\n       {caret}")
             } else {
-                anyhow::anyhow!("invalid sidecar JSON: {}", e)
+                anyhow::anyhow!("invalid sidecar JSON: {e}")
             }
         })?;
         if sidecar.version != 1 {
@@ -1095,12 +1150,17 @@ impl Sidecar {
         Ok(sidecar)
     }
 
+    /// Writes the sidecar to `path`, replacing the one there.
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be written.
     pub fn save(&self, path: &Path) -> anyhow::Result<()> {
+        static SAVES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let json = serde_json::to_string_pretty(self)?;
         // Write a temp file next to the target and rename it over, so the
         // macOS app never reads a half-written sidecar. The name is unique to
         // this save, so two writers (the CLI and the app) never share a temp file.
-        static SAVES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let mut tmp = path.as_os_str().to_owned();
         tmp.push(format!(".{}.{}.tmp", std::process::id(), SAVES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
         let tmp = std::path::PathBuf::from(tmp);
@@ -1123,17 +1183,20 @@ pub fn fresh_id(taken: impl Fn(&str) -> bool, prefix: &str) -> String {
     }
 }
 
-#[allow(dead_code)]
+/// A new annotation id: `ann_` and eight letters and digits.
+#[must_use]
 pub fn generate_id() -> String {
     let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().subsec_nanos();
     // mix with a counter using the thread id pointer as entropy
-    let ptr = &nanos as *const _ as u64;
-    let hash = nanos as u64 ^ (ptr.wrapping_mul(0x9e3779b97f4a7c15));
+    let ptr = &raw const nanos as u64;
+    let hash = u64::from(nanos) ^ (ptr.wrapping_mul(0x9e37_79b9_7f4a_7c15));
     let chars: Vec<char> = "abcdefghijklmnopqrstuvwxyz0123456789".chars().collect();
     let s: String = (0..8).map(|i| chars[((hash >> (i * 4)) & 0x1f) as usize % chars.len()]).collect();
-    format!("ann_{}", s)
+    format!("ann_{s}")
 }
 
+/// The time now in UTC, as `2026-01-01T10:00:00Z`.
+#[must_use]
 pub fn now_iso8601() -> String {
     // Simple ISO 8601 UTC timestamp without extra deps
     let secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
@@ -1143,15 +1206,15 @@ pub fn now_iso8601() -> String {
     let days = secs / 86400;
     // days since epoch → date (Gregorian, approximate but correct for recent dates)
     let (year, month, day) = days_to_ymd(days);
-    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", year, month, day, h, m, s)
+    format!("{year:04}-{month:02}-{day:02}T{h:02}:{m:02}:{s:02}Z")
 }
 
 fn days_to_ymd(days: u64) -> (u64, u64, u64) {
     // Algorithm: civil_from_days (Howard Hinnant)
-    let z = days + 719468;
-    let era = z / 146097;
-    let doe = z % 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
+    let z = days + 719_468;
+    let era = z / 146_097;
+    let doe = z % 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
     let y = yoe + era * 400;
     let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
     let mp = (5 * doy + 2) / 153;
@@ -1271,7 +1334,7 @@ mod tests {
             source: AnnotationSource::Agent,
             author: "test".into(),
             context_before: context_before.into(),
-            target: target.map(|s| s.into()),
+            target: target.map(Into::into),
             replacement: None,
             comment: None,
             created: "2026-01-01T00:00:00Z".into(),
@@ -1864,35 +1927,35 @@ mod tests {
         rendered_selection(doc, from, from + selected.encode_utf16().count())
     }
 
-    fn pair(target: &str, context: &str) -> Option<(String, String)> {
-        Some((target.to_string(), context.to_string()))
+    fn pair(target: &str, context: &str) -> (String, String) {
+        (target.to_string(), context.to_string())
     }
 
     #[test]
     fn rendered_selection_leaves_the_markdown_syntax_out() {
         let doc = "## Heading\n\nThe **target** sentence here.";
         // With or without the stars in the selection, and the heading marker is not in the context.
-        assert_eq!(select(doc, "**target**"), pair("target", "HeadingThe "));
-        assert_eq!(select(doc, "target"), pair("target", "HeadingThe "));
+        assert_eq!(select(doc, "**target**"), Some(pair("target", "HeadingThe ")));
+        assert_eq!(select(doc, "target"), Some(pair("target", "HeadingThe ")));
     }
 
     #[test]
     fn rendered_selection_context_is_at_most_30_characters() {
         let doc = format!("{} end", "x".repeat(50));
-        assert_eq!(select(&doc, "end"), pair("end", &format!("{} ", "x".repeat(29))));
+        assert_eq!(select(&doc, "end"), Some(pair("end", &format!("{} ", "x".repeat(29)))));
     }
 
     #[test]
     fn rendered_selection_counts_utf16_offsets() {
         // The emoji is two UTF-16 units but one char and four bytes.
         let doc = "Party 🎉 **time** is here";
-        assert_eq!(select(doc, "time"), pair("time", "Party 🎉 "));
+        assert_eq!(select(doc, "time"), Some(pair("time", "Party 🎉 ")));
     }
 
     #[test]
     fn rendered_selection_skips_code_blocks_in_the_context() {
         let doc = "Before.\n\n```\ncode\n```\n\nAfter text.";
-        assert_eq!(select(doc, "text"), pair("text", "Before.After "));
+        assert_eq!(select(doc, "text"), Some(pair("text", "Before.After ")));
         // Only code selected: no rendered text.
         assert_eq!(select(doc, "code\n"), None);
     }

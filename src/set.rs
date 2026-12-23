@@ -1,12 +1,18 @@
+//! Sets: named lists of files and folders reviewed together, each a JSON file in the config folder.
+
 use crate::location::{detect_root, folio_path_in, repo_identity};
 use crate::wiki::{default_tags, OpenTag, COLORS};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
+/// A file in the set.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SetFile {
+    /// Made from the path (`path_id`), so it stays the same.
     pub id: String,
+    /// Canonical.
     pub path: PathBuf,
+    /// The folder that holds the sidecars, when it is not the file's git root.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub root: Option<PathBuf>,
 }
@@ -14,7 +20,9 @@ pub struct SetFile {
 /// A folder in the set: its markdown files are part of the set, as they are on disk now.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SetFolder {
+    /// Made from the path (`path_id`), so it stays the same.
     pub id: String,
+    /// Canonical.
     pub path: PathBuf,
     /// Extensions (lower case, no dot) of reference files in the folder: listed by `folio set list --files`,
     /// never annotated or scanned.
@@ -22,10 +30,14 @@ pub struct SetFolder {
     pub references: Vec<String>,
 }
 
+/// A named set of files and folders, as its file holds it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Set {
+    /// 1, or 2 for a set with folders.
     pub version: u32,
+    /// In the order the sidebar lists them.
     pub files: Vec<SetFile>,
+    /// After the files, in the order they were added.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub folders: Vec<SetFolder>,
     /// The tags that make a task item an open one, with their labels and colours. A new set starts with the
@@ -35,6 +47,8 @@ pub struct Set {
 }
 
 impl Set {
+    /// A set with nothing in it and the default tags.
+    #[must_use]
     pub fn empty() -> Self {
         Self { version: 1, files: Vec::new(), folders: Vec::new(), tags: Some(default_tags()) }
     }
@@ -87,15 +101,21 @@ impl Set {
 
 /// Stable short id derived from the path (FNV-1a), so re-adding a file after
 /// removing it gives the same URL.
+#[must_use]
 pub fn path_id(path: &Path) -> String {
-    let mut hash: u64 = 0xcbf29ce484222325;
+    let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for b in path.to_string_lossy().bytes() {
-        hash ^= b as u64;
-        hash = hash.wrapping_mul(0x100000001b3);
+        hash ^= u64::from(b);
+        hash = hash.wrapping_mul(0x0100_0000_01b3);
     }
     format!("{:08x}", hash & 0xffff_ffff)
 }
 
+/// Folio's config folder: `FOLIO_CONFIG_DIR`, else `folio` in the system's place for config.
+///
+/// # Errors
+///
+/// When no variable names the folder and `HOME` is not set.
 pub fn config_dir() -> anyhow::Result<PathBuf> {
     if let Some(d) = std::env::var_os("FOLIO_CONFIG_DIR").filter(|d| !d.is_empty()) {
         return Ok(PathBuf::from(d));
@@ -120,16 +140,26 @@ fn validate_name(name: &str) -> anyhow::Result<()> {
     let ok =
         !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.') && !name.starts_with('.');
     if !ok {
-        anyhow::bail!("invalid set name '{}': use letters, digits, '-', '_' and '.'", name);
+        anyhow::bail!("invalid set name '{name}': use letters, digits, '-', '_' and '.'");
     }
     Ok(())
 }
 
+/// The file that holds the set `name`.
+///
+/// # Errors
+///
+/// When `name` is not valid for a set, or the config folder cannot be located.
 pub fn set_path(name: &str) -> anyhow::Result<PathBuf> {
     validate_name(name)?;
-    Ok(sets_dir()?.join(format!("{}.json", name)))
+    Ok(sets_dir()?.join(format!("{name}.json")))
 }
 
+/// Reads the set `name`.
+///
+/// # Errors
+///
+/// When there is no such set, or its file is not valid or is of a newer version.
 pub fn load(name: &str) -> anyhow::Result<Set> {
     let path = set_path(name)?;
     let content = std::fs::read_to_string(&path).map_err(|e| anyhow::anyhow!("cannot read set '{}' ({}): {}", name, path.display(), e))?;
@@ -140,6 +170,11 @@ pub fn load(name: &str) -> anyhow::Result<Set> {
     Ok(set)
 }
 
+/// Writes the set `name`, replacing the one there.
+///
+/// # Errors
+///
+/// When `name` is not valid for a set, or the file cannot be written.
 pub fn save(name: &str, set: &Set) -> anyhow::Result<()> {
     let path = set_path(name)?;
     if let Some(parent) = path.parent() {
@@ -161,18 +196,28 @@ pub fn save(name: &str, set: &Set) -> anyhow::Result<()> {
     Ok(())
 }
 
+/// Deletes the set `name`, never the files in it.
+///
+/// # Errors
+///
+/// When there is no such set, or its file cannot be deleted.
 pub fn delete(name: &str) -> anyhow::Result<()> {
     let path = set_path(name)?;
-    std::fs::remove_file(&path).map_err(|e| anyhow::anyhow!("cannot delete set '{}': {}", name, e))
+    std::fs::remove_file(&path).map_err(|e| anyhow::anyhow!("cannot delete set '{name}': {e}"))
 }
 
+/// The names of the sets there are, sorted.
+///
+/// # Errors
+///
+/// When the config folder cannot be located.
 pub fn list_names() -> anyhow::Result<Vec<String>> {
     let dir = sets_dir()?;
     let Ok(entries) = std::fs::read_dir(&dir) else {
         return Ok(Vec::new());
     };
     let mut names: Vec<String> = entries
-        .filter_map(|e| e.ok())
+        .filter_map(Result::ok)
         .filter_map(|e| {
             let p = e.path();
             if p.extension()? == "json" {
@@ -186,16 +231,20 @@ pub fn list_names() -> anyhow::Result<Vec<String>> {
     Ok(names)
 }
 
+/// The folder that holds the sidecar of `entry`: the root it names, else its git root.
+#[must_use]
 pub fn resolve_root(entry: &SetFile) -> PathBuf {
     entry.root.clone().unwrap_or_else(|| detect_root(&entry.path))
 }
 
 /// How a set file is shown and where its sidecar lives.
+#[derive(Debug)]
 pub struct Described {
     /// Path relative to the root.
     pub name: String,
     /// The repo's name, used to group files (the root's folder when it is not a checkout).
     pub group: String,
+    /// The file's sidecar.
     pub folio_path: PathBuf,
     /// Where the sidecars live. Worktrees of one repo share `group` but not `root`.
     pub root: PathBuf,
@@ -206,15 +255,17 @@ pub struct Described {
 }
 
 fn folder_name(path: &Path) -> String {
-    path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default()
+    path.file_name().map_or_default(|n| n.to_string_lossy().to_string())
 }
 
+/// How `entry` is shown, by its path in its repo.
+#[must_use]
 pub fn describe(entry: &SetFile) -> Described {
     let root = resolve_root(entry);
     let identity = repo_identity(&root);
     Described {
         name: entry.path.strip_prefix(&root).unwrap_or(&entry.path).to_string_lossy().to_string(),
-        group: identity.as_ref().map(|i| i.repo.clone()).unwrap_or_else(|| folder_name(&root)),
+        group: identity.as_ref().map_or_else(|| folder_name(&root), |i| i.repo.clone()),
         folio_path: folio_path_in(&root, &entry.path),
         branch: identity.as_ref().and_then(|i| i.branch.clone()),
         worktree: identity.is_some_and(|i| i.worktree),
@@ -225,6 +276,7 @@ pub fn describe(entry: &SetFile) -> Described {
 /// The markdown files in a set's folder, in the order the sidebar lists them: in each folder its
 /// files by name, then its subfolders by name. Hidden files and folders (`.git`, `.obsidian`,
 /// `.folio`) and `node_modules` are skipped, and links to folders are not followed.
+#[must_use]
 pub fn scan_folder(folder: &Path) -> Vec<PathBuf> {
     let mut found = Vec::new();
     scan_into(folder, &is_markdown, &mut found);
@@ -233,14 +285,15 @@ pub fn scan_folder(folder: &Path) -> Vec<PathBuf> {
 
 /// The reference files of a set folder (those with one of its `references` extensions), in the same order and
 /// with the same skip rules as `scan_folder`, plus Office lock files (`~$…`).
+#[must_use]
 pub fn reference_files(folder: &SetFolder) -> Vec<PathBuf> {
     let mut found = Vec::new();
     if folder.references.is_empty() {
         return found;
     }
     let wanted = |path: &Path| {
-        let name = path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default();
-        let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+        let name = path.file_name().map_or_default(|n| n.to_string_lossy().to_string());
+        let ext = path.extension().map_or_default(|e| e.to_string_lossy().to_lowercase());
         !name.starts_with("~$") && folder.references.contains(&ext)
     };
     scan_into(&folder.path, &wanted, &mut found);
@@ -251,7 +304,7 @@ fn scan_into(dir: &Path, wanted: &dyn Fn(&Path) -> bool, found: &mut Vec<PathBuf
     let Ok(entries) = std::fs::read_dir(dir) else { return };
     let mut files = Vec::new();
     let mut dirs = Vec::new();
-    for entry in entries.filter_map(|e| e.ok()) {
+    for entry in entries.filter_map(Result::ok) {
         let name = entry.file_name().to_string_lossy().to_string();
         if name.starts_with('.') || name == "node_modules" {
             continue;
@@ -279,16 +332,20 @@ fn is_markdown(path: &Path) -> bool {
 /// A file found in a set's folder: shown by its path in the folder, under the folder's name.
 /// Its sidecar follows the same rule as everywhere else (`detect_root`), so the CLI run on the
 /// file writes where the app reads.
+#[derive(Debug)]
 pub struct FolderFile {
     /// Distinct from the ids of the set's files, so a file that is both is two entries.
     pub id: String,
+    /// The file.
     pub path: PathBuf,
+    /// How it is shown.
     pub described: Described,
 }
 
 /// The markdown files of `folder` among `paths` (those the app knows are there, from watching the folder), in
 /// the order `scan_folder` lists them, so the folder is not walked again. Only paths in the folder count, by the
 /// scan's rules (markdown, nothing under a hidden folder or `node_modules`), each once.
+#[must_use]
 pub fn known_files(folder: &Path, paths: &[PathBuf]) -> Vec<PathBuf> {
     // In each folder its files before its subfolders, each by name: a file's place is the names of the folders
     // down to it, then its own, a file before any folder at the same level.
@@ -309,11 +366,13 @@ pub fn known_files(folder: &Path, paths: &[PathBuf]) -> Vec<PathBuf> {
 }
 
 /// The markdown files of `folder` as they are on disk now.
+#[must_use]
 pub fn folder_files(folder: &SetFolder) -> Vec<FolderFile> {
     described_folder_files(folder, scan_folder(&folder.path))
 }
 
 /// `paths`, files in `folder`, as the set lists them.
+#[must_use]
 pub fn described_folder_files(folder: &SetFolder, paths: Vec<PathBuf>) -> Vec<FolderFile> {
     let group = folder_name(&folder.path);
     paths
@@ -341,11 +400,15 @@ pub fn described_folder_files(folder: &SetFolder, paths: Vec<PathBuf>) -> Vec<Fo
 /// are ignored; one already there only changes colour, when one is given). Returns the tags it has now. A
 /// name with a character other than a letter, digit, `-` or `_`, or a colour not in `COLORS`, fails before
 /// anything is saved.
+///
+/// # Errors
+///
+/// When a tag or a colour is not valid, or the set cannot be read or written.
 pub fn change_tags(name: &str, add: &[String], remove: &[String]) -> anyhow::Result<Vec<OpenTag>> {
     fn clean(tag: &str) -> anyhow::Result<String> {
         let tag = tag.trim().trim_start_matches('#').to_lowercase();
         if tag.is_empty() || !tag.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_') {
-            anyhow::bail!("invalid tag '{}': use letters, digits, '-' and '_'", tag);
+            anyhow::bail!("invalid tag '{tag}': use letters, digits, '-' and '_'");
         }
         Ok(tag)
     }
@@ -377,6 +440,10 @@ pub fn change_tags(name: &str, add: &[String], remove: &[String]) -> anyhow::Res
 
 /// Add folders to the set `name`, creating it if needed. A missing path or one that is not a
 /// folder fails before anything is saved.
+///
+/// # Errors
+///
+/// When a path is missing or is not a folder, or the set cannot be read or written.
 pub fn add_folders(name: &str, folders: &[PathBuf]) -> anyhow::Result<AddOutcome> {
     // As in `add_files`: only a set that does not exist yet starts empty.
     let mut current = if set_path(name)?.exists() { load(name)? } else { Set::empty() };
@@ -410,6 +477,10 @@ fn clean_extensions(list: &[String]) -> anyhow::Result<Vec<String>> {
 }
 
 /// Add and remove reference extensions of the folder `folder` in the set `name`. Returns the ones it has now.
+///
+/// # Errors
+///
+/// When `folder` is not in the set, an extension is not valid, or the set cannot be read or written.
 pub fn change_references(name: &str, folder: &Path, add: &[String], remove: &[String]) -> anyhow::Result<Vec<String>> {
     let (add, remove) = (clean_extensions(add)?, clean_extensions(remove)?);
     let mut current = load(name)?;
@@ -430,14 +501,21 @@ pub fn change_references(name: &str, folder: &Path, add: &[String], remove: &[St
     Ok(now)
 }
 
-/// What `add_files` did with each path.
+/// What `add_files` and `add_folders` did with each path.
+#[derive(Debug)]
 pub struct AddOutcome {
+    /// Added now.
     pub added: Vec<PathBuf>,
+    /// In the set before.
     pub already: Vec<PathBuf>,
 }
 
 /// Add files to the set `name`, creating it if needed. Paths are canonicalised; a
 /// missing or non-file path fails before anything is saved.
+///
+/// # Errors
+///
+/// When `root` or a path is missing, a path is not a file, or the set cannot be read or written.
 pub fn add_files(name: &str, files: &[PathBuf], root: Option<&Path>) -> anyhow::Result<AddOutcome> {
     let root = match root {
         Some(r) => Some(dunce::canonicalize(r).map_err(|e| anyhow::anyhow!("cannot read root {}: {}", r.display(), e))?),
@@ -463,6 +541,10 @@ pub fn add_files(name: &str, files: &[PathBuf], root: Option<&Path>) -> anyhow::
 }
 
 /// Remove files or folders from the set `name`; a path that is not in it is an error.
+///
+/// # Errors
+///
+/// When a path is not in the set, or the set cannot be read or written.
 pub fn remove_files(name: &str, files: &[PathBuf]) -> anyhow::Result<Vec<PathBuf>> {
     let mut current = load(name)?;
     let mut removed = Vec::new();
@@ -496,10 +578,14 @@ fn moved_group_order(groups: &[String], group: &str, to: usize) -> Option<Vec<us
 
 /// Moves the files of `group` (a root folder name, as `describe` gives it) to place `to` among
 /// the set's groups; `to` past the end puts them last.
+///
+/// # Errors
+///
+/// When no file is in `group`, or the set cannot be read or written.
 pub fn move_group(name: &str, group: &str, to: usize) -> anyhow::Result<()> {
     let mut current = load(name)?;
     let groups: Vec<String> = current.files.iter().map(|f| describe(f).group).collect();
-    let order = moved_group_order(&groups, group, to).ok_or_else(|| anyhow::anyhow!("no files of {} in set {}", group, name))?;
+    let order = moved_group_order(&groups, group, to).ok_or_else(|| anyhow::anyhow!("no files of {group} in set {name}"))?;
     current.files = order.into_iter().map(|i| current.files[i].clone()).collect();
     save(name, &current)
 }
@@ -544,11 +630,11 @@ mod tests {
 
     #[test]
     fn save_load_delete_round_trip() {
-        let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let tmp = temp_dir("cfg");
         std::env::set_var("FOLIO_CONFIG_DIR", &tmp);
 
-        assert!(list_names().unwrap().is_empty());
+        assert_eq!(list_names().unwrap(), Vec::<String>::new());
         let mut set = Set::empty();
         set.add(PathBuf::from("/a/x.md"), None);
         set.add(PathBuf::from("/b/y.md"), Some(PathBuf::from("/b")));
@@ -567,7 +653,7 @@ mod tests {
 
     #[test]
     fn a_new_set_lists_the_default_tags_and_they_can_be_changed() {
-        let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let tmp = temp_dir("tags");
         std::env::set_var("FOLIO_CONFIG_DIR", &tmp);
         save("demo", &Set::empty()).unwrap();
@@ -592,7 +678,7 @@ mod tests {
 
     #[test]
     fn save_replaces_the_set_and_leaves_no_temp_file() {
-        let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let tmp = temp_dir("saveatomic");
         std::env::set_var("FOLIO_CONFIG_DIR", &tmp);
         let mut set = Set::empty();
@@ -609,16 +695,16 @@ mod tests {
 
     #[test]
     fn add_files_reports_duplicates_and_saves_nothing_on_a_bad_path() {
-        let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let tmp = temp_dir("addfiles");
         std::env::set_var("FOLIO_CONFIG_DIR", tmp.join("cfg"));
         let a = tmp.join("a.md");
         std::fs::write(&a, "# a\n").unwrap();
 
-        let first = add_files("s", &[a.clone()], None).unwrap();
+        let first = add_files("s", std::slice::from_ref(&a), None).unwrap();
         assert_eq!(first.added, vec![a.clone()]);
-        let again = add_files("s", &[a.clone()], None).unwrap();
-        assert!(again.added.is_empty());
+        let again = add_files("s", std::slice::from_ref(&a), None).unwrap();
+        assert_eq!(again.added, Vec::<PathBuf>::new());
         assert_eq!(again.already, vec![a.clone()]);
 
         // A missing file and a folder both fail, and the good file before them is not saved.
@@ -635,12 +721,12 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn windows_paths_are_kept_without_the_verbatim_prefix() {
-        let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let tmp = temp_dir("verbatim");
         std::env::set_var("FOLIO_CONFIG_DIR", tmp.join("cfg"));
         let a = tmp.join("a.md");
         std::fs::write(&a, "# a\n").unwrap();
-        add_files("s", &[a.clone()], Some(&tmp)).unwrap();
+        add_files("s", std::slice::from_ref(&a), Some(&tmp)).unwrap();
         let entry = &load("s").unwrap().files[0];
         for path in [&entry.path, entry.root.as_ref().unwrap(), &describe(entry).folio_path] {
             assert!(!path.to_string_lossy().starts_with(r"\\?\"), "{}", path.display());
@@ -651,26 +737,26 @@ mod tests {
 
     #[test]
     fn remove_files_fails_for_a_file_not_in_the_set_and_saves_nothing() {
-        let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let tmp = temp_dir("rmfiles");
         std::env::set_var("FOLIO_CONFIG_DIR", tmp.join("cfg"));
         let a = tmp.join("a.md");
         std::fs::write(&a, "# a\n").unwrap();
-        add_files("s", &[a.clone()], None).unwrap();
+        add_files("s", std::slice::from_ref(&a), None).unwrap();
 
         assert!(remove_files("s", &[a.clone(), tmp.join("other.md")]).is_err());
         assert_eq!(load("s").unwrap().files.len(), 1);
 
         // A file deleted from disk can still be removed by the path it was added with.
         std::fs::remove_file(&a).unwrap();
-        assert_eq!(remove_files("s", &[a.clone()]).unwrap(), vec![a]);
+        assert_eq!(remove_files("s", std::slice::from_ref(&a)).unwrap(), vec![a]);
         assert!(load("s").unwrap().files.is_empty());
         std::env::remove_var("FOLIO_CONFIG_DIR");
     }
 
     #[test]
     fn folders_are_kept_once_and_make_the_set_version_2() {
-        let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let tmp = temp_dir("folders");
         std::env::set_var("FOLIO_CONFIG_DIR", tmp.join("cfg"));
         let wiki = tmp.join("wiki");
@@ -682,15 +768,15 @@ mod tests {
         let raw = std::fs::read_to_string(set_path("s").unwrap()).unwrap();
         assert!(raw.contains("\"version\": 1") && !raw.contains("folders"), "{raw}");
 
-        let outcome = add_folders("s", &[wiki.clone()]).unwrap();
+        let outcome = add_folders("s", std::slice::from_ref(&wiki)).unwrap();
         assert_eq!(outcome.added, vec![wiki.clone()]);
-        assert_eq!(add_folders("s", &[wiki.clone()]).unwrap().already, vec![wiki.clone()]);
+        assert_eq!(add_folders("s", std::slice::from_ref(&wiki)).unwrap().already, vec![wiki.clone()]);
         let raw = std::fs::read_to_string(set_path("s").unwrap()).unwrap();
         assert!(raw.contains("\"version\": 2"), "{raw}");
         assert_eq!(load("s").unwrap().folders.len(), 1);
 
-        assert!(add_folders("s", &[note.clone()]).err().unwrap().to_string().contains("is not a folder"));
-        assert_eq!(remove_files("s", &[wiki.clone()]).unwrap(), vec![wiki]);
+        assert!(add_folders("s", std::slice::from_ref(&note)).err().unwrap().to_string().contains("is not a folder"));
+        assert_eq!(remove_files("s", std::slice::from_ref(&wiki)).unwrap(), vec![wiki]);
         let raw = std::fs::read_to_string(set_path("s").unwrap()).unwrap();
         assert!(raw.contains("\"version\": 1"), "{raw}");
         std::env::remove_var("FOLIO_CONFIG_DIR");
@@ -761,7 +847,7 @@ mod tests {
 
     #[test]
     fn reference_files_follow_the_scan_rules_and_the_folders_extensions() {
-        let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let tmp = temp_dir("references");
         std::env::set_var("FOLIO_CONFIG_DIR", &tmp);
         let wiki = tmp.join("wiki");
@@ -773,9 +859,9 @@ mod tests {
         {
             std::fs::write(wiki.join(file), "").unwrap();
         }
-        add_folders("s", &[wiki.clone()]).unwrap();
+        add_folders("s", std::slice::from_ref(&wiki)).unwrap();
         let folder = || load("s").unwrap().folders.remove(0);
-        assert!(reference_files(&folder()).is_empty());
+        assert_eq!(reference_files(&folder()), Vec::<PathBuf>::new());
         let names = |f: &SetFolder| -> Vec<String> {
             reference_files(f)
                 .iter()
@@ -795,7 +881,7 @@ mod tests {
 
     #[test]
     fn load_rejects_an_unsupported_version() {
-        let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let tmp = temp_dir("version");
         std::env::set_var("FOLIO_CONFIG_DIR", &tmp);
         std::fs::create_dir_all(tmp.join("sets")).unwrap();
@@ -807,7 +893,7 @@ mod tests {
 
     #[test]
     fn list_names_is_sorted_and_skips_files_that_are_not_sets() {
-        let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let tmp = temp_dir("names");
         std::env::set_var("FOLIO_CONFIG_DIR", &tmp);
         save("zeta", &Set::empty()).unwrap();
@@ -819,7 +905,7 @@ mod tests {
 
     #[test]
     fn load_reports_a_malformed_set_file() {
-        let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let tmp = temp_dir("malformed");
         std::env::set_var("FOLIO_CONFIG_DIR", &tmp);
         std::fs::create_dir_all(tmp.join("sets")).unwrap();
@@ -831,7 +917,7 @@ mod tests {
 
     #[test]
     fn moving_a_group_keeps_its_files_together_and_in_order() {
-        let groups: Vec<String> = ["a", "b", "a", "c"].iter().map(|g| g.to_string()).collect();
+        let groups: Vec<String> = ["a", "b", "a", "c"].map(String::from).to_vec();
         assert_eq!(moved_group_order(&groups, "c", 0), Some(vec![3, 0, 2, 1]));
         assert_eq!(moved_group_order(&groups, "a", 1), Some(vec![1, 0, 2, 3]));
         assert_eq!(moved_group_order(&groups, "a", 99), Some(vec![1, 3, 0, 2]));
@@ -841,7 +927,7 @@ mod tests {
 
     #[test]
     fn move_group_saves_the_new_order() {
-        let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let tmp = temp_dir("movegroup");
         std::env::set_var("FOLIO_CONFIG_DIR", tmp.join("cfg"));
         let (a, b) = (tmp.join("ra/a.md"), tmp.join("rb/b.md"));
@@ -860,7 +946,7 @@ mod tests {
 
     #[test]
     fn add_files_does_not_overwrite_a_set_file_it_cannot_read() {
-        let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let tmp = temp_dir("keepbad");
         std::env::set_var("FOLIO_CONFIG_DIR", tmp.join("cfg"));
         let sets = tmp.join("cfg").join("sets");
@@ -876,7 +962,7 @@ mod tests {
 
     #[test]
     fn add_folders_does_not_overwrite_a_set_file_it_cannot_read() {
-        let _guard = ENV.lock().unwrap_or_else(|e| e.into_inner());
+        let _guard = ENV.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         let tmp = temp_dir("keepbadfolders");
         std::env::set_var("FOLIO_CONFIG_DIR", tmp.join("cfg"));
         let sets = tmp.join("cfg").join("sets");
@@ -886,7 +972,7 @@ mod tests {
         for (name, raw) in [("bad", "{ not json"), ("newer", r#"{"version":3,"files":[]}"#)] {
             let file = sets.join(format!("{name}.json"));
             std::fs::write(&file, raw).unwrap();
-            assert!(add_folders(name, &[wiki.clone()]).is_err());
+            assert!(add_folders(name, std::slice::from_ref(&wiki)).is_err());
             assert_eq!(std::fs::read_to_string(&file).unwrap(), raw);
         }
         std::env::remove_var("FOLIO_CONFIG_DIR");

@@ -1,3 +1,6 @@
+//! Folio's engine and CLI commands: annotations on a markdown file, kept in a sidecar beside it. The `folio` binary
+//! and the macOS app (through `ffi`) both use it.
+
 pub mod accept;
 pub mod changes;
 pub mod commands;

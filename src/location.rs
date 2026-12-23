@@ -17,6 +17,7 @@ pub(crate) fn absolute(file: &Path) -> PathBuf {
 /// `<root>/.folio/<file relative to root>.folio`, where `root` is the file's git root (or its
 /// own folder when there is none). Sets and the macOS app use the same rule, so every entry
 /// point finds the same sidecar wherever the command is run from.
+#[must_use]
 pub fn folio_path(file: &Path) -> PathBuf {
     let file = absolute(file);
     folio_path_in(&detect_root(&file), &file)
@@ -44,6 +45,7 @@ pub struct RepoIdentity {
 
 /// Reads `root`'s repo and branch from the files in `.git`, without running `git`. None when
 /// `root` is not a checkout (no `.git`).
+#[must_use]
 pub fn repo_identity(root: &Path) -> Option<RepoIdentity> {
     let dot_git = root.join(".git");
     let git_dir = if dot_git.is_dir() {
@@ -62,7 +64,7 @@ pub fn repo_identity(root: &Path) -> Option<RepoIdentity> {
     // A linked worktree's git directory names the shared one in `commondir`.
     let common = std::fs::read_to_string(git_dir.join("commondir")).ok().map(|text| git_dir.join(text.trim()));
     let worktree = common.is_some();
-    let common = common.map(|c| dunce::canonicalize(&c).unwrap_or(c)).unwrap_or_else(|| git_dir.clone());
+    let common = common.map_or_else(|| git_dir.clone(), |c| dunce::canonicalize(&c).unwrap_or(c));
 
     let branch = std::fs::read_to_string(git_dir.join("HEAD")).ok().and_then(|head| {
         let head = head.trim();
@@ -114,6 +116,7 @@ fn repo_from_url(url: &str) -> Option<String> {
 /// `<root>/.folio/<file relative to root>.folio` — what `folio annotate` writes
 /// when run from `root`. Files outside `root` fall back to their absolute path
 /// under `.folio/`, like `folio_path`.
+#[must_use]
 pub fn folio_path_in(root: &Path, file: &Path) -> PathBuf {
     // Without its root (`/`, or `C:\` on Windows), or joining it would replace `root`.
     let relative: PathBuf = match file.strip_prefix(root) {
@@ -122,8 +125,8 @@ pub fn folio_path_in(root: &Path, file: &Path) -> PathBuf {
     };
     let dir = relative.parent().unwrap_or(Path::new(""));
     // A path with no file name (`/`, or one ending in `..`) must not panic the MCP server.
-    let name = relative.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
-    root.join(".folio").join(dir).join(format!("{}.folio", name))
+    let name = relative.file_name().map_or_default(|n| n.to_string_lossy());
+    root.join(".folio").join(dir).join(format!("{name}.folio"))
 }
 
 #[cfg(test)]

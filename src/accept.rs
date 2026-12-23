@@ -6,6 +6,10 @@ use crate::sidecar::{now_iso8601, AnnotationKind, ResolvedAs, Sidecar};
 /// Anchor each annotation against `doc` and return the `(start, end, replacement)`
 /// edits that accepting them implies. Comment/highlight produce no edit. Anchors
 /// are all resolved against the untouched doc before anything is applied.
+///
+/// # Errors
+///
+/// When an annotation does not anchor in `doc`, or two of the edits overlap.
 pub fn compute_ops(doc: &str, sidecar: &Sidecar, indices: &[usize]) -> Result<Vec<(usize, usize, String)>, String> {
     // A file with Windows line endings keeps them: line breaks in a replacement are written as "\r\n".
     let crlf = doc.contains("\r\n");
@@ -44,6 +48,7 @@ pub fn compute_ops(doc: &str, sidecar: &Sidecar, indices: &[usize]) -> Result<Ve
 /// Apply edits in reverse order so earlier byte offsets stay valid. An insert where a
 /// replace starts goes in after the replace, so it lands before the replacement; inserts
 /// at the same place keep their order.
+#[must_use]
 pub fn apply_ops(doc: &str, mut ops: Vec<(usize, usize, String)>) -> String {
     let mut new_doc = doc.to_string();
     ops.sort_by_key(|op| (op.0, op.1));
@@ -53,6 +58,7 @@ pub fn apply_ops(doc: &str, mut ops: Vec<(usize, usize, String)>) -> String {
     new_doc
 }
 
+/// Marks the annotations at `indices` accepted (a comment dismissed), now.
 pub fn mark_accepted(sidecar: &mut Sidecar, indices: &[usize]) {
     let now = now_iso8601();
     for &idx in indices {
