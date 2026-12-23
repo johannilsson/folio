@@ -1,0 +1,4 @@
+# Commits that only format code, for `git blame` to pass over (see docs/development.md).
+
+# Format the Rust code with rustfmt, on a pinned toolchain
+7e32b4845e5ed42518aaf0f1856634f925ff52e5
