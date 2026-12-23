@@ -1126,7 +1126,7 @@ final class PreviewView: NSView, AnnotationSurface {
         (textView.frame.minX + Self.insets.width + side, max(100, containerWidth - 2 * side))
     }
 
-    func flashAfterReload(_ text: String) {
+    func flashAfterReload(_ text: String?) {
         flash = text
     }
 

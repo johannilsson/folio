@@ -34,7 +34,7 @@
       Ctl->>Card: frames from CardLayout
   ```
 
-  Accept is the same, through `Document.accept` (`Rust.accept`), which also writes the patched markdown.
+  Accept is the same, through `Document.accept` (`Rust.accept`), which also writes the patched markdown. The toast says "Accepted" only once that has succeeded; a refusal is shown as an alert instead.
 - **An agent's write** comes in through the poller. It drops the undo history, which no longer matches:
 
   ```mermaid

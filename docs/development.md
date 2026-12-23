@@ -24,6 +24,8 @@ swift run --package-path macos Folio notes.md
 
 **A stale `libfolio.a`** shows up only as a bare "linker command failed" from `swift build`. Run `cargo build --release` again.
 
+`git blame` passes over the commits listed in `.git-blame-ignore-revs` (only formatting) on GitHub. For the same locally, run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once in your checkout.
+
 ## Tests
 
 ```bash

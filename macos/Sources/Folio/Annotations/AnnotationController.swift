@@ -1207,16 +1207,20 @@ final class AnnotationController {
 
     private func accept(_ id: String) {
         guard let annotation = store.annotation(id) else { return }
-        if annotation.kind == .replace || annotation.kind == .insert, let text = annotation.replacement {
-            // The text changes only once the reloaded document arrives; the surface waits for it to flash.
-            surface.flashAfterReload(text)
-        }
-        showToast("Accepted \(annotation.kind.name)")
         // Pending edits are saved first, so accepting patches the text as it is on screen.
         surface.flush()
         accepting.insert(id)
         defer { accepting.remove(id) }
-        do { try store.accept(id) } catch { fail(error) }
+        // The text changes only once the reloaded document arrives; the surface waits for it to flash.
+        let putsIn = annotation.kind == .replace || annotation.kind == .insert
+        surface.flashAfterReload(putsIn ? annotation.replacement : nil)
+        do {
+            try store.accept(id)
+            showToast("Accepted \(annotation.kind.name)")
+        } catch {
+            surface.flashAfterReload(nil)
+            fail(error)
+        }
     }
 
     private func resolve(_ id: String) {
