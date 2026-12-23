@@ -13,7 +13,7 @@ disabled_rules:
   - opening_brace
   - trailing_comma
   # The windows and the text views are large, and keep their state private by being in one file.
-  - file_length
+  # file_length, below, only stops them from growing on.
   - type_body_length
   # `String(decoding:as:)` is for bytes known to be UTF-8, which is what libfolio and JSONEncoder give.
   - optional_data_string_conversion
@@ -43,6 +43,9 @@ cyclomatic_complexity:
   warning: 20
 empty_count:
   only_after_dot: true
+file_length:
+  warning: 1500
+  error: 1500
 function_body_length:
   warning: 100
 function_parameter_count:
@@ -52,3 +55,78 @@ identifier_name:
   min_length: 1
 nesting:
   type_level: 2
+
+# Where code goes: docs/architecture/app-layers.md, which says where to put what one of these stops.
+custom_rules:
+  bridge_import:
+    name: "libfolio outside the bridge"
+    regex: '\bimport\s+CFolio\b'
+    excluded: 'Sources/FolioKit/Rust\.swift'
+    message: "Call libfolio through Rust.swift."
+    severity: error
+  foliokit_effects:
+    name: "Side effect in FolioKit"
+    regex: '\b(FileManager|FileHandle|UserDefaults|Process|Pipe|NotificationCenter|DispatchQueue|Timer|URLSession)\b|\bTask\s*(\{|\.)|\bDate\(\)|\bDate\.now\b|@MainActor\b'
+    included: 'Sources/FolioKit/.*\.swift'
+    excluded_match_kinds: &text [comment, comment.mark, comment.url, doccomment, doccomment.field, string]
+    message: "FolioKit works on the values it is given. Do this in the app and pass the result in, the time included."
+    severity: error
+  foliokit_views:
+    name: "View in FolioKit"
+    regex: '\bNS(View|Window|Panel|Application|App|Responder|Control|Button|TextField|TextView|Menu|MenuItem|Alert|Pasteboard|Workspace|Screen|ViewController|WindowController|Document|DocumentController)\b'
+    included: 'Sources/FolioKit/.*\.swift'
+    excluded_match_kinds: *text
+    message: "FolioKit has no views or windows. Decide here, and draw in the app."
+    severity: error
+  json_dictionary:
+    name: "JSON as dictionaries"
+    regex: '\bJSONSerialization\b'
+    included: 'Sources/.*\.swift'
+    excluded: 'Sources/(FolioKit/Rust|Folio/AppServer|Folio/Annotations/AnnotationStore|Folio/SelfTest/.*)\.swift'
+    excluded_match_kinds: *text
+    message: "Decode with Codable. A sidecar is read with Sidecar.parse, and what libfolio returns in Rust.swift."
+    severity: error
+  posted_notification:
+    name: "Posted notification"
+    regex: '\bNotificationCenter\.default\.post\b'
+    included: 'Sources/.*\.swift'
+    excluded_match_kinds: *text
+    message: "Tell the owner through a closure it was given, so a reader can find who listens."
+    severity: error
+  shared_instance:
+    name: "Shared instance"
+    regex: '\bstatic\s+(let|var)\s+shared\b'
+    included: 'Sources/.*\.swift'
+    message: "Pass it in. If there can only be one in the app, silence this with the reason."
+    severity: error
+  surface_uses_other_surface:
+    name: "Surface that knows the other one"
+    regex: '\b(PreviewView|PreviewTextView|SourceEditorView|SourceTextView|LineNumberView|TableScroller)\b'
+    included: 'Sources/Folio/Annotations/.*\.swift'
+    # The controller holds both, to switch between them.
+    excluded: 'Sources/Folio/Annotations/AnnotationController\.swift'
+    excluded_match_kinds: *text
+    message: "What both modes share does not know either of them. Ask through AnnotationSurface."
+    severity: error
+  preview_uses_source:
+    name: "Preview that knows the source"
+    regex: '\b(SourceEditorView|SourceTextView|LineNumberView|TableScroller)\b'
+    included: 'Sources/Folio/Preview/.*\.swift'
+    excluded_match_kinds: *text
+    message: "Both modes need it: put the rule in FolioKit, or the AppKit code in Annotations/."
+    severity: error
+  source_uses_preview:
+    name: "Source that knows the preview"
+    regex: '\b(PreviewView|PreviewTextView)\b'
+    included: 'Sources/Folio/Source/.*\.swift'
+    excluded_match_kinds: *text
+    message: "Both modes need it: put the rule in FolioKit, or the AppKit code in Annotations/."
+    severity: error
+  view_uses_window:
+    name: "View that knows its window"
+    regex: '\b(AppDelegate|AppServer|EditorWindowController|FolioWindowController|SetWindowController|Workspace|AnnotationStore|RecentFiles)\b'
+    included: 'Sources/Folio/(Annotations|Preview|Source)/.*\.swift'
+    excluded: 'Sources/Folio/Annotations/(AnnotationController|AnnotationStore)\.swift'
+    excluded_match_kinds: *text
+    message: "A view is given what it shows, and reports through a closure."
+    severity: error

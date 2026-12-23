@@ -44,7 +44,7 @@ macos/.build/debug/Folio --self-test --only wiki,sets macos/selftest.md   # only
 - **CI** uses `--changed` for a pull request, and everything on `main` and for a pull request with the `pictures` label. What a narrowed run misses (a change in one area breaking a check of another) is caught on `main`.
 - The first window's areas run in order on one document. If an area fails alone and passes in the full run, it relies on one before it: run both.
 
-Which kind of test a rule gets depends on its layer ([where Swift code goes](architecture/app-layers.md), rule 8):
+Which kind of test a rule gets depends on its layer ([where code goes](architecture/app-layers.md#tests)):
 
 - **A logic or layout rule** gets a unit test in `macos/Tests/FolioKitTests/`.
 - **Wiring** gets a self-test check: windows, focus, files changing underneath, the CLI and MCP against the live app.

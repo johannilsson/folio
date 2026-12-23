@@ -7,6 +7,10 @@ import FolioKit
 /// position in the text is a position in the file) stays in the surfaces.
 @MainActor
 enum TextSurface {
+    /// The text column. A window wider than it leaves the rest at the sides, which only the preview's tables and
+    /// pictures use.
+    static let column: CGFloat = 760
+
     /// Where each annotation is in the markdown `text`, as UTF-16 ranges, found with the same matcher the CLI uses.
     static func anchor(_ pending: [Annotation], in text: String) -> [String: NSRange] {
         guard !pending.isEmpty else { return [:] }

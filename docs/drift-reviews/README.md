@@ -20,4 +20,5 @@ A weekly review of design drift and maintainability in Folio. Each run adds a da
 
 - Each review ranks at most 5 findings, and each finding says whether it is **small** or **needs design**.
 - Each small finding gets a `refactor-candidate` issue. Findings that need design stay on the review page.
+- A finding that comes back in another place means the architecture is unclear, not only the code. Fix [where code goes](../architecture/app-layers.md) in the same review: the line that was missing, or a check. A finding that is settled comes off its [Not there yet](../architecture/app-layers.md#not-there-yet) list.
 - A `refactor-candidate` issue is closed if it is no longer valid, or if nobody has touched it for three reviews.

@@ -206,7 +206,7 @@ Code and over MCP.
 
 ## How it is built
 
-Follows [where Swift code goes](../architecture/app-layers.md). The engine (`sidecar.rs`, `edit.rs`, `accept.rs`,
+Follows [where code goes](../architecture/app-layers.md). The engine (`sidecar.rs`, `edit.rs`, `accept.rs`,
 `location.rs`) gains only the repo-and-branch lookup; links and items are desktop code.
 
 ### Rust

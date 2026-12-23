@@ -2,7 +2,7 @@
 
 `macos/` is a SwiftPM package: AppKit windows, no server. The preview (`PreviewView`) and the source editor are native. `frontend/dist` is served at `folio://app/` to the hidden diagram page, the only web view. How to build and run it is in [development](../development.md).
 
-Where a new piece of Swift goes, and how it is tested: [where Swift code goes](app-layers.md).
+Where a new piece goes, who owns its state, and how it is tested: [where code goes](app-layers.md).
 
 ## Windows and documents
 
@@ -54,12 +54,12 @@ classDiagram
 
 What it may and may not hold:
 
-- It has no views, windows or app state.
+- It has no views, windows, files, clocks or threads. It has the types for state that has rules (`NavigationHistory`); the app keeps the values.
 - It may use AppKit types and produce styled attributed strings (fonts, system colours, the `folio…` attribute keys).
 - What is loaded or drawn (pictures, diagrams, code colours from the hidden page) stays in the app.
 - What the app uses from it is `public`.
 
-It also holds the process-level Rust calls (`mcpServe`, `appListen`, `mcpSnippets`, `connectMCP`). So the [layer rule](app-layers.md) is a convention inside FolioKit, not a package boundary: logic code does not call them.
+It also holds the process-level Rust calls (`mcpServe`, `appListen`, `mcpSnippets`, `connectMCP`). Logic code does not call them.
 
 ## The preview
 
@@ -85,7 +85,7 @@ See [the native preview](preview.md).
 In a file in a git repository, the gutter marks the lines that differ from the last commit, right of the line numbers: a green bar for lines added, a grey one (the label colour) for lines changed, and a short red dash between two lines where lines were taken out. The bars are 2 pt at half strength; the one that is hovered or open is at full strength, and open also 3 pt. A bar is drawn a line at a time with square ends, so that a run joins up, and two runs side by side have a 1 pt gap. The marks follow the typing. Go ▸ Next Change and Previous Change (⌥⌘↓, ⌥⌘↑) move the caret to them, round from the last to the first. The preview marks the same runs left of the text column, beside the rendered text of those lines, and Next and Previous Change work there too.
 
 - `LineChanges` in FolioKit is the rule: a line diff (Myers) of the committed text against the text now, which line a run shows on, where a deletion's wedge goes, and the next and previous run. `GitBinary` is where git is.
-- `CommittedText` (`Source/`) asks git for the file at HEAD (`git show HEAD:./<name>`) and for HEAD itself, off the main thread, and stops a git that hangs. A file outside a repository or not committed yet has no marks, nor does a Mac without git.
+- `CommittedText` (`Annotations/`) asks git for the file at HEAD (`git show HEAD:./<name>`) and for HEAD itself, off the main thread, and stops a git that hangs. A file outside a repository or not committed yet has no marks, nor does a Mac without git.
   - It never runs `/usr/bin/git`: without Apple's developer tools, that stand-in asks to install them. So Homebrew's git and the developer tools' or Xcode's own are used, and with none there are no marks.
 - `CommittedCopy` keeps the committed text and the commit it was read at, and reads it again only when HEAD has moved. The source and the preview each have one, as each loads its file on its own (`refreshCommitted`): when a file is loaded, on a change on disk, and when the window comes forward (`EditorWindowController.refreshCommitted`).
 - `SourceEditorView` works the changes out again each time the text is styled; `LineNumberView` draws the marks.
@@ -154,7 +154,7 @@ View ▸ Bigger Text (⌘+, and ⌘= unseen), Smaller Text (⌘−) and Actual S
 - `TextZoom` in FolioKit holds the rules: the levels the keys step through, how far a pinch goes for one step (`pinch`), and `apply`, which scales the fonts and paragraph styles of a built text. The builders stay at actual size: `PreviewBuilder.build(zoom:)` and `MarkdownHighlighter.apply(to:zoom:)` scale what they built. The characters do not change, so the preview's map to the file still holds.
 - `AppConfig.textZoom` keeps the choice in the defaults (`TextZoom`), always as one of the levels.
 - `EditorWindowController.setTextZoom` lays out every window again at the new size (`PreviewView.zoomChanged`, `SourceEditorView.zoomChanged`), each one staying about as far into its document. The pinch is `EditorWindowController.magnify(with:)`.
-- In the preview, the text column (`PreviewView.column`) and the pictures grow with the text. A picture is still never wider than the window.
+- In the preview, the text column (`TextSurface.column`) and the pictures grow with the text. A picture is still never wider than the window.
 
 ## Command palette
 

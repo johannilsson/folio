@@ -1,13 +1,13 @@
 # How the Swift code is written
 
-The code in `macos/` follows Apple's [API Design Guidelines](https://www.swift.org/documentation/api-design-guidelines/), as most Swift code does. [Where Swift code goes](app-layers.md) says which layer a piece belongs in.
+The code in `macos/` follows Apple's [API Design Guidelines](https://www.swift.org/documentation/api-design-guidelines/), as most Swift code does. [Where code goes](app-layers.md) says which layer a piece belongs in.
 
 ## Tools
 
 `verify.sh` runs both on a Mac, and fails on any report.
 
 - **`swift format`**, which comes with Xcode, decides the layout: its defaults, with 4 spaces and lines up to 120 characters (`macos/.swift-format`). To format, in `macos/`: `swift format -i --recursive Sources Tests Package.swift scripts`.
-- **SwiftLint** checks its default rules and a few common opt-in ones (`macos/.swiftlint.yml`). `scripts/swiftlint.sh` runs it, with the version pinned there.
+- **SwiftLint** checks its default rules a few common opt-in ones, and [where code goes](app-layers.md#what-is-checked) (`macos/.swiftlint.yml`). `scripts/swiftlint.sh` runs it, with the version pinned there.
 
 To silence a rule on one line, write `// swiftlint:disable:next <rule>` with the reason in a comment above it.
 

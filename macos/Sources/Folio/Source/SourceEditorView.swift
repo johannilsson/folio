@@ -830,7 +830,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     var inlineColumn: (left: CGFloat, width: CGFloat) {
         (
             textView.frame.minX + Self.insets.width,
-            max(100, min(PreviewView.column, textView.frame.width - 2 * Self.insets.width))
+            max(100, min(TextSurface.column, textView.frame.width - 2 * Self.insets.width))
         )
     }
 

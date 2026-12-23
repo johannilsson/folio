@@ -7,6 +7,8 @@ import WebKit
 /// strings and so on. Diagrams are drawn one at a time.
 @MainActor
 final class DiagramPage: NSObject, WKNavigationDelegate {
+    // One hidden web view for every window: loading the page takes longer than drawing with it.
+    // swiftlint:disable:next shared_instance
     static let shared = DiagramPage()
 
     private var webView: WKWebView?

@@ -27,13 +27,13 @@ flowchart LR
     app -->|"hidden web view"| page["Diagram page<br/>frontend/dist"]
 ```
 
-The app's side is on its own pages: [the macOS app](macos-app.md), [where Swift code goes](app-layers.md), [the preview](preview.md), [the annotation UI](annotation-ui.md).
+The app's side is on its own pages: [the macOS app](macos-app.md), [where code goes](app-layers.md), [the preview](preview.md), [the annotation UI](annotation-ui.md).
 
 ## Rust (`src/`)
 
 `main.rs` is the CLI entry point (clap). The modules below live in the `folio` library (`lib.rs`), which the binary and the macOS app both use. `cargo build` does not touch the frontend. How the code is written, and its lints: [rust-style](rust-style.md).
 
-Who uses whom (from the `use crate::…` lines). Arrows only point into the engine, never out of it:
+Who uses whom. Arrows only point into the engine, never out of it, and `tests/architecture.rs` checks them: a new arrow is a change there and here.
 
 ```mermaid
 flowchart TB
@@ -44,6 +44,7 @@ flowchart TB
         commands["commands/<br/>CLI subcommands"]
         set["set.rs"]
         wiki["wiki.rs"]
+        skill["skill.rs"]
     end
 
     subgraph engine["Engine: uses only itself"]
@@ -55,12 +56,11 @@ flowchart TB
         location["location.rs<br/>sidecar paths, repo identity"]
     end
 
-    ffi --> mcp & live & set & wiki
+    ffi --> mcp & live & set & wiki & skill
     mcp --> commands & live & set
-    live --> set
+    live & skill --> set
     commands --> set & wiki
     set --> wiki
-    wiki --> commands
     desktop --> engine
     accept & edit & changes --> sidecar
     sidecar & location --> file
@@ -68,7 +68,7 @@ flowchart TB
 
 ### The engine
 
-`sidecar.rs`, `edit.rs`, `accept.rs`, `changes.rs`, `location.rs` and `file.rs` use only each other: no CLI, MCP, sets, config folder or launching processes, so the engine could serve another app (a mobile one, say). The build does not enforce this; keep it that way by convention.
+`sidecar.rs`, `edit.rs`, `accept.rs`, `changes.rs`, `location.rs` and `file.rs` use only each other: no CLI, MCP, sets, config folder or launching processes, so the engine could serve another app (a mobile one, say). `tests/architecture.rs` checks this.
 
 - `sidecar.rs`: the Annotation and Sidecar types and the [anchoring](../reference/sidecar-format.md#anchoring) algorithm.
 - `edit.rs`: the editor's actions on a sidecar (resolve, add comment, reply, edit comment, restore for undo). They are applied to what is on disk so an agent's concurrent writes survive. A comment or reply with no text is refused here, so every entry point gets the same rule. The app's `AnnotationStore` calls it through `folio_edit`.
