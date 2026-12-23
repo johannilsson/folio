@@ -43,7 +43,8 @@ struct ChangeExplanations {
     func state(of run: PreviewChanges.Run, in markdown: String) -> ChangeAnchor.State {
         switch run.state {
         case .unreviewed: return .unreviewed
-        case .accepted(let edit): return .accepted(by: edit < accepted.count ? accepted[edit].annotation.author : "an agent")
+        case .accepted(let edit):
+            return .accepted(by: edit < accepted.count ? accepted[edit].annotation.author : "an agent")
         case .reviewed: return .reviewed(mark: markID(of: run, in: markdown))
         }
     }

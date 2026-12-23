@@ -47,8 +47,14 @@ import Testing
 
     // MARK: inline
 
-    func inline(_ end: Int?, bottom: CGFloat = 100, next: CGFloat = 110, order: Int = 0, height: CGFloat = 50) -> CardLayout.InlineCard {
-        CardLayout.InlineCard(row: end.map { CardLayout.Row(end: $0, bottom: bottom, next: next) }, order: order, height: height)
+    func inline(_ end: Int?, bottom: CGFloat = 100, next: CGFloat = 110, order: Int = 0, height: CGFloat = 50)
+        -> CardLayout.InlineCard
+    {
+        CardLayout.InlineCard(
+            row: end.map { CardLayout.Row(end: $0, bottom: bottom, next: next) },
+            order: order,
+            height: height
+        )
     }
 
     @Test func anInlineCardSitsEightBelowItsRow() {
@@ -89,10 +95,20 @@ import Testing
 
     @Test func aCardComingInOpensItsRoomWithIt() {
         // Not there yet: no room at all, so the text does not jump when it starts to come in.
-        let none = CardLayout.InlineCard(row: CardLayout.Row(end: 40, bottom: 100, next: 110), order: 0, height: 0, presence: 0)
+        let none = CardLayout.InlineCard(
+            row: CardLayout.Row(end: 40, bottom: 100, next: 110),
+            order: 0,
+            height: 0,
+            presence: 0
+        )
         #expect(CardLayout.inline([none], end: 1000).room == [40: 0])
         // Half there: half the room above and below it, and its height so far.
-        let half = CardLayout.InlineCard(row: CardLayout.Row(end: 40, bottom: 100, next: 110), order: 0, height: 25, presence: 0.5)
+        let half = CardLayout.InlineCard(
+            row: CardLayout.Row(end: 40, bottom: 100, next: 110),
+            order: 0,
+            height: 25,
+            presence: 0.5
+        )
         let laid = CardLayout.inline([half], end: 1000)
         #expect(laid.placed.map(\.top) == [104])
         #expect(laid.room == [40: 104 + 25 + 7 - 110 as CGFloat])

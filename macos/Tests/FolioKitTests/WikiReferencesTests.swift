@@ -23,7 +23,9 @@ import Testing
 
     @Test func aLinkTheEngineReadsIsABacklinkAsTheEngineReadsIt() {
         // The app takes the link as the engine read it, even one that is not a well-formed URL (`|`).
-        let found = WikiReferences.find(in: "See [it](folio://passage?repo=r&branch=main&path=a.md&q=a|b&before=We%20) here.")
+        let found = WikiReferences.find(
+            in: "See [it](folio://passage?repo=r&branch=main&path=a.md&q=a|b&before=We%20) here."
+        )
         #expect(found.count == 1)
         #expect(found.first?.link.target == .passage(text: "a|b", before: "We "))
         #expect(found.first?.link.repo == "r" && found.first?.link.branch == "main" && found.first?.link.path == "a.md")
@@ -31,7 +33,8 @@ import Testing
     }
 
     @Test func theContextIsTheHeadingTheLinkIsUnder() {
-        let page = "# Threat model\n\n## T3 · Token replay\n\nSee [it](\(annotation)).\n\n## T4 · Brute force\n\nNothing.\n"
+        let page =
+            "# Threat model\n\n## T3 · Token replay\n\nSee [it](\(annotation)).\n\n## T4 · Brute force\n\nNothing.\n"
         let found = WikiReferences.find(in: page)
         #expect(found.first?.context == "T3 · Token replay")
         #expect(found.first?.line == 5)
@@ -94,18 +97,31 @@ import Testing
     @Test func aLinkIsToTheFileByRepoBranchAndPath() throws {
         #expect(try link(annotation).points(to: main, file: "/x/docs/t.md"))
         #expect(
-            try !link(annotation).points(to: Candidate(repo: "payments-svc", branch: "fix/logout", path: "docs/t.md"), file: "/x/docs/t.md")
+            try !link(annotation).points(
+                to: Candidate(repo: "payments-svc", branch: "fix/logout", path: "docs/t.md"),
+                file: "/x/docs/t.md"
+            )
         )
         #expect(
-            try !link(annotation).points(to: Candidate(repo: "payments-svc", branch: "main", path: "docs/other.md"), file: "/x/docs/t.md")
+            try !link(annotation).points(
+                to: Candidate(repo: "payments-svc", branch: "main", path: "docs/other.md"),
+                file: "/x/docs/t.md"
+            )
         )
-        #expect(try !link(annotation).points(to: Candidate(repo: "other", branch: "main", path: "docs/t.md"), file: "/x/docs/t.md"))
+        #expect(
+            try !link(annotation).points(
+                to: Candidate(repo: "other", branch: "main", path: "docs/t.md"),
+                file: "/x/docs/t.md"
+            )
+        )
     }
 
     @Test func aLinkWithoutABranchIsToAnyCheckout() throws {
         let anyBranch = try link("folio://annotation/c3d4?repo=payments-svc&path=docs/t.md")
         #expect(anyBranch.points(to: main, file: "/x"))
-        #expect(anyBranch.points(to: Candidate(repo: "payments-svc", branch: "fix/logout", path: "docs/t.md"), file: "/x"))
+        #expect(
+            anyBranch.points(to: Candidate(repo: "payments-svc", branch: "fix/logout", path: "docs/t.md"), file: "/x")
+        )
     }
 
     @Test func aFileOutsideACheckoutIsNotWhatARepoLinkNames() throws {

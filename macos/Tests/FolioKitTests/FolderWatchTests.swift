@@ -18,7 +18,10 @@ import Testing
     }
 
     @Test func aRenameIsTheOldNameGoneAndTheNewOneThere() {
-        let renamed = apply([.init(path: "/w/wiki/a.md", moved: true), .init(path: "/w/wiki/z.md", moved: true)], onDisk: ["/w/wiki/z.md"])
+        let renamed = apply(
+            [.init(path: "/w/wiki/a.md", moved: true), .init(path: "/w/wiki/z.md", moved: true)],
+            onDisk: ["/w/wiki/z.md"]
+        )
         #expect(renamed.files == ["/w/wiki/z.md", "/w/wiki/area/b.md", "/w/wiki/area/c.md"])
     }
 
@@ -28,13 +31,18 @@ import Testing
             .init(path: "/w/wiki/.git/index"), .init(path: "/w/wiki/node_modules/pkg/readme.md", moved: true),
             .init(path: "/w/wiki/.obsidian/w.md", moved: true), .init(path: "/elsewhere/x.md", moved: true),
         ]
-        let after = apply(events, onDisk: ["/w/wiki/node_modules/pkg/readme.md", "/w/wiki/.obsidian/w.md", "/elsewhere/x.md"])
+        let after = apply(
+            events,
+            onDisk: ["/w/wiki/node_modules/pkg/readme.md", "/w/wiki/.obsidian/w.md", "/elsewhere/x.md"]
+        )
         #expect(after.files == files)
         #expect(after.rescan.isEmpty)
     }
 
     @Test func aFolderThatCameWentOrMovedIsWalkedAgain() {
-        let after = apply([.init(path: "/w/wiki/imported", isFolder: true, moved: true), .init(path: "/w/wiki/area", isFolder: true)])
+        let after = apply([
+            .init(path: "/w/wiki/imported", isFolder: true, moved: true), .init(path: "/w/wiki/area", isFolder: true),
+        ])
         // Only one whose place changed: a folder whose contents changed tells nothing new.
         #expect(after.rescan == ["/w/wiki/imported"])
         #expect(after.files == files)
@@ -48,21 +56,33 @@ import Testing
 
     @Test func aFolderWalkedAgainCoversTheFoldersInIt() {
         let events: [FolderWatch.Event] = [
-            .init(path: "/w/wiki/area/deep", isFolder: true, moved: true), .init(path: "/w/wiki/area", isFolder: true, lost: true),
+            .init(path: "/w/wiki/area/deep", isFolder: true, moved: true),
+            .init(path: "/w/wiki/area", isFolder: true, lost: true),
             .init(path: "/w/wiki/areas", isFolder: true, moved: true),
         ]
         #expect(apply(events).rescan == ["/w/wiki/area", "/w/wiki/areas"])
     }
 
     @Test func aWalkReplacesWhatWasKnownUnderTheFolder() {
-        let after = FolderWatch.replacing("/w/wiki/area", with: ["/w/wiki/area/d.md"], in: files.union(["/w/wiki/areas/e.md"]))
+        let after = FolderWatch.replacing(
+            "/w/wiki/area",
+            with: ["/w/wiki/area/d.md"],
+            in: files.union(["/w/wiki/areas/e.md"])
+        )
         #expect(after == ["/w/wiki/a.md", "/w/wiki/area/d.md", "/w/wiki/areas/e.md"])
     }
 
     @Test func aRealPathIsTurnedIntoTheFoldersPath() {
         // FSEvents reports /private/tmp/… for a folder the set names /tmp/….
-        #expect(FolderWatch.local("/private/tmp/wiki/a.md", realFolder: "/private/tmp/wiki", folder: "/tmp/wiki") == "/tmp/wiki/a.md")
-        #expect(FolderWatch.local("/private/tmp/wiki", realFolder: "/private/tmp/wiki", folder: "/tmp/wiki") == "/tmp/wiki")
-        #expect(FolderWatch.local("/private/tmp/wikis/a.md", realFolder: "/private/tmp/wiki", folder: "/tmp/wiki") == nil)
+        #expect(
+            FolderWatch.local("/private/tmp/wiki/a.md", realFolder: "/private/tmp/wiki", folder: "/tmp/wiki")
+                == "/tmp/wiki/a.md"
+        )
+        #expect(
+            FolderWatch.local("/private/tmp/wiki", realFolder: "/private/tmp/wiki", folder: "/tmp/wiki") == "/tmp/wiki"
+        )
+        #expect(
+            FolderWatch.local("/private/tmp/wikis/a.md", realFolder: "/private/tmp/wiki", folder: "/tmp/wiki") == nil
+        )
     }
 }

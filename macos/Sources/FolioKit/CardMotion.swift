@@ -151,7 +151,12 @@ public enum CardMotion {
         // It fades steadily (eased in, it would hold and then drop out) while it drifts off, gathering speed.
         let fading = progress(t, delay: hold, duration: fadeOut)
         let closing = spring(progress(t, delay: hold + closeDelay, duration: close))
-        return Departure(check: checked, alpha: 1 - easeOut(fading), drift: drift * CGFloat(easeIn(fading)), room: 1 - closing)
+        return Departure(
+            check: checked,
+            alpha: 1 - easeOut(fading),
+            drift: drift * CGFloat(easeIn(fading)),
+            room: 1 - closing
+        )
     }
 
     /// How long a card that went is still drawn.
@@ -265,19 +270,28 @@ public enum CardMotion {
 
     /// The annotations that lost their place in the text: placed before, not now, and still pending. One
     /// being accepted is not lost: the text it changed can arrive before the sidecar that says it is resolved.
-    public static func lostAnchors(before: Set<String>, after: Set<String>, pending: Set<String>, accepting: Set<String>) -> Set<String> {
+    public static func lostAnchors(
+        before: Set<String>,
+        after: Set<String>,
+        pending: Set<String>,
+        accepting: Set<String>
+    ) -> Set<String> {
         before.subtracting(after).intersection(pending).subtracting(accepting)
     }
 
     /// Whether a report of where the annotations are only moved the ones already placed, so the cards need
     /// placing again but not updating: it came while they were being placed (the room left for inline cards
     /// moves the text), their places were known, and none came, went or lost its place.
-    public static func onlyMoved(before: Set<String>, after: Set<String>, lost: Set<String>, known: Bool, placing: Bool) -> Bool {
+    public static func onlyMoved(before: Set<String>, after: Set<String>, lost: Set<String>, known: Bool, placing: Bool)
+        -> Bool
+    {
         placing && known && lost.isEmpty && before == after
     }
 
     /// What the toast says when annotations lost their place in the text.
     public static func lostMessage(_ count: Int) -> String {
-        count == 1 ? "An annotation is no longer found in the document" : "\(count) annotations are no longer found in the document"
+        count == 1
+            ? "An annotation is no longer found in the document"
+            : "\(count) annotations are no longer found in the document"
     }
 }

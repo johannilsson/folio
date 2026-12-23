@@ -86,7 +86,9 @@ import Testing
         let md = "A **bold** word\n\n- one\n- two\n"
         let built = PreviewBuilder.build(md, plantUML: false)
         let shown = built.text.string as NSString
-        #expect(built.sourceRange(forDisplay: shown.range(of: "bold word")) == (md as NSString).range(of: "bold** word"))
+        #expect(
+            built.sourceRange(forDisplay: shown.range(of: "bold word")) == (md as NSString).range(of: "bold** word")
+        )
         #expect(built.sourceRange(forDisplay: NSRange(location: shown.range(of: "one").location - 2, length: 1)) == nil)
         #expect(built.sourceRange(forDisplay: shown.range(of: "one")) == (md as NSString).range(of: "one"))
     }
@@ -139,7 +141,10 @@ import Testing
     @Test func aValueInTheBoxAndTheHeadingAfterItMapToTheFile() {
         let built = PreviewBuilder.build(blocks, plantUML: false)
         let shown = built.text.string as NSString
-        #expect(built.sourceRange(forDisplay: shown.range(of: "Hello there")) == (blocks as NSString).range(of: "Hello there"))
+        #expect(
+            built.sourceRange(forDisplay: shown.range(of: "Hello there"))
+                == (blocks as NSString).range(of: "Hello there")
+        )
         #expect(built.sourceRange(forDisplay: shown.range(of: "Blocks")) == (blocks as NSString).range(of: "Blocks"))
     }
 

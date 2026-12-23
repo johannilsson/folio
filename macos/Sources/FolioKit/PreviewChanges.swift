@@ -128,7 +128,9 @@ public struct PreviewChanges: Equatable {
 
         /// The lines of `text` that are not blank; with none, all of them.
         static func countLines(_ text: String) -> Int {
-            let all = text.split(separator: "\n", omittingEmptySubsequences: false).dropLast(text.hasSuffix("\n") ? 1 : 0)
+            let all = text.split(separator: "\n", omittingEmptySubsequences: false).dropLast(
+                text.hasSuffix("\n") ? 1 : 0
+            )
             let filled = all.filter { !$0.allSatisfy(\.isWhitespace) }.count
             return filled > 0 ? filled : (text.isEmpty ? 0 : all.count)
         }
@@ -190,7 +192,9 @@ public struct PreviewChanges: Equatable {
             let from = start(change.lines.lowerBound)
             if change.kind == .deleted {
                 // With no preview (the source) the change is where it is in the file.
-                guard let at = preview.map({ $0.displayLocation(forSource: from, end: false) }) ?? from else { return nil }
+                guard let at = preview.map({ $0.displayLocation(forSource: from, end: false) }) ?? from else {
+                    return nil
+                }
                 return Run(
                     range: NSRange(location: at, length: 0),
                     kind: .deleted,
@@ -236,7 +240,8 @@ public struct PreviewChanges: Equatable {
             // ...and runs of the same kind with only blank lines between them are one: an edit over several
             // paragraphs is one change, not one for each paragraph.
             if let last = groups.last, last.state == state,
-                now[last.change.lines.upperBound..<change.lines.lowerBound].allSatisfy({ $0.allSatisfy(\.isWhitespace) })
+                now[last.change.lines.upperBound..<change.lines.lowerBound].allSatisfy({ $0.allSatisfy(\.isWhitespace) }
+                )
             {
                 groups[groups.count - 1] = (
                     LineChange(
@@ -248,7 +253,9 @@ public struct PreviewChanges: Equatable {
                 groups.append((change, state))
             }
         }
-        self.init(runs: groups.enumerated().compactMap { id, group in run(group.change, id: id)?.with(state: group.state) })
+        self.init(
+            runs: groups.enumerated().compactMap { id, group in run(group.change, id: id)?.with(state: group.state) }
+        )
     }
 
     /// How many runs nothing explains yet.
@@ -256,7 +263,10 @@ public struct PreviewChanges: Equatable {
 
     /// The runs as lines of a file with `lineCount` lines, for the source's gutter: the same runs, merged the same way.
     public func lineChanges(lineCount: Int) -> LineChanges {
-        LineChanges(changes: runs.map { LineChange(lines: $0.lineRange, committed: $0.committedRange) }, lineCount: lineCount)
+        LineChanges(
+            changes: runs.map { LineChange(lines: $0.lineRange, committed: $0.committedRange) },
+            lineCount: lineCount
+        )
     }
 
     /// The run `id`.
@@ -273,7 +283,10 @@ public struct PreviewChanges: Equatable {
         // Text taken out: the words just before the gap are all there is to find it by.
         let start = max(0, run.source.location - 120)
         guard run.source.location > start,
-            let before = try? Rust.renderedSelection(doc: markdown, range: NSRange(location: start, length: run.source.location - start))
+            let before = try? Rust.renderedSelection(
+                doc: markdown,
+                range: NSRange(location: start, length: run.source.location - start)
+            )
         else { return nil }
         return TextPlace(contextBefore: String((before.contextBefore + before.target).suffix(30)), target: nil)
     }

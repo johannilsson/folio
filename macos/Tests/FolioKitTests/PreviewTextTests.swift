@@ -20,7 +20,9 @@ import Testing
         let text = bold()
         let shown = (text.text.string as NSString).range(of: "bold word")
         #expect(text.sourceRange(forDisplay: shown) == file.range(of: "bold** word"))
-        #expect(text.displayRange(forSource: file.range(of: "bold")) == (text.text.string as NSString).range(of: "bold"))
+        #expect(
+            text.displayRange(forSource: file.range(of: "bold")) == (text.text.string as NSString).range(of: "bold")
+        )
     }
 
     @Test func theStartOfACellIsWhereItsTextStarts() {
@@ -82,7 +84,9 @@ import Testing
         #expect(text.sourceRange(forDisplay: NSRange(location: 4, length: 2)) == nil)
         let after = (text.text.string as NSString).range(of: "ld word")
         #expect(text.sourceRange(forDisplay: after) == file.range(of: "ld** word"))
-        #expect(text.displayRange(forSource: file.range(of: "word")) == (text.text.string as NSString).range(of: "word"))
+        #expect(
+            text.displayRange(forSource: file.range(of: "word")) == (text.text.string as NSString).range(of: "word")
+        )
     }
 }
 

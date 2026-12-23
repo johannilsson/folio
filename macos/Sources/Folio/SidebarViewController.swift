@@ -78,7 +78,9 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
             }
         }
     }
-    var folderTitles: [String] { rows.compactMap { if case .subfolder(let folder) = $0 { return folder.name } else { return nil } } }
+    var folderTitles: [String] {
+        rows.compactMap { if case .subfolder(let folder) = $0 { return folder.name } else { return nil } }
+    }
     /// The folded set folders and subfolders, by name.
     var collapsedTitles: [String] {
         rows.compactMap {
@@ -89,7 +91,9 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
             }
         }
     }
-    var fileNames: [String] { rows.compactMap { if case .file(_, let name, _, _) = $0 { return name } else { return nil } } }
+    var fileNames: [String] {
+        rows.compactMap { if case .file(_, let name, _, _) = $0 { return name } else { return nil } }
+    }
     var selectedID: String? {
         guard table.selectedRow >= 0 else { return nil }
         return rows[table.selectedRow].fileID
@@ -102,7 +106,9 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     var noticeText: String? { notice.isHidden ? nil : notice.stringValue }
     /// The selected row draws the soft grey selection with accent-colored text.
     var selectedRowIsSoft: Bool {
-        guard let row = table.rowView(atRow: table.selectedRow, makeIfNecessary: false) as? SoftSelectionRowView else { return false }
+        guard let row = table.rowView(atRow: table.selectedRow, makeIfNecessary: false) as? SoftSelectionRowView else {
+            return false
+        }
         return !row.isEmphasized && row.isSelected
     }
 
@@ -207,7 +213,9 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
                 root = entry.root
                 next.append(.checkout(headings[entry.root.path] ?? entry.group))
             }
-            next.append(.file(id: entry.document.id, name: entry.name, pending: entry.document.pendingCount(), depth: 0))
+            next.append(
+                .file(id: entry.document.id, name: entry.name, pending: entry.document.pendingCount(), depth: 0)
+            )
         }
         // Each folder under its name, its files as a tree (they come in tree order, folder by folder).
         var start = inFolders.startIndex
@@ -219,10 +227,14 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
             for row in SidebarTree.rows(files.map(\.name), collapsed: collapsed[name] ?? []) {
                 switch row {
                 case .folder(let folder, let path, let depth, let folded):
-                    next.append(.subfolder(Subfolder(name: folder, group: name, path: path, depth: depth, folded: folded)))
+                    next.append(
+                        .subfolder(Subfolder(name: folder, group: name, path: path, depth: depth, folded: folded))
+                    )
                 case .file(let index, let file, let depth):
                     let entry = files[index]
-                    next.append(.file(id: entry.document.id, name: file, pending: entry.document.pendingCount(), depth: depth))
+                    next.append(
+                        .file(id: entry.document.id, name: file, pending: entry.document.pendingCount(), depth: depth)
+                    )
                 }
             }
             start = end
@@ -246,7 +258,8 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
     func toggleFolder(named name: String) {
         for row in rows {
             switch row {
-            case .subfolder(let folder) where folder.name == name: return toggleFolder(group: folder.group, path: folder.path)
+            case .subfolder(let folder) where folder.name == name:
+                return toggleFolder(group: folder.group, path: folder.path)
             case .setFolder(name, _): return toggleFolder(group: name, path: "")
             default: continue
             }
@@ -399,7 +412,8 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         case .checkout(let title): return headingCell(title).cell
         case .setFolder(let title, let folded): return setFolderCell(title, folded: folded)
         case .subfolder(let folder): return subfolderCell(folder)
-        case .file(let id, let name, let pending, let depth): return fileCell(id: id, name: name, pending: pending, depth: depth)
+        case .file(let id, let name, let pending, let depth):
+            return fileCell(id: id, name: name, pending: pending, depth: depth)
         }
     }
 
@@ -456,7 +470,10 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         stack.translatesAutoresizingMaskIntoConstraints = false
         cell.addSubview(stack)
         NSLayoutConstraint.activate([
-            stack.leadingAnchor.constraint(equalTo: cell.leadingAnchor, constant: Self.indent * CGFloat(folder.depth - 1)),
+            stack.leadingAnchor.constraint(
+                equalTo: cell.leadingAnchor,
+                constant: Self.indent * CGFloat(folder.depth - 1)
+            ),
             stack.trailingAnchor.constraint(lessThanOrEqualTo: cell.trailingAnchor),
             stack.centerYAnchor.constraint(equalTo: cell.centerYAnchor),
         ])
@@ -557,7 +574,8 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
         remove.target = self
         remove.representedObject = id
         // A file in one of the set's folders is there because it is in the folder.
-        remove.isEnabled = workspace.entries.count > 1 && workspace.entries.first { $0.document.id == id }?.inFolder == false
+        remove.isEnabled =
+            workspace.entries.count > 1 && workspace.entries.first { $0.document.id == id }?.inFolder == false
         menu.addItem(remove)
     }
 

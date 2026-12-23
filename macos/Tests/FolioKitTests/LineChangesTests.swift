@@ -52,7 +52,10 @@ import Testing
     @Test func editsWithOnlyBlankLinesBetweenThemAreOneChange() {
         let old = "# Title\n\nFirst.\n\nSecond.\n\nThird.\n\nFourth.\n"
         // Three paragraphs rewritten, the blank lines between them untouched: one run.
-        let changes = LineChanges(committed: old, now: "# Title\n\nFirst, new.\n\nSecond, new.\n\nThird, new.\n\nFourth.\n")
+        let changes = LineChanges(
+            committed: old,
+            now: "# Title\n\nFirst, new.\n\nSecond, new.\n\nThird, new.\n\nFourth.\n"
+        )
         #expect(changes.changes == [LineChange(lines: 2..<7, committed: 2..<7)])
         // A line of text between them keeps them apart.
         let apart = LineChanges(committed: old, now: "# Title\n\nFirst, new.\n\nSecond.\n\nThird, new.\n\nFourth.\n")

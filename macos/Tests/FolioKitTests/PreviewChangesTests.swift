@@ -65,12 +65,17 @@ import Testing
     }
 
     @Test func aRunSaysHowManyLinesItWasAndIs() {
-        #expect(shown("# Title\n\nFirst paragraph, edited.\n\nSecond paragraph.\n").0.runs[0].summary == "1 line changed")
+        #expect(
+            shown("# Title\n\nFirst paragraph, edited.\n\nSecond paragraph.\n").0.runs[0].summary == "1 line changed"
+        )
         #expect(shown("# Title\n\nSecond paragraph.\n").0.runs[0].summary == "1 line removed")
         #expect(
-            shown("# Title\n\nFirst paragraph.\n\nNew one.\n\nAnd another.\n\nSecond paragraph.\n").0.runs[0].summary == "2 lines added"
+            shown("# Title\n\nFirst paragraph.\n\nNew one.\n\nAnd another.\n\nSecond paragraph.\n").0.runs[0].summary
+                == "2 lines added"
         )
-        #expect(shown("# Title\n\nFirst line\nsecond line.\n\nSecond paragraph.\n").0.runs[0].summary == "1 line became 2")
+        #expect(
+            shown("# Title\n\nFirst line\nsecond line.\n\nSecond paragraph.\n").0.runs[0].summary == "1 line became 2"
+        )
         #expect(ChangeSummary.text(was: 2, now: 1) == "2 lines became 1")
     }
 
@@ -205,7 +210,10 @@ import Testing
         let now = "# Title\n\nFirst paragraph, edited.\n\nSecond paragraph, edited.\n"
         let text = now as NSString
         // Both marked: one run.
-        let both = shown(now, reviewed: [text.range(of: "First paragraph, edited."), text.range(of: "Second paragraph, edited.")])
+        let both = shown(
+            now,
+            reviewed: [text.range(of: "First paragraph, edited."), text.range(of: "Second paragraph, edited.")]
+        )
         #expect(both.runs.map(\.state) == [.reviewed])
         // Only the first: two.
         let first = shown(now, reviewed: [text.range(of: "First paragraph, edited.")])
@@ -216,7 +224,11 @@ import Testing
     @Test func anAcceptedRunStaysAcceptedWhenItIsAlsoMarked() {
         let now = "# Title\n\nFirst paragraph.\n\nSecond paragraph, edited.\n"
         let text = now as NSString
-        let changes = shown(now, reviewed: [text.range(of: "Second paragraph, edited.")], accepted: [text.range(of: ", edited")])
+        let changes = shown(
+            now,
+            reviewed: [text.range(of: "Second paragraph, edited.")],
+            accepted: [text.range(of: ", edited")]
+        )
         #expect(changes.runs[0].state == .accepted(by: 0))
     }
 
@@ -253,7 +265,10 @@ import Testing
                     "no mark found for \(run.committed.debugDescription) in \(now.debugDescription)"
                 )
                 let after = shown(now, reviewed: [range])
-                #expect(after.runs.first { $0.id == run.id }?.state == .reviewed, "\(now.debugDescription) run \(run.id)")
+                #expect(
+                    after.runs.first { $0.id == run.id }?.state == .reviewed,
+                    "\(now.debugDescription) run \(run.id)"
+                )
             }
         }
     }
@@ -301,7 +316,9 @@ import Testing
         // With every run explained they are all there to step through.
         let all = shown(
             "# Title\n\nFirst paragraph.\n\nSecond paragraph, edited.\n",
-            accepted: [(("# Title\n\nFirst paragraph.\n\nSecond paragraph, edited.\n") as NSString).range(of: ", edited")]
+            accepted: [
+                (("# Title\n\nFirst paragraph.\n\nSecond paragraph, edited.\n") as NSString).range(of: ", edited")
+            ]
         )
         #expect(all.unreviewed == 0)
         #expect(all.step(from: nil, caret: 0, forward: true) != nil)
@@ -320,9 +337,13 @@ import Testing
         #expect(replaced.acceptedEdit?.target == "new")
         let taken = try annotation(#""kind":"delete","target":"old","# + accepted)
         #expect(taken.acceptedEdit != nil && taken.acceptedEdit?.target == nil)
-        #expect(try annotation(#""kind":"replace","target":"old","replacement":"new","resolved":false"#).acceptedEdit == nil)
         #expect(
-            try annotation(#""kind":"replace","target":"old","replacement":"new","resolved":true,"resolved_as":"rejected""#).acceptedEdit
+            try annotation(#""kind":"replace","target":"old","replacement":"new","resolved":false"#).acceptedEdit == nil
+        )
+        #expect(
+            try annotation(
+                #""kind":"replace","target":"old","replacement":"new","resolved":true,"resolved_as":"rejected""#
+            ).acceptedEdit
                 == nil
         )
         #expect(try annotation(#""kind":"comment","comment":"hm","# + accepted).acceptedEdit == nil)
@@ -341,7 +362,11 @@ import Testing
         #expect(source.runs.map(\.id) == shownRuns.runs.map(\.id))
         #expect(source.runs.map(\.state) == shownRuns.runs.map(\.state))
         // Placed in the file itself: the heading with its marker, the paragraph without its line break.
-        #expect(source.runs.map { (now as NSString).substring(with: $0.range) } == ["# New title", "Second paragraph, edited."])
+        #expect(
+            source.runs.map { (now as NSString).substring(with: $0.range) } == [
+                "# New title", "Second paragraph, edited.",
+            ]
+        )
         #expect(source.runs.map(\.lineRange) == [0..<1, 4..<5])
         // And as lines, for the gutter.
         #expect(source.lineChanges(lineCount: 6) == LineChanges(committed: committed, now: now))

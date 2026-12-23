@@ -48,7 +48,8 @@ final class DiagramPage: NSObject, WKNavigationDelegate {
             return []
         }
         return (answer as? [[Any]] ?? []).compactMap { span in
-            guard span.count == 3, let from = (span[0] as? NSNumber)?.intValue, let to = (span[1] as? NSNumber)?.intValue,
+            guard span.count == 3, let from = (span[0] as? NSNumber)?.intValue,
+                let to = (span[1] as? NSNumber)?.intValue,
                 let scope = span[2] as? String, to > from
             else { return nil }
             return (NSRange(location: from, length: to - from), scope)
@@ -147,7 +148,11 @@ final class DiagramPage: NSObject, WKNavigationDelegate {
         MainActor.assumeIsolated { finishLoading(false) }
     }
 
-    nonisolated func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: any Error) {
+    nonisolated func webView(
+        _ webView: WKWebView,
+        didFailProvisionalNavigation navigation: WKNavigation!,
+        withError error: any Error
+    ) {
         MainActor.assumeIsolated { finishLoading(false) }
     }
 }

@@ -78,7 +78,10 @@ import Testing
 
     @Test func aShortWordAlikeBetweenTwoLargeEditsIsPartOfThem() {
         // "the" alone between two rewritten halves is not a landmark.
-        let diff = WordDiff(committed: "alpha beta gamma the delta epsilon zeta\n", now: "one two three the four five six\n")
+        let diff = WordDiff(
+            committed: "alpha beta gamma the delta epsilon zeta\n",
+            now: "one two three the four five six\n"
+        )
         #expect(diff.removed.count == 1 && diff.added.count == 1)
     }
 

@@ -48,7 +48,10 @@ final class SelfTest {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("folio-selftest-\(UUID().uuidString)").resolvingSymlinksInPath()
         let copy = folder.appendingPathComponent(name ?? source.lastPathComponent)
-        try FileManager.default.createDirectory(at: folder.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: folder.appendingPathComponent(".git"),
+            withIntermediateDirectories: true
+        )
         try FileManager.default.copyItem(at: source, to: copy)
         dirs.append(folder)
         return copy
@@ -85,7 +88,9 @@ final class SelfTest {
         }
         await check("the search is the last toolbar item, folded into its icon at launch") {
             let ids = self.controller.window?.toolbar?.items.map(\.itemIdentifier.rawValue) ?? []
-            let folded = await self.until { !self.controller.findExpanded && self.controller.findItem.searchField.frame.width < 60 }
+            let folded = await self.until {
+                !self.controller.findExpanded && self.controller.findItem.searchField.frame.width < 60
+            }
             return ids.last == "find" && folded
         }
 
@@ -174,13 +179,19 @@ final class SelfTest {
     func previewHighlights(_ text: String) async -> Bool {
         await until(seconds: 8) {
             let shown = self.previewText as NSString
-            return self.previewView.ranges.values.contains { $0.upperBound <= shown.length && shown.substring(with: $0) == text }
+            return self.previewView.ranges.values.contains {
+                $0.upperBound <= shown.length && shown.substring(with: $0) == text
+            }
         }
     }
 
     /// A key press, as the window would deliver it.
-    func keyEvent(_ characters: String, _ modifiers: NSEvent.ModifierFlags, code: UInt16, in win: EditorWindowController? = nil) -> NSEvent
-    {
+    func keyEvent(
+        _ characters: String,
+        _ modifiers: NSEvent.ModifierFlags,
+        code: UInt16,
+        in win: EditorWindowController? = nil
+    ) -> NSEvent {
         NSEvent.keyEvent(
             with: .keyDown,
             location: .zero,
@@ -252,7 +263,9 @@ final class SelfTest {
         let target = win ?? controller!
         let host = target.scrollHost
         return target.annotations.cards.values.filter { card in
-            guard card.window != nil, !card.isHidden, card.frame.width > 200, card.frame.height > 20 else { return false }
+            guard card.window != nil, !card.isHidden, card.frame.width > 200, card.frame.height > 20 else {
+                return false
+            }
             let rect = host.convert(card.bounds, from: card)
             return rect.minX >= 0 && rect.maxX <= host.bounds.width + 1
         }
@@ -268,7 +281,8 @@ final class SelfTest {
     /// Clicks a button of an annotation's card the way a reader does.
     func press(_ id: String, inCardOf annotationID: String?, in win: EditorWindowController? = nil) {
         let target = win ?? controller!
-        guard let annotationID, let card = target.annotations.cards[annotationID], let found = button(id, in: card) else {
+        guard let annotationID, let card = target.annotations.cards[annotationID], let found = button(id, in: card)
+        else {
             print("    no \(id) button in the card of \(annotationID ?? "nil")")
             return
         }
@@ -282,7 +296,9 @@ final class SelfTest {
     func cli(_ arguments: [String], in folder: URL? = nil) -> (status: Int32, output: String) {
         let binary =
             ProcessInfo.processInfo.environment["FOLIO_CLI"]
-            ?? AppConfig.dist.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("target/debug/folio").path
+            ?? AppConfig.dist.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(
+                "target/debug/folio"
+            ).path
         let process = Process()
         process.executableURL = URL(fileURLWithPath: binary)
         process.arguments = arguments

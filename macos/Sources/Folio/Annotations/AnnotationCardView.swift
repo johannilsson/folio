@@ -16,7 +16,9 @@ private final class SendButton: NSView {
         let image = NSImage(systemSymbolName: "arrow.up", accessibilityDescription: "Send")?
             .withSymbolConfiguration(.init(pointSize: 11, weight: .bold))
         let tint = ready ? NSColor.windowBackgroundColor : NSColor.tertiaryLabelColor
-        image?.tinted(tint).draw(in: NSRect(x: (bounds.width - 12) / 2, y: (bounds.height - 12) / 2, width: 12, height: 12))
+        image?.tinted(tint).draw(
+            in: NSRect(x: (bounds.width - 12) / 2, y: (bounds.height - 12) / 2, width: 12, height: 12)
+        )
     }
 }
 
@@ -134,7 +136,9 @@ final class EditBoxView: NSView {
         textView.onChange = { [weak self] in self?.onResize?() }
         textView.onSubmit = { [weak self] in self?.commit() }
         textView.onCancel = { [weak self] in self?.onCancel?() }
-        for (button, id, action) in [(cancel, "cancel-edit", #selector(cancelClicked)), (save, "save-edit", #selector(saveClicked))] {
+        for (button, id, action) in [
+            (cancel, "cancel-edit", #selector(cancelClicked)), (save, "save-edit", #selector(saveClicked)),
+        ] {
             button.bezelStyle = .rounded
             button.controlSize = .small
             button.target = self
@@ -469,7 +473,13 @@ final class AnnotationCardView: NSView {
         label(NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: color]))
     }
 
-    private func entry(name: String, created: String, bodies: [NSAttributedString], ruled: Bool, isComment: Bool = false) -> Entry {
+    private func entry(
+        name: String,
+        created: String,
+        bodies: [NSAttributedString],
+        ruled: Bool,
+        isComment: Bool = false
+    ) -> Entry {
         let who = AnnotationStyle.displayName(name)
         let nameLabel = label(
             NSAttributedString(
@@ -556,12 +566,25 @@ final class AnnotationCardView: NSView {
     private func buildEntries() {
         let primary: [NSAttributedString]
         if annotation.isComment {
-            primary = [AnnotationStyle.markdown(annotation.comment ?? "", font: AnnotationStyle.bodyFont, color: AnnotationStyle.bodyColor)]
+            primary = [
+                AnnotationStyle.markdown(
+                    annotation.comment ?? "",
+                    font: AnnotationStyle.bodyFont,
+                    color: AnnotationStyle.bodyColor
+                )
+            ]
         } else {
-            var texts = [NSAttributedString(string: annotation.summary, attributes: bodyAttributes(AnnotationStyle.bodyColor))]
+            var texts = [
+                NSAttributedString(string: annotation.summary, attributes: bodyAttributes(AnnotationStyle.bodyColor))
+            ]
             if let comment = annotation.comment, !comment.isEmpty {
                 texts.append(
-                    AnnotationStyle.markdown(comment, font: AnnotationStyle.bodyFont, color: AnnotationStyle.noteColor, italic: true)
+                    AnnotationStyle.markdown(
+                        comment,
+                        font: AnnotationStyle.bodyFont,
+                        color: AnnotationStyle.noteColor,
+                        italic: true
+                    )
                 )
             }
             primary = texts
@@ -580,7 +603,13 @@ final class AnnotationCardView: NSView {
                 entry(
                     name: reply.author,
                     created: reply.created,
-                    bodies: [AnnotationStyle.markdown(reply.body, font: AnnotationStyle.bodyFont, color: AnnotationStyle.bodyColor)],
+                    bodies: [
+                        AnnotationStyle.markdown(
+                            reply.body,
+                            font: AnnotationStyle.bodyFont,
+                            color: AnnotationStyle.bodyColor
+                        )
+                    ],
                     ruled: false
                 )
             )
@@ -597,7 +626,11 @@ final class AnnotationCardView: NSView {
         addSubview(gist)
         self.gist = gist
         // How many replies, and the references and open items an open card would list.
-        let counts = CardCounts.line(replies: annotation.replies?.count ?? 0, references: references.count, open: items.count)
+        let counts = CardCounts.line(
+            replies: annotation.replies?.count ?? 0,
+            references: references.count,
+            open: items.count
+        )
         guard let counts else { return }
         let count = label("·  \(counts)", font: AnnotationStyle.timeFont, color: AnnotationStyle.metaColor)
         count.maximumNumberOfLines = 1
@@ -625,7 +658,8 @@ final class AnnotationCardView: NSView {
                 NSAttributedString(
                     string: title,
                     attributes: [
-                        .font: NSFont.systemFont(ofSize: 10, weight: .semibold), .foregroundColor: AnnotationStyle.metaColor, .kern: 0.4,
+                        .font: NSFont.systemFont(ofSize: 10, weight: .semibold),
+                        .foregroundColor: AnnotationStyle.metaColor, .kern: 0.4,
                     ]
                 )
             )
@@ -637,7 +671,11 @@ final class AnnotationCardView: NSView {
         guard !references.isEmpty else { return }
         referenceViews = [(heading("REFERENCED IN"), 4)]
         for backlink in references {
-            let page = label(backlink.page, font: .systemFont(ofSize: 12, weight: .medium), color: AnnotationStyle.accent)
+            let page = label(
+                backlink.page,
+                font: .systemFont(ofSize: 12, weight: .medium),
+                color: AnnotationStyle.accent
+            )
             page.maximumNumberOfLines = 1
             page.lineBreakMode = .byTruncatingTail
             let context = label(backlink.context, font: AnnotationStyle.timeFont, color: .secondaryLabelColor)
@@ -703,7 +741,11 @@ final class AnnotationCardView: NSView {
 
     private func buildActions() {
         let isComment = annotation.isComment
-        let accept = ClosureButton(symbol: "checkmark", description: isComment ? "Resolve" : "Accept", identifier: "accept")
+        let accept = ClosureButton(
+            symbol: "checkmark",
+            description: isComment ? "Resolve" : "Accept",
+            identifier: "accept"
+        )
         accept.onClick = { [weak self] in
             guard let self else { return }
             if annotation.isComment { handlers.resolve(annotation.id) } else { handlers.accept(annotation.id) }
@@ -961,7 +1003,12 @@ final class AnnotationCardView: NSView {
         if let last = referenceViews.last { below -= last.gap - 4 }
         if let itemHeading {
             let h = AnnotationStyle.height(of: itemHeading.attributedStringValue, width: width - 2 * pad)
-            itemHeading.frame = NSRect(x: pad, y: below + (referenceViews.isEmpty ? 0 : 6), width: width - 2 * pad, height: h)
+            itemHeading.frame = NSRect(
+                x: pad,
+                y: below + (referenceViews.isEmpty ? 0 : 6),
+                width: width - 2 * pad,
+                height: h
+            )
             below = itemHeading.frame.maxY + 4
         }
         for row in itemRows {
@@ -993,7 +1040,12 @@ final class AnnotationCardView: NSView {
         first.time.sizeToFit()
         let nameW = min(first.name.frame.width, mainW / 2)
         first.name.frame = NSRect(x: Self.mainX, y: pad, width: max(nameW, 20), height: first.name.frame.height)
-        first.time.frame = NSRect(x: first.name.frame.maxX + 6, y: pad + 2, width: first.time.frame.width, height: first.time.frame.height)
+        first.time.frame = NSRect(
+            x: first.name.frame.maxX + 6,
+            y: pad + 2,
+            width: first.time.frame.width,
+            height: first.time.frame.height
+        )
         if let replyCount {
             replyCount.sizeToFit()
             let x = first.time.frame.maxX + 6
@@ -1042,7 +1094,12 @@ final class AnnotationCardView: NSView {
             AnnotationStyle.accent.withAlphaComponent(dotLevel).setFill()
             let size: CGFloat = 6 * (0.6 + 0.4 * dotLevel)
             NSBezierPath(
-                ovalIn: NSRect(x: after.frame.maxX + 6 + (6 - size) / 2, y: after.frame.midY - size / 2, width: size, height: size)
+                ovalIn: NSRect(
+                    x: after.frame.maxX + 6 + (6 - size) / 2,
+                    y: after.frame.midY - size / 2,
+                    width: size,
+                    height: size
+                )
             ).fill()
         }
         NSColor.separatorColor.setFill()
@@ -1069,7 +1126,8 @@ final class AnnotationCardView: NSView {
             NSPoint(x: disc.maxX - 5, y: disc.midY - 3.5),
         ]
         let lengths = [
-            hypot(points[1].x - points[0].x, points[1].y - points[0].y), hypot(points[2].x - points[1].x, points[2].y - points[1].y),
+            hypot(points[1].x - points[0].x, points[1].y - points[0].y),
+            hypot(points[2].x - points[1].x, points[2].y - points[1].y),
         ]
         var left = (lengths[0] + lengths[1]) * max(0, progress * 1.4 - 0.4)
         guard left > 0 else { return }
@@ -1102,7 +1160,8 @@ final class AnnotationCardView: NSView {
 
     private static func opens(_ url: URL) -> Bool {
         guard let scheme = url.scheme?.lowercased() else { return false }
-        return linkSchemes.contains(scheme) || (scheme == "folio" && (url.host == "annotation" || url.host == "passage"))
+        return linkSchemes.contains(scheme)
+            || (scheme == "folio" && (url.host == "annotation" || url.host == "passage"))
     }
 
     override func mouseDown(with event: NSEvent) {

@@ -72,7 +72,9 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
     // The Open pane is an inspector, as in Xcode: a second tracking separator follows its divider, so the
     // editor's buttons stay over the editor and the pane's button sits at the trailing edge, over the pane
     // while it is open.
-    override var trailingToolbarItems: [NSToolbarItem.Identifier] { [Self.openPaneSeparatorID, .flexibleSpace, Self.openPaneID] }
+    override var trailingToolbarItems: [NSToolbarItem.Identifier] {
+        [Self.openPaneSeparatorID, .flexibleSpace, Self.openPaneID]
+    }
 
     override func toolbar(
         _ toolbar: NSToolbar,
@@ -258,8 +260,11 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
         let removed = folderNames.keys.filter { now[$0] == nil }.sorted()
         for id in added { marks[id] = .new }
         for id in removed { marks[id] = nil }
-        if let text = SidebarTree.notice(added: added.compactMap { now[$0] }, removed: removed.compactMap { folderNames[$0] }, changed: [])
-        {
+        if let text = SidebarTree.notice(
+            added: added.compactMap { now[$0] },
+            removed: removed.compactMap { folderNames[$0] },
+            changed: []
+        ) {
             sidebar.showNotice(text)
         }
         folderNames = now
@@ -326,7 +331,9 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
         for entry in workspace.entries {
             let id = entry.document.id
             if pageItems[id] == nil {
-                pageItems[id] = (try? Rust.openItems(in: (try? entry.document.readFile()) ?? "", tags: workspace.tags.map(\.name))) ?? []
+                pageItems[id] =
+                    (try? Rust.openItems(in: (try? entry.document.readFile()) ?? "", tags: workspace.tags.map(\.name)))
+                    ?? []
             }
             entries += (pageItems[id] ?? []).map { OpenEntry(pageID: id, page: entry.name, item: $0) }
         }
@@ -378,7 +385,12 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
         openPane.scope = openScope
         openPane.references = FileReferences.byPage(fileReferences)
         openPane.counts = (openEntries.count, fileReferences.count)
-        openPane.rows = OpenList.paneRows(openEntries, scope: openScope, candidate: here?.candidate, file: here?.file ?? "")
+        openPane.rows = OpenList.paneRows(
+            openEntries,
+            scope: openScope,
+            candidate: here?.candidate,
+            file: here?.file ?? ""
+        )
         syncOpenButton()
     }
 
@@ -406,9 +418,19 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
         )
         let gap: CGFloat = 3
         let textSize = text.size()
-        let size = NSSize(width: ceil(glyph.size.width + gap + textSize.width), height: ceil(max(glyph.size.height, textSize.height)))
+        let size = NSSize(
+            width: ceil(glyph.size.width + gap + textSize.width),
+            height: ceil(max(glyph.size.height, textSize.height))
+        )
         let image = NSImage(size: size, flipped: false) { rect in
-            glyph.draw(in: NSRect(x: 0, y: (rect.height - glyph.size.height) / 2, width: glyph.size.width, height: glyph.size.height))
+            glyph.draw(
+                in: NSRect(
+                    x: 0,
+                    y: (rect.height - glyph.size.height) / 2,
+                    width: glyph.size.width,
+                    height: glyph.size.height
+                )
+            )
             text.draw(at: NSPoint(x: glyph.size.width + gap, y: (rect.height - textSize.height) / 2))
             return true
         }
@@ -503,7 +525,8 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
         guard let here = linkTarget() else { return [:] }
         var found: [String: [OpenEntry]] = [:]
         for entry in openEntries {
-            guard case .annotation(let id) = OpenList.about(entry.item, candidate: here.candidate, file: here.file) else { continue }
+            guard case .annotation(let id) = OpenList.about(entry.item, candidate: here.candidate, file: here.file)
+            else { continue }
             found[id, default: []].append(entry)
         }
         return found
@@ -513,7 +536,8 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
     private func linkTarget() -> (candidate: FolioLink.Candidate?, file: String)? {
         guard let current = workspace.entries.first(where: { $0.document.id == currentID }) else { return nil }
         return (
-            current.checkout.map { FolioLink.Candidate(repo: $0.repo, branch: $0.branch, path: current.name) }, current.document.file.path
+            current.checkout.map { FolioLink.Candidate(repo: $0.repo, branch: $0.branch, path: current.name) },
+            current.document.file.path
         )
     }
 
@@ -538,8 +562,12 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
     /// link to a passage to the annotations whose text it overlaps.
     private func computeBacklinks() -> [String: [Backlink]] {
         let pages = workspace.entries.filter(\.inFolder)
-        guard !pages.isEmpty, let current = workspace.entries.first(where: { $0.document.id == currentID }) else { return [:] }
-        let candidate = current.checkout.map { FolioLink.Candidate(repo: $0.repo, branch: $0.branch, path: current.name) }
+        guard !pages.isEmpty, let current = workspace.entries.first(where: { $0.document.id == currentID }) else {
+            return [:]
+        }
+        let candidate = current.checkout.map {
+            FolioLink.Candidate(repo: $0.repo, branch: $0.branch, path: current.name)
+        }
         let file = current.document.file.path
         var text: String?
         var placed: [String: NSRange]?
@@ -564,8 +592,11 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
                     text = markdown
                     let ranges = placed ?? TextSurface.anchor(currentStore.pending, in: markdown)
                     placed = ranges
-                    guard let passage = TextSurface.anchorPassage(text: words, before: before, in: markdown) else { continue }
-                    for (id, range) in ranges where NSIntersectionRange(range, passage).length > 0 || range.location == passage.location {
+                    guard let passage = TextSurface.anchorPassage(text: words, before: before, in: markdown) else {
+                        continue
+                    }
+                    for (id, range) in ranges
+                    where NSIntersectionRange(range, passage).length > 0 || range.location == passage.location {
                         found[id, default: []].append(backlink)
                     }
                 }
@@ -579,7 +610,9 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
     /// The file a `[[link]]` means: a page of the set's folders, else another file of the set.
     private func page(of link: WikiLink) -> Workspace.Entry? {
         let entries = workspace.entries
-        return WikiLinks.resolve(link.name, among: entries.map(\.name), inWiki: entries.map(\.inFolder)).map { entries[$0] }
+        return WikiLinks.resolve(link.name, among: entries.map(\.name), inWiki: entries.map(\.inFolder)).map {
+            entries[$0]
+        }
     }
 
     override func linkState(_ url: URL) -> PreviewBuilder.LinkState {

@@ -44,9 +44,15 @@ public enum MarkdownHighlighter {
             attributes: [.obliqueness: 0.2]
         ),
         InlineForm(expression: SourceLinks.markdown, attributes: [.foregroundColor: link]),
-        InlineForm(expression: NSRegularExpression(constant: #"<https?://[^>\s]+>"#), attributes: [.foregroundColor: link]),
+        InlineForm(
+            expression: NSRegularExpression(constant: #"<https?://[^>\s]+>"#),
+            attributes: [.foregroundColor: link]
+        ),
         InlineForm(expression: SourceLinks.web, attributes: [.foregroundColor: link]),
-        InlineForm(expression: NSRegularExpression(constant: #"\[\[[^\[\]\n]+\]\]"#), attributes: [.foregroundColor: link]),
+        InlineForm(
+            expression: NSRegularExpression(constant: #"\[\[[^\[\]\n]+\]\]"#),
+            attributes: [.foregroundColor: link]
+        ),
     ]
 
     private static let heading = NSRegularExpression(constant: #"^(#{1,6})([ \t].*)?$"#)
@@ -93,7 +99,10 @@ public enum MarkdownHighlighter {
                 !lines[last + 1].text.trimmingCharacters(in: .whitespaces).isEmpty
             { last += 1 }
             tables.append(
-                NSRange(location: lines[index].range.location, length: lines[last].range.upperBound - lines[index].range.location)
+                NSRange(
+                    location: lines[index].range.location,
+                    length: lines[last].range.upperBound - lines[index].range.location
+                )
             )
             index = last + 1
         }
@@ -146,14 +155,22 @@ public enum MarkdownHighlighter {
             }
             if let match = heading.firstMatch(in: text, range: local) {
                 storage.addAttribute(.font, value: strong, range: line.range)
-                storage.addAttribute(.foregroundColor, value: marker, range: match.range(at: 1).shifted(by: line.range.location))
+                storage.addAttribute(
+                    .foregroundColor,
+                    value: marker,
+                    range: match.range(at: 1).shifted(by: line.range.location)
+                )
                 continue
             }
             if text.drop(while: { $0 == " " }).hasPrefix(">") {
                 storage.addAttribute(.foregroundColor, value: quote, range: line.range)
             }
             if let match = listMarker.firstMatch(in: text, range: local) {
-                storage.addAttribute(.foregroundColor, value: marker, range: match.range(at: 1).shifted(by: line.range.location))
+                storage.addAttribute(
+                    .foregroundColor,
+                    value: marker,
+                    range: match.range(at: 1).shifted(by: line.range.location)
+                )
             }
             styleInline()
         }

@@ -87,6 +87,9 @@ import Testing
         #expect(font?.pointSize == MarkdownHighlighter.regular.pointSize * 2)
         // Styled again, it is not scaled twice.
         MarkdownHighlighter.apply(to: storage, zoom: 2)
-        #expect((storage.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize == MarkdownHighlighter.regular.pointSize * 2)
+        #expect(
+            (storage.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize == MarkdownHighlighter.regular
+                .pointSize * 2
+        )
     }
 }

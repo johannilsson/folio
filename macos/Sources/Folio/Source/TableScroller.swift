@@ -39,7 +39,11 @@ final class TableScroller {
     /// How wide the widest row of `table` is.
     func naturalWidth(of table: NSRange, in storage: NSTextStorage) -> CGFloat {
         var widest: CGFloat = 0
-        (storage.string as NSString).enumerateSubstrings(in: table, options: [.byLines, .substringNotRequired]) { _, line, _, _ in
+        (storage.string as NSString).enumerateSubstrings(in: table, options: [.byLines, .substringNotRequired]) {
+            _,
+            line,
+            _,
+            _ in
             widest = max(widest, storage.attributedSubstring(from: line).size().width)
         }
         return ceil(widest)
@@ -50,7 +54,11 @@ final class TableScroller {
     @discardableResult
     func scroll(_ table: NSRange, to offset: CGFloat, in textView: NSTextView) -> Bool {
         guard let storage = textView.textStorage, let container = textView.textContainer else { return false }
-        let new = TableScroll.clamped(offset, natural: naturalWidth(of: table, in: storage), visible: container.size.width)
+        let new = TableScroll.clamped(
+            offset,
+            natural: naturalWidth(of: table, in: storage),
+            visible: container.size.width
+        )
         guard abs(new - self.offset(of: table)) > 0.1 else { return false }
         offsets[table.location] = new
         textView.layoutManager?.invalidateLayout(forCharacterRange: table, actualCharacterRange: nil)
@@ -83,7 +91,9 @@ final class TableContainer: NSTextContainer {
             writingDirection: baseWritingDirection,
             remaining: remainingRect
         )
-        guard let tables, let table = tables.tables.first(where: { NSLocationInRange(characterIndex, $0) }) else { return rect }
+        guard let tables, let table = tables.tables.first(where: { NSLocationInRange(characterIndex, $0) }) else {
+            return rect
+        }
         rect.origin.x -= tables.offset(of: table)
         rect.size.width = Self.rowWidth
         return rect

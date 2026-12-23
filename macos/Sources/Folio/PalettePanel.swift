@@ -6,7 +6,8 @@ import FolioKit
 /// `Palette` in FolioKit; the window gathers the items and does what a chosen row says (`onChoose`, `onLine`).
 /// The keyboard stays in the field: ↑ and ↓ choose a row, Return runs it, Esc or a click elsewhere closes.
 @MainActor
-final class PalettePanel: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate {
+final class PalettePanel: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate
+{
     /// A borderless panel that can take the keyboard.
     private final class KeyPanel: NSPanel {
         override var canBecomeKey: Bool { true }
@@ -41,7 +42,9 @@ final class PalettePanel: NSObject, NSSearchFieldDelegate, NSTableViewDataSource
 
     var isOpen: Bool { panel.isVisible }
     /// Whether the keyboard is in the field, for the self-test.
-    var fieldHasKeyboard: Bool { panel.isKeyWindow && field.currentEditor() != nil && panel.firstResponder === field.currentEditor() }
+    var fieldHasKeyboard: Bool {
+        panel.isKeyWindow && field.currentEditor() != nil && panel.firstResponder === field.currentEditor()
+    }
 
     override init() {
         super.init()
@@ -97,14 +100,19 @@ final class PalettePanel: NSObject, NSSearchFieldDelegate, NSTableViewDataSource
         self.items = items
         self.lines = lines
         let wide = min(Self.width, max(240, width - 40))
-        panel.setFrame(NSRect(x: top.x - wide / 2, y: top.y - Self.fieldArea, width: wide, height: Self.fieldArea), display: false)
+        panel.setFrame(
+            NSRect(x: top.x - wide / 2, y: top.y - Self.fieldArea, width: wide, height: Self.fieldArea),
+            display: false
+        )
         if panel.parent == nil { parent.addChildWindow(panel, ordered: .above) }
         field.stringValue = text
         refresh()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(field)
         // The caret after what is typed, not all of it selected.
-        if let editor = field.currentEditor() { editor.selectedRange = NSRange(location: (text as NSString).length, length: 0) }
+        if let editor = field.currentEditor() {
+            editor.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+        }
     }
 
     /// Closes the panel. `refocus`: the window it is over gets the keyboard back; not after a click in
@@ -217,7 +225,12 @@ final class PalettePanel: NSObject, NSSearchFieldDelegate, NSTableViewDataSource
         frame.origin.y = top - frame.height
         panel.setFrame(frame, display: true)
         let inset: CGFloat = 10
-        field.frame = NSRect(x: inset, y: frame.height - Self.fieldArea + 8, width: frame.width - 2 * inset, height: Self.fieldArea - 16)
+        field.frame = NSRect(
+            x: inset,
+            y: frame.height - Self.fieldArea + 8,
+            width: frame.width - 2 * inset,
+            height: Self.fieldArea - 16
+        )
         scroll.frame = NSRect(x: 4, y: 4, width: frame.width - 8, height: max(0, list - 4))
         scroll.isHidden = count == 0
         table.tableColumns.first?.width = scroll.contentSize.width

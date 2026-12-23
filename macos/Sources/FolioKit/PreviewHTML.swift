@@ -44,7 +44,9 @@ enum PreviewHTML {
             let shown = collapse(decode(text))
             text = ""
             guard !shown.isEmpty else { return }
-            if let heading = open.last(where: { $0.tag.count == 2 && $0.tag.hasPrefix("h") }), let level = Int(heading.tag.dropFirst()) {
+            if let heading = open.last(where: { $0.tag.count == 2 && $0.tag.hasPrefix("h") }),
+                let level = Int(heading.tag.dropFirst())
+            {
                 elements.append(.heading(level: level, text: shown, centered: centered()))
             } else {
                 elements.append(.paragraph(text: shown, centered: centered()))
@@ -82,7 +84,8 @@ enum PreviewHTML {
                         while let last = open.last, last.tag != "div", last.tag != "center" { open.removeLast() }
                     }
                     let style = (attributes["style"] ?? "").lowercased().filter { !$0.isWhitespace }
-                    let centres = (attributes["align"] ?? "").lowercased() == "center" || style.contains("text-align:center")
+                    let centres =
+                        (attributes["align"] ?? "").lowercased() == "center" || style.contains("text-align:center")
                     open.append(Container(tag: name, centered: centres || name == "center"))
                 }
             } else if name == "img", !closing {
@@ -90,7 +93,10 @@ enum PreviewHTML {
                 guard let source = attributes["src"], !source.isEmpty else { return nil }
                 let width = attributes["width"].flatMap { Double($0.hasSuffix("px") ? String($0.dropLast(2)) : $0) }
                 elements.append(
-                    .image(Image(source: decode(source), alt: decode(attributes["alt"] ?? ""), width: width), centered: centered())
+                    .image(
+                        Image(source: decode(source), alt: decode(attributes["alt"] ?? ""), width: width),
+                        centered: centered()
+                    )
                 )
             } else if transparent.contains(name) || ignored.contains(name) {
                 if name == "br" { text.append(" ") }
@@ -121,7 +127,9 @@ enum PreviewHTML {
     private static func decode(_ string: String) -> String {
         guard string.contains("&") else { return string }
         var result = string
-        for (entity, character) in [("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&amp;", "&")] {
+        for (entity, character) in [
+            ("&nbsp;", " "), ("&lt;", "<"), ("&gt;", ">"), ("&quot;", "\""), ("&#39;", "'"), ("&amp;", "&"),
+        ] {
             result = result.replacingOccurrences(of: entity, with: character)
         }
         return result

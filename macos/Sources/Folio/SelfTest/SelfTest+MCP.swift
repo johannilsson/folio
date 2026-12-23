@@ -50,7 +50,8 @@ extension SelfTest {
             self.app.settings.tab == .agents && !allowTicked() && !Rust.mcpAllowed && !AppServer.serving
         }
         let hello: [String: Any] = [
-            "protocolVersion": "2025-06-18", "capabilities": [String: Any](), "clientInfo": ["name": "selftest", "version": "1"],
+            "protocolVersion": "2025-06-18", "capabilities": [String: Any](),
+            "clientInfo": ["name": "selftest", "version": "1"],
         ]
         guard let early = MCPClient(command: exe, arguments: ["--mcp"]) else {
             report("the server starts while access is off", false)
@@ -62,19 +63,24 @@ extension SelfTest {
             "annotate",
             [
                 "file": file.path,
-                "annotations": [["kind": "comment", "context_before": "", "target": "The last paragraph.", "comment": "Too early"]],
+                "annotations": [
+                    ["kind": "comment", "context_before": "", "target": "The last paragraph.", "comment": "Too early"]
+                ],
             ]
         )
         await check(
             "while it is off, a client set up before still starts the server, but every tool says access is off and nothing is written"
         ) {
             let sidecar = (try? String(contentsOf: self.controller.files.sidecar, encoding: .utf8)) ?? ""
-            return tooEarly?.isError == true && tooEarly?.text.contains("Allow MCP Clients") == true && !sidecar.contains("Too early")
+            return tooEarly?.isError == true && tooEarly?.text.contains("Allow MCP Clients") == true
+                && !sidecar.contains("Too early")
         }
         agents.select(names.firstIndex(of: "Codex") ?? 0)
         await check("Add for Me waits for the Allow box") { !agents.addEnabled }
         agents.setAllowed(true)
-        await check("ticking Allow lets clients in at once: the box stays ticked, the app answers, the running server works") {
+        await check(
+            "ticking Allow lets clients in at once: the box stays ticked, the app answers, the running server works"
+        ) {
             let render = await early.tool("render", ["file": self.file.path])
             return Rust.mcpAllowed && allowTicked() && AppServer.serving && agents.addEnabled
                 && render?.isError == false && render?.text.contains("The last paragraph.") == true
@@ -97,7 +103,8 @@ extension SelfTest {
         let codexAdded = agents.statusText
         agents.add(nil)
         await check("Add for Me writes [mcp_servers.folio] for Codex, says so, and the second time changes nothing") {
-            guard let text = try? String(contentsOf: config.appendingPathComponent("config.toml"), encoding: .utf8) else { return false }
+            guard let text = try? String(contentsOf: config.appendingPathComponent("config.toml"), encoding: .utf8)
+            else { return false }
             return codexAdded.hasPrefix("Added to") && agents.statusText.hasPrefix("Already in")
                 && text.contains("[mcp_servers.folio]") && text.contains(exe) && text.contains("\"--mcp\"")
         }
@@ -106,7 +113,8 @@ extension SelfTest {
         let claudeAdded = agents.statusText
         agents.add(nil)
         await check("Add for Me writes Claude Desktop's config, says so, and the second time changes nothing") {
-            claudeAdded == "Added to \(claudeConfig.path). Restart Claude Desktop to use it." && agents.statusText.hasPrefix("Already in")
+            claudeAdded == "Added to \(claudeConfig.path). Restart Claude Desktop to use it."
+                && agents.statusText.hasPrefix("Already in")
         }
         app.settings.close()
         guard let data = try? Data(contentsOf: claudeConfig),
@@ -122,7 +130,9 @@ extension SelfTest {
         }
 
         // Start the server the way the config says, and the app's end of the link.
-        await check("the app answers the server on a socket in the config folder, since clients are allowed") { AppServer.serving }
+        await check("the app answers the server on a socket in the config folder, since clients are allowed") {
+            AppServer.serving
+        }
         guard let client = MCPClient(command: command, arguments: arguments) else {
             report("the server starts", false)
             return
@@ -136,7 +146,8 @@ extension SelfTest {
         await check("it offers the tools") {
             let listed = (await client.call("tools/list")?["result"] as? [String: Any])?["tools"] as? [[String: Any]]
             let names = Set(listed?.compactMap { $0["name"] as? String } ?? [])
-            return ["render", "annotate", "reply", "verify", "focused_annotation", "reveal", "current_document"].allSatisfy(names.contains)
+            return ["render", "annotate", "reply", "verify", "focused_annotation", "reveal", "current_document"]
+                .allSatisfy(names.contains)
         }
 
         // What the person has open.
@@ -146,7 +157,10 @@ extension SelfTest {
             await client.tool("render", ["file": path])?.text.contains("The last paragraph.") == true
         }
         await check("current_document lists this window, in front, with its sidecar") {
-            guard let windows = client.json(await client.tool("current_document", [:])?.text)?["windows"] as? [[String: Any]] else {
+            guard
+                let windows = client.json(await client.tool("current_document", [:])?.text)?["windows"]
+                    as? [[String: Any]]
+            else {
                 return false
             }
             let mine = windows.first { $0["file"] as? String == path }
@@ -161,7 +175,10 @@ extension SelfTest {
             [
                 "file": path,
                 "annotations": [
-                    ["kind": "comment", "context_before": "", "target": "The last paragraph.", "comment": "From Claude over MCP"]
+                    [
+                        "kind": "comment", "context_before": "", "target": "The last paragraph.",
+                        "comment": "From Claude over MCP",
+                    ]
                 ],
             ]
         )
@@ -173,16 +190,21 @@ extension SelfTest {
             return shown && added?.isError == false && !addedID.isEmpty
         }
         await check("list_annotations and verify see it, and the markdown is not touched") {
-            let listed = client.json(await client.tool("list_annotations", ["file": path])?.text)?["annotations"] as? [[String: Any]]
+            let listed =
+                client.json(await client.tool("list_annotations", ["file": path])?.text)?["annotations"]
+                as? [[String: Any]]
             let verified = client.json(await client.tool("verify", ["file": path])?.text)
             let mine = listed?.first { $0["id"] as? String == addedID }
-            return mine?["anchored"] as? Bool == true && verified?["valid"] as? Bool == true && !self.disk().contains("From Claude")
+            return mine?["anchored"] as? Bool == true && verified?["valid"] as? Bool == true
+                && !self.disk().contains("From Claude")
         }
         let refused = await client.tool(
             "annotate",
             [
                 "file": path,
-                "annotations": [["kind": "delete", "context_before": "nothing like this ", "target": "anywhere in the text"]],
+                "annotations": [
+                    ["kind": "delete", "context_before": "nothing like this ", "target": "anywhere in the text"]
+                ],
             ]
         )
         await check("an annotation that does not anchor is refused and nothing is written") {
@@ -194,7 +216,8 @@ extension SelfTest {
         pane.navigate(1)
         await check("focused_annotation follows the annotation the reader stepped to, with its thread") {
             guard let stepped = self.pane.focusedID else { return false }
-            let focused = client.json(await client.tool("focused_annotation", [:])?.text)?["annotation"] as? [String: Any]
+            let focused =
+                client.json(await client.tool("focused_annotation", [:])?.text)?["annotation"] as? [String: Any]
             return focused?["id"] as? String == stepped
         }
 
@@ -205,7 +228,8 @@ extension SelfTest {
             return focused && revealed?.isError == false
         }
         await check("focused_annotation gives the focused annotation with its comment") {
-            let focused = client.json(await client.tool("focused_annotation", [:])?.text)?["annotation"] as? [String: Any]
+            let focused =
+                client.json(await client.tool("focused_annotation", [:])?.text)?["annotation"] as? [String: Any]
             return focused?["id"] as? String == addedID && focused?["comment"] as? String == "From Claude over MCP"
         }
         let replied = await client.tool("reply", ["file": path, "id": addedID, "body": "Answered over MCP"])
@@ -245,7 +269,9 @@ extension SelfTest {
         if let other = try? tempCopy(named: "revealed.md") {
             let opened = await client.tool("reveal", ["file": other.path])
             func document() -> NSDocument? {
-                NSDocumentController.shared.documents.first { $0.fileURL?.resolvingSymlinksInPath() == other.resolvingSymlinksInPath() }
+                NSDocumentController.shared.documents.first {
+                    $0.fileURL?.resolvingSymlinksInPath() == other.resolvingSymlinksInPath()
+                }
             }
             await check("reveal opens a file that is not open") {
                 let shown = await self.until { document() != nil }
@@ -386,7 +412,9 @@ final class MCPClient: @unchecked Sendable {
         while let newline = buffered.firstIndex(of: UInt8(ascii: "\n")) {
             let line = Data(buffered[buffered.startIndex..<newline])
             buffered.removeSubrange(buffered.startIndex...newline)
-            if let message = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any], let id = message["id"] as? Int {
+            if let message = (try? JSONSerialization.jsonObject(with: line)) as? [String: Any],
+                let id = message["id"] as? Int
+            {
                 replies[id] = message
             } else {
                 strays += 1

@@ -66,7 +66,8 @@ enum AnnotationStyle {
     /// The colour a text view's layout manager fills a background with: `blurredSelection` for the
     /// system's unfocused selection, any other as it is.
     static func textBackground(_ color: NSColor) -> NSColor {
-        [.unemphasizedSelectedTextBackgroundColor, .unemphasizedSelectedContentBackgroundColor].contains(color) ? blurredSelection : color
+        [.unemphasizedSelectedTextBackgroundColor, .unemphasizedSelectedContentBackgroundColor].contains(color)
+            ? blurredSelection : color
     }
 
     /// The look of the small things that float over the text, the Comment button and the toast: a
@@ -79,7 +80,11 @@ enum AnnotationStyle {
     }
 
     static func drawFloatingPill(in bounds: NSRect) {
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: bounds.height / 2, yRadius: bounds.height / 2)
+        let path = NSBezierPath(
+            roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
+            xRadius: bounds.height / 2,
+            yRadius: bounds.height / 2
+        )
         floatFill.setFill()
         path.fill()
         NSColor.separatorColor.setStroke()
@@ -101,7 +106,9 @@ enum AnnotationStyle {
 
     static func displayName(_ author: String) -> String { author == "me" ? "You" : author }
 
-    private static let avatarColors: [NSColor] = [Tokens.avatarYou, Tokens.avatarCyan, Tokens.avatarPink, Tokens.avatarViolet]
+    private static let avatarColors: [NSColor] = [
+        Tokens.avatarYou, Tokens.avatarCyan, Tokens.avatarPink, Tokens.avatarViolet,
+    ]
 
     static func avatarColor(for name: String) -> NSColor {
         if name == "You" { return avatarColors[0] }

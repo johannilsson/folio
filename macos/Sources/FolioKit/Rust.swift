@@ -131,7 +131,9 @@ public enum Rust {
 
     /// Starts answering the MCP server's questions about this app (src/live.rs). `handler` gets each
     /// request as JSON and returns the response as a `malloc`ed JSON string; it runs on another thread.
-    public static func appListen(_ handler: @convention(c) (UnsafePointer<CChar>?) -> UnsafeMutablePointer<CChar>?) throws {
+    public static func appListen(_ handler: @convention(c) (UnsafePointer<CChar>?) -> UnsafeMutablePointer<CChar>?)
+        throws
+    {
         try run(folio_app_listen(handler))
     }
 

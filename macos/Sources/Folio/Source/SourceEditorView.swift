@@ -114,7 +114,9 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     /// still waiting to be saved; the save then asks which to keep. Returns whether the text changed.
     @discardableResult
     func reloadFromDisk() -> Bool {
-        guard !hasUnsavedEdits, let document, let text = try? document.readFile(), text != textView.string else { return false }
+        guard !hasUnsavedEdits, let document, let text = try? document.readFile(), text != textView.string else {
+            return false
+        }
         replace(with: text, keepingSelection: true)
         // The history holds ranges of text that is gone.
         textView.history.removeAllActions()
@@ -137,7 +139,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         textStyled()
         let length = (text as NSString).length
         textView.setSelectedRange(
-            keepingSelection ? NSRange(location: min(selection.location, length), length: 0) : NSRange(location: 0, length: 0)
+            keepingSelection
+                ? NSRange(location: min(selection.location, length), length: 0) : NSRange(location: 0, length: 0)
         )
         replacingText = false
         hasUnsavedEdits = false
@@ -191,7 +194,11 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
                 if !reloadFromDisk() { base = textView.string }
             }
         }
-        if let window { alert.beginSheetModal(for: window, completionHandler: answer) } else { answer(alert.runModal()) }
+        if let window {
+            alert.beginSheetModal(for: window, completionHandler: answer)
+        } else {
+            answer(alert.runModal())
+        }
     }
 
     private func scheduleSave() {
@@ -273,7 +280,9 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     /// in this file and the reader's marks. Set by `AnnotationController` from the store, as the preview's is.
     var explanations: (accepted: [Annotation], reviewed: [Annotation]) = ([], []) {
         didSet {
-            guard explanations.accepted != oldValue.accepted || explanations.reviewed != oldValue.reviewed else { return }
+            guard explanations.accepted != oldValue.accepted || explanations.reviewed != oldValue.reviewed else {
+                return
+            }
             updateChanges()
         }
     }
@@ -358,7 +367,9 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
             for id in arrived { opening[id] = start }
         }
         textView.removedBlocks = blocks
-        textView.openRuns = open.sorted().compactMap { id in runs.run(id: id).map { .init(id: $0.id, kind: $0.kind, range: $0.range) } }
+        textView.openRuns = open.sorted().compactMap { id in
+            runs.run(id: id).map { .init(id: $0.id, kind: $0.kind, range: $0.range) }
+        }
         textView.removedWords = words
         textView.addedWords = added
         fitGaps(for: words)
@@ -465,7 +476,11 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
 
     /// The mouse is over the character at `index`, or none: the open run it is in is the one under the mouse.
     private func hoverRun(at index: Int?) {
-        hoveredRun(index.flatMap { index in runs.runs.first { openChanges.contains($0.id) && NSLocationInRange(index, $0.source) }?.id })
+        hoveredRun(
+            index.flatMap { index in
+                runs.runs.first { openChanges.contains($0.id) && NSLocationInRange(index, $0.source) }?.id
+            }
+        )
     }
 
     private func hoveredRun(_ id: Int?) {
@@ -496,11 +511,15 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     private func fitGaps(for words: [SourceTextView.RemovedWords]) {
         guard let storage = textView.textStorage else { return }
         var new: [Int: CGFloat] = [:]
-        for word in words where word.at > 0 && word.at <= storage.length { new[word.at - 1, default: 0] += textView.ghostWidth(word.text) }
+        for word in words where word.at > 0 && word.at <= storage.length {
+            new[word.at - 1, default: 0] += textView.ghostWidth(word.text)
+        }
         guard !new.isEmpty || !gaps.isEmpty else { return }
         storage.beginEditing()
         storage.removeAttribute(.kern, range: storage.fullRange)
-        for (index, width) in new { storage.addAttribute(.kern, value: width, range: NSRange(location: index, length: 1)) }
+        for (index, width) in new {
+            storage.addAttribute(.kern, value: width, range: NSRange(location: index, length: 1))
+        }
         storage.endEditing()
         let moved = new != gaps
         gaps = new
@@ -516,7 +535,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     func goToChange(forward: Bool) -> Bool {
         let caret = textView.selectedRange().location
         // The run it goes to opens in place and the one it leaves closes, as in the preview.
-        guard let run = runs.step(from: forward ? openChanges.max() : openChanges.min(), caret: caret, forward: forward) else {
+        guard let run = runs.step(from: forward ? openChanges.max() : openChanges.min(), caret: caret, forward: forward)
+        else {
             return false
         }
         _ = open(run)
@@ -540,7 +560,9 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
                 if position >= oldEnd { return position + delta }
                 return editedRange.location + editedRange.length
             }
-            ranges = ranges.mapValues { NSRange(location: map($0.location), length: max(0, map($0.upperBound) - map($0.location))) }
+            ranges = ranges.mapValues {
+                NSRange(location: map($0.location), length: max(0, map($0.upperBound) - map($0.location)))
+            }
             room.shift(map)
             tables.shift(map)
             if let pendingRange { self.pendingRange = (map(pendingRange.from), map(pendingRange.to)) }
@@ -575,7 +597,9 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     }
 
     private func contentHeight(minHeight: CGFloat) -> CGFloat {
-        guard let layoutManager = textView.layoutManager, let container = textView.textContainer else { return minHeight }
+        guard let layoutManager = textView.layoutManager, let container = textView.textContainer else {
+            return minHeight
+        }
         layoutManager.ensureLayout(for: container)
         let used = max(layoutManager.usedRect(for: container).maxY, layoutManager.extraLineFragmentRect.maxY)
         // Room under the last line to scroll past, as the web editor had.
@@ -634,10 +658,19 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         )
         // The text a replace or insert would put in, shown after the struck text / at the marker.
         textView.suggestions = pending.compactMap { annotation in
-            guard let range = ranges[annotation.id], let text = annotation.replacement, !text.isEmpty else { return nil }
+            guard let range = ranges[annotation.id], let text = annotation.replacement, !text.isEmpty else {
+                return nil
+            }
             switch annotation.kind {
-            case .replace: return .init(at: range.upperBound, text: text, strong: emphasized.contains(annotation.id), insert: false)
-            case .insert: return .init(at: range.location, text: text, strong: emphasized.contains(annotation.id), insert: true)
+            case .replace:
+                return .init(
+                    at: range.upperBound,
+                    text: text,
+                    strong: emphasized.contains(annotation.id),
+                    insert: false
+                )
+            case .insert:
+                return .init(at: range.location, text: text, strong: emphasized.contains(annotation.id), insert: true)
             default: return nil
             }
         }
@@ -652,7 +685,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     private func reportAnchors() {
         guard !replacingText else { return }
         let anchors: [AnchorRect] = pending.compactMap { annotation in
-            guard let range = ranges[annotation.id], let spot = TextSurface.position(of: range.location, in: textView) else { return nil }
+            guard let range = ranges[annotation.id], let spot = TextSurface.position(of: range.location, in: textView)
+            else { return nil }
             return AnchorRect(
                 id: annotation.id,
                 from: range.location,
@@ -669,7 +703,9 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     private func reportSelection() {
         guard !replacingText else { return }
         let range = textView.selectedRange()
-        onSelection?(TextSurface.selection(in: textView, displayRange: range, fileRange: range, document: textView.string))
+        onSelection?(
+            TextSurface.selection(in: textView, displayRange: range, fileRange: range, document: textView.string)
+        )
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
@@ -683,7 +719,10 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     func annotationUnderMouse() -> String? {
         guard let window else { return nil }
         return annotation(
-            hovering: TextSurface.character(at: textView.convert(window.mouseLocationOutsideOfEventStream, from: nil), in: textView)
+            hovering: TextSurface.character(
+                at: textView.convert(window.mouseLocationOutsideOfEventStream, from: nil),
+                in: textView
+            )
         )
     }
 
@@ -786,7 +825,10 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
 
     /// As wide as the text, up to the preview's text column: a card the width of a wide window is hard to read.
     var inlineColumn: (left: CGFloat, width: CGFloat) {
-        (textView.frame.minX + Self.insets.width, max(100, min(PreviewView.column, textView.frame.width - 2 * Self.insets.width)))
+        (
+            textView.frame.minX + Self.insets.width,
+            max(100, min(PreviewView.column, textView.frame.width - 2 * Self.insets.width))
+        )
     }
 
     /// Where each line starts, for the self-test.

@@ -54,7 +54,9 @@ enum CommittedText {
 
     /// `file` as it is in HEAD.
     static func text(of file: URL) async -> String? {
-        guard let output = await run(["show", "HEAD:./" + file.lastPathComponent], in: file.deletingLastPathComponent()) else { return nil }
+        guard
+            let output = await run(["show", "HEAD:./" + file.lastPathComponent], in: file.deletingLastPathComponent())
+        else { return nil }
         return String(data: output, encoding: .utf8)
     }
 

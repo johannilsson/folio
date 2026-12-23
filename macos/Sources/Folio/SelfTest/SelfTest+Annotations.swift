@@ -12,14 +12,20 @@ extension SelfTest {
         _ = await until { self.controller.currentStore.annotations.isEmpty }
         for args in [
             [
-                "--kind", "comment", "--context-before", "Natural wine is made with ", "--target", "no additives", "--comment",
+                "--kind", "comment", "--context-before", "Natural wine is made with ", "--target", "no additives",
+                "--comment",
                 "Is this sourced?",
             ],
-            ["--kind", "replace", "--context-before", "in both the ", "--target", "vineyard", "--replacement", "orchard"],
+            [
+                "--kind", "replace", "--context-before", "in both the ", "--target", "vineyard", "--replacement",
+                "orchard",
+            ],
             ["--kind", "comment", "--context-before", "The last ", "--target", "paragraph", "--comment", "Far down"],
         ] { _ = cli(["annotate", name] + args + ["--author", "agent", "--source", "agent"]) }
         await check("the pane shows a card for each annotation") {
-            await self.until(seconds: 8) { self.visibleCards().count == 3 && self.pane.anchorsKnown && self.pane.anchors.count == 3 }
+            await self.until(seconds: 8) {
+                self.visibleCards().count == 3 && self.pane.anchorsKnown && self.pane.anchors.count == 3
+            }
         }
         let anchors = pane.anchors
         let byPosition: [AnnotationCardView] = pane.cards.values.sorted {
@@ -33,7 +39,9 @@ extension SelfTest {
         // Once it has settled into place: an agent's new card comes in from a few points above.
         await check("a card sits beside its text") {
             await self.until {
-                guard let first = byPosition.first, let anchor = self.pane.anchors[first.annotation.id] else { return false }
+                guard let first = byPosition.first, let anchor = self.pane.anchors[first.annotation.id] else {
+                    return false
+                }
                 return abs(first.frame.minY - (CGFloat(anchor.top) - 4)) < 1
             }
         }
@@ -47,7 +55,9 @@ extension SelfTest {
             return focused && byPosition[0].replyBox.superview != nil && byPosition[1].replyBox.superview == nil
         }
         await check("an agent's new cards have a dot, which goes once the card is focused") {
-            await self.until { byPosition[0].dotLevel == 0 && byPosition[1].dotLevel == 1 && byPosition[2].dotLevel == 1 }
+            await self.until {
+                byPosition[0].dotLevel == 0 && byPosition[1].dotLevel == 1 && byPosition[2].dotLevel == 1
+            }
         }
         byPosition[0].replyBox.textView.string = "It is, in the notes"
         byPosition[0].replyBox.textView.didChangeText()
@@ -105,7 +115,10 @@ extension SelfTest {
         }
         if let undo = button("toast-undo", in: controller.scrollHost) as? NSControl { undo.performClick(nil) }
         await check("the toast's Undo brings it back") {
-            await self.until { self.controller.currentStore.annotation(replaceID)?.resolved == false && self.pane.cards[replaceID] != nil }
+            await self.until {
+                self.controller.currentStore.annotation(replaceID)?.resolved == false
+                    && self.pane.cards[replaceID] != nil
+            }
         }
 
         // Edit ▸ Undo, with the preview in front, undoes the last annotation action.
@@ -159,7 +172,9 @@ extension SelfTest {
         replaceSidecar([commentJSON("lost", before: "no such text anywhere ", target: "nowhere"), lostSuggestion])
         await check("Accept is disabled on a suggestion that is not in the document, Resolve is not on a comment") {
             await self.until(seconds: 8) {
-                guard let suggestion = self.pane.cards["lost-replace"], let comment = self.pane.cards["lost"] else { return false }
+                guard let suggestion = self.pane.cards["lost-replace"], let comment = self.pane.cards["lost"] else {
+                    return false
+                }
                 return suggestion.isUnanchored && comment.isUnanchored
                     && (self.button("accept", in: suggestion) as? NSControl)?.isEnabled == false
                     && (self.button("accept", in: comment) as? NSControl)?.isEnabled == true
@@ -219,7 +234,9 @@ extension SelfTest {
         }
         await check("clicking a link in a card opens it and does not focus the annotation") {
             guard let card = self.pane.cards["links"],
-                let label = card.subviews.compactMap({ $0 as? PassthroughLabel }).first(where: { $0.stringValue.contains("the docs") })
+                let label = card.subviews.compactMap({ $0 as? PassthroughLabel }).first(where: {
+                    $0.stringValue.contains("the docs")
+                })
             else { return false }
             let before = self.pane.focusedID
             mouseDown(on: card, label: label)
@@ -233,18 +250,25 @@ extension SelfTest {
             linked["comment"] = comment
             replaceSidecar([linked])
             _ = await until(seconds: 8) {
-                self.pane.cards["links"]?.subviews.contains(where: { ($0 as? PassthroughLabel)?.stringValue.contains(word) == true })
+                self.pane.cards["links"]?.subviews.contains(where: {
+                    ($0 as? PassthroughLabel)?.stringValue.contains(word) == true
+                })
                     == true
             }
             guard let card = self.pane.cards["links"],
-                let label = card.subviews.compactMap({ $0 as? PassthroughLabel }).first(where: { $0.stringValue.contains(word) })
+                let label = card.subviews.compactMap({ $0 as? PassthroughLabel }).first(where: {
+                    $0.stringValue.contains(word)
+                })
             else { return nil }
             opened = []
             mouseDown(on: card, label: label)
             return opened
         }
         await check("a card opens a folio://annotation link and ignores other folio:// links") {
-            let annotation = await clickedLinks(in: "[there](folio://annotation/ann_x?file=/tmp/a.md)", labelled: "there")
+            let annotation = await clickedLinks(
+                in: "[there](folio://annotation/ann_x?file=/tmp/a.md)",
+                labelled: "there"
+            )
             let set = await clickedLinks(in: "[a set](folio://set/x)", labelled: "a set")
             return annotation == [URL(string: "folio://annotation/ann_x?file=/tmp/a.md")!] && set?.isEmpty == true
         }
@@ -318,7 +342,8 @@ extension SelfTest {
         try? FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
         store.undo()
         await check("an Undo that fails is shown") {
-            await self.until(seconds: 3) { self.controller.window?.attachedSheet != nil } && store.annotation("modes")?.resolved == true
+            await self.until(seconds: 3) { self.controller.window?.attachedSheet != nil }
+                && store.annotation("modes")?.resolved == true
         }
         if let sheet = controller.window?.attachedSheet { controller.window?.endSheet(sheet) }
         try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
@@ -338,7 +363,11 @@ extension SelfTest {
         // Whether the text being commented on is highlighted (the pending range).
         func highlighted() -> Bool {
             let start = ((inSource ? sourceText : previewText) as NSString).range(of: "Natural wine").location
-            return textView.layoutManager?.temporaryAttribute(.backgroundColor, atCharacterIndex: start, effectiveRange: nil) != nil
+            return textView.layoutManager?.temporaryAttribute(
+                .backgroundColor,
+                atCharacterIndex: start,
+                effectiveRange: nil
+            ) != nil
         }
         controller.window?.makeFirstResponder(textResponder)
         for paneOpen in [true, false] {
@@ -346,7 +375,8 @@ extension SelfTest {
                 send("toggleComments:")
                 _ = await until {
                     self.pane.commentsOn == paneOpen
-                        && (paneOpen ? self.controller.scrollHost.paneWidth > 300 : self.controller.scrollHost.paneWidth == 0)
+                        && (paneOpen
+                            ? self.controller.scrollHost.paneWidth > 300 : self.controller.scrollHost.paneWidth == 0)
                 }
             }
             let label = (paneOpen ? "pane open" : "pane closed") + (inSource ? ", source" : "")
@@ -464,7 +494,9 @@ extension SelfTest {
         await check("redo resolves it again") { store.redo() && store.pending.count == 1 && self.pendingFromCLI() == 1 }
 
         var added: AnnotationStore.Entry?
-        do { added = try store.addComment(contextBefore: "The last ", target: "paragraph", comment: "From the reader") } catch {
+        do {
+            added = try store.addComment(contextBefore: "The last ", target: "paragraph", comment: "From the reader")
+        } catch {
             print("    add failed: \(error)")
         }
         await check("a comment from the reader is saved as local, by me") {
@@ -482,7 +514,8 @@ extension SelfTest {
         _ = try? store.editComment(target, to: "Edited")
         await check("a reply and an edited comment are saved") {
             let ann = store.annotation(target)
-            return ann?.replies?.map(\.body) == ["A reply"] && ann?.replies?.first?.author == "me" && ann?.comment == "Edited"
+            return ann?.replies?.map(\.body) == ["A reply"] && ann?.replies?.first?.author == "me"
+                && ann?.comment == "Edited"
         }
         await check("a comment edited to nothing is refused and keeps its text") {
             (try? store.editComment(target, to: "")) == nil && store.annotation(target)?.comment == "Edited"

@@ -6,7 +6,9 @@ import Testing
 /// The bridge to libfolio: what the library answers is read whole, against the real library.
 /// Serialized, as the config folder is the process's.
 @Suite(.serialized) final class RustTests {
-    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("folio-rust-tests-\(UUID().uuidString)")
+    private let folder = FileManager.default.temporaryDirectory.appendingPathComponent(
+        "folio-rust-tests-\(UUID().uuidString)"
+    )
 
     init() throws {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)

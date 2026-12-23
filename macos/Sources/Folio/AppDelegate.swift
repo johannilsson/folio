@@ -77,7 +77,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         do {
             var info = try Rust.setLoad(name)
             if info.allFiles.isEmpty {
-                guard let files = chooseMarkdownFiles(message: "“\(name)” has no files yet. Choose some to add."), !files.isEmpty else {
+                guard let files = chooseMarkdownFiles(message: "“\(name)” has no files yet. Choose some to add."),
+                    !files.isEmpty
+                else {
                     return nil
                 }
                 try Rust.setAdd(name, files: files)
@@ -108,7 +110,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         alert.window.initialFirstResponder = field
         guard alert.runModal() == .alertFirstButtonReturn else { return }
         let name = field.stringValue.trimmingCharacters(in: .whitespaces)
-        guard let files = chooseMarkdownFiles(message: "Choose the markdown files for “\(name)”"), !files.isEmpty else { return }
+        guard let files = chooseMarkdownFiles(message: "Choose the markdown files for “\(name)”"), !files.isEmpty else {
+            return
+        }
         do {
             try Rust.setAdd(name, files: files)
             openSet(name)
@@ -164,7 +168,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] note in
             // A commit made elsewhere while the window was behind: the change marks compare with it.
             MainActor.assumeIsolated {
-                (note.object as? NSWindow).flatMap { $0.windowController as? EditorWindowController }?.refreshCommitted()
+                (note.object as? NSWindow).flatMap { $0.windowController as? EditorWindowController }?
+                    .refreshCommitted()
             }
             guard (note.object as? NSWindow)?.windowController is EditorWindowController,
                 self?.welcome.window?.isVisible == true
@@ -174,7 +179,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         // Closing the last one brings it back, in the same turn so the app is never without a
         // window: it quits only when the welcome window itself is closed.
         center.addObserver(forName: NSWindow.willCloseNotification, object: nil, queue: .main) { [weak self] note in
-            guard let closing = note.object as? NSWindow, closing.windowController is EditorWindowController else { return }
+            guard let closing = note.object as? NSWindow, closing.windowController is EditorWindowController else {
+                return
+            }
             let others = NSApp.windows.contains {
                 $0 !== closing && $0.windowController is EditorWindowController && ($0.isVisible || $0.isMiniaturized)
             }
@@ -185,7 +192,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // The app delegate lives as long as the app.
     // swiftlint:disable:next unowned_variable_capture
-    @MainActor private(set) lazy var settings = SettingsWindowController(installSkill: { [unowned self] in try installSkill() })
+    @MainActor private(set) lazy var settings = SettingsWindowController(installSkill: { [unowned self] in
+        try installSkill()
+    })
 
     /// Folio ▸ Settings…: every setting of the app, in one window.
     @MainActor @objc func showSettings(_ sender: Any?) { settings.show() }
@@ -241,7 +250,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func runSelfTest() {
         Task { @MainActor in
-            let only = AppConfig.selfTestOnly.map { Set($0.split(separator: ",").compactMap { SelfTest.Area(rawValue: String($0)) }) }
+            let only = AppConfig.selfTestOnly.map {
+                Set($0.split(separator: ",").compactMap { SelfTest.Area(rawValue: String($0)) })
+            }
             let ok = await SelfTest(app: self, source: initialFiles[0], only: only).run()
             exit(ok ? 0 : 1)
         }
@@ -352,15 +363,27 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func folioMenu() -> NSMenu {
         let menu = NSMenu(title: "Folio")
-        menu.addItem(withTitle: "About Folio", action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)), keyEquivalent: "")
+        menu.addItem(
+            withTitle: "About Folio",
+            action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
+            keyEquivalent: ""
+        )
         menu.addItem(.separator())
         // Every setting, MCP clients and the agent skill included, is in the one Settings window.
         menu.addItem(withTitle: "Settings…", action: #selector(showSettings(_:)), keyEquivalent: ",").target = self
         menu.addItem(.separator())
         menu.addItem(withTitle: "Hide Folio", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
-        let others = menu.addItem(withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)), keyEquivalent: "h")
+        let others = menu.addItem(
+            withTitle: "Hide Others",
+            action: #selector(NSApplication.hideOtherApplications(_:)),
+            keyEquivalent: "h"
+        )
         others.keyEquivalentModifierMask = [.command, .option]
-        menu.addItem(withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)), keyEquivalent: "")
+        menu.addItem(
+            withTitle: "Show All",
+            action: #selector(NSApplication.unhideAllApplications(_:)),
+            keyEquivalent: ""
+        )
         menu.addItem(.separator())
         menu.addItem(withTitle: "Quit Folio", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         return menu
@@ -375,7 +398,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         recent.submenu = recentMenu
         menu.addItem(recent)
         // The command palette: a file, an annotation or a command by a few of its letters.
-        menu.addItem(withTitle: "Open Quickly…", action: #selector(EditorWindowController.showPalette(_:)), keyEquivalent: "p")
+        menu.addItem(
+            withTitle: "Open Quickly…",
+            action: #selector(EditorWindowController.showPalette(_:)),
+            keyEquivalent: "p"
+        )
         menu.addItem(.separator())
 
         // Sets: these two act on the app, the group after them on the set window in front.
@@ -388,8 +415,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         sets.submenu = setsMenu
         menu.addItem(sets)
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Add Files to Set…", action: #selector(SetWindowController.addFilesToSet(_:)), keyEquivalent: "")
-        menu.addItem(withTitle: "Remove from Set", action: #selector(SetWindowController.removeFromSet(_:)), keyEquivalent: "")
+        menu.addItem(
+            withTitle: "Add Files to Set…",
+            action: #selector(SetWindowController.addFilesToSet(_:)),
+            keyEquivalent: ""
+        )
+        menu.addItem(
+            withTitle: "Remove from Set",
+            action: #selector(SetWindowController.removeFromSet(_:)),
+            keyEquivalent: ""
+        )
         menu.addItem(withTitle: "Delete Set…", action: #selector(SetWindowController.deleteSet(_:)), keyEquivalent: "")
         menu.addItem(.separator())
         menu.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
@@ -480,14 +515,34 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         menu.addItem(.separator())
         // The text's size, with the keys of Safari and TextEdit. ⌘= is ⌘+ without ⇧, so it works too, unseen.
-        menu.addItem(withTitle: "Actual Size", action: #selector(EditorWindowController.actualSizeText(_:)), keyEquivalent: "0")
-        menu.addItem(withTitle: "Bigger Text", action: #selector(EditorWindowController.biggerText(_:)), keyEquivalent: "+")
-        let equals = menu.addItem(withTitle: "Bigger Text", action: #selector(EditorWindowController.biggerText(_:)), keyEquivalent: "=")
+        menu.addItem(
+            withTitle: "Actual Size",
+            action: #selector(EditorWindowController.actualSizeText(_:)),
+            keyEquivalent: "0"
+        )
+        menu.addItem(
+            withTitle: "Bigger Text",
+            action: #selector(EditorWindowController.biggerText(_:)),
+            keyEquivalent: "+"
+        )
+        let equals = menu.addItem(
+            withTitle: "Bigger Text",
+            action: #selector(EditorWindowController.biggerText(_:)),
+            keyEquivalent: "="
+        )
         equals.isHidden = true
         equals.allowsKeyEquivalentWhenHidden = true
-        menu.addItem(withTitle: "Smaller Text", action: #selector(EditorWindowController.smallerText(_:)), keyEquivalent: "-")
+        menu.addItem(
+            withTitle: "Smaller Text",
+            action: #selector(EditorWindowController.smallerText(_:)),
+            keyEquivalent: "-"
+        )
         menu.addItem(.separator())
-        let full = menu.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
+        let full = menu.addItem(
+            withTitle: "Enter Full Screen",
+            action: #selector(NSWindow.toggleFullScreen(_:)),
+            keyEquivalent: "f"
+        )
         full.keyEquivalentModifierMask = [.command, .control]
         return menu
     }
@@ -501,7 +556,11 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         let down = functionKey(NSDownArrowFunctionKey)
         let up = functionKey(NSUpArrowFunctionKey)
-        let next = menu.addItem(withTitle: "Next Change", action: #selector(EditorWindowController.nextChange(_:)), keyEquivalent: down)
+        let next = menu.addItem(
+            withTitle: "Next Change",
+            action: #selector(EditorWindowController.nextChange(_:)),
+            keyEquivalent: down
+        )
         next.keyEquivalentModifierMask = [.option, .command]
         let previous = menu.addItem(
             withTitle: "Previous Change",
@@ -517,11 +576,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         )
         toggle.keyEquivalentModifierMask = [.option, .command]
         // What the card's buttons do, without opening it. Revert has no key: it is chosen on purpose.
-        let keep = menu.addItem(withTitle: "Keep Change", action: #selector(EditorWindowController.keepChange(_:)), keyEquivalent: "k")
+        let keep = menu.addItem(
+            withTitle: "Keep Change",
+            action: #selector(EditorWindowController.keepChange(_:)),
+            keyEquivalent: "k"
+        )
         keep.keyEquivalentModifierMask = [.option, .command]
-        menu.addItem(withTitle: "Revert Change", action: #selector(EditorWindowController.revertChange(_:)), keyEquivalent: "")
+        menu.addItem(
+            withTitle: "Revert Change",
+            action: #selector(EditorWindowController.revertChange(_:)),
+            keyEquivalent: ""
+        )
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Go to Line…", action: #selector(EditorWindowController.goToLine(_:)), keyEquivalent: "l")
+        menu.addItem(
+            withTitle: "Go to Line…",
+            action: #selector(EditorWindowController.goToLine(_:)),
+            keyEquivalent: "l"
+        )
         return menu
     }
 
@@ -530,11 +601,19 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         menu.addItem(withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
         menu.addItem(.separator())
-        let welcome = menu.addItem(withTitle: "Welcome to Folio", action: #selector(showWelcome(_:)), keyEquivalent: "1")
+        let welcome = menu.addItem(
+            withTitle: "Welcome to Folio",
+            action: #selector(showWelcome(_:)),
+            keyEquivalent: "1"
+        )
         welcome.keyEquivalentModifierMask = [.command, .shift]
         welcome.target = self
         menu.addItem(.separator())
-        menu.addItem(withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)), keyEquivalent: "")
+        menu.addItem(
+            withTitle: "Bring All to Front",
+            action: #selector(NSApplication.arrangeInFront(_:)),
+            keyEquivalent: ""
+        )
         return menu
     }
 

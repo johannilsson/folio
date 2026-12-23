@@ -22,7 +22,14 @@ public enum Palette {
         /// A command's keys ("⇧⌘M"), at the end of the row.
         public var keys: String
 
-        public init(kind: Kind, id: String, title: String, searched: String? = nil, detail: String = "", keys: String = "") {
+        public init(
+            kind: Kind,
+            id: String,
+            title: String,
+            searched: String? = nil,
+            detail: String = "",
+            keys: String = ""
+        ) {
             self.kind = kind
             self.id = id
             self.title = title
@@ -110,7 +117,9 @@ public enum Palette {
     /// The row for the line `line`, as far as it is typed, in a text of `lines` lines.
     public static func lineRow(_ line: Int?, lines: Int) -> LineRow {
         guard let line else { return LineRow(title: "Type a line number", detail: "1 to \(lines)", target: nil) }
-        guard line <= lines else { return LineRow(title: "Line \(line) isn't in the file", detail: "it has \(lines)", target: nil) }
+        guard line <= lines else {
+            return LineRow(title: "Line \(line) isn't in the file", detail: "it has \(lines)", target: nil)
+        }
         return LineRow(title: "Go to line \(line)", detail: "of \(lines)", target: line)
     }
 
@@ -212,7 +221,8 @@ public enum Palette {
         if flags.contains(.shift) { text += "⇧" }
         if flags.contains(.command) { text += "⌘" }
         let named: [Int: String] = [
-            NSLeftArrowFunctionKey: "←", NSRightArrowFunctionKey: "→", NSUpArrowFunctionKey: "↑", NSDownArrowFunctionKey: "↓",
+            NSLeftArrowFunctionKey: "←", NSRightArrowFunctionKey: "→", NSUpArrowFunctionKey: "↑",
+            NSDownArrowFunctionKey: "↓",
             13: "↩", 3: "⌅", 9: "⇥", 8: "⌫", 127: "⌫", NSDeleteFunctionKey: "⌦", 27: "⎋", 32: "Space",
         ]
         return text + (named[Int(first.value)] ?? key.uppercased())

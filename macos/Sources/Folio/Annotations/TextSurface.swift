@@ -53,9 +53,12 @@ enum TextSurface {
             var start = range.location
             for index in range.location...max(range.location, range.upperBound) {
                 let atBreak =
-                    index < range.upperBound && "\n\r\u{2028}\u{2029}".contains(Character(UnicodeScalar(text.character(at: index)) ?? " "))
+                    index < range.upperBound
+                    && "\n\r\u{2028}\u{2029}".contains(Character(UnicodeScalar(text.character(at: index)) ?? " "))
                 guard atBreak || index == range.upperBound else { continue }
-                if index > start { runs.append(MarkRuns.Run(range: NSRange(location: start, length: index - start), look: look)) }
+                if index > start {
+                    runs.append(MarkRuns.Run(range: NSRange(location: start, length: index - start), look: look))
+                }
                 start = index + 1
             }
         }
@@ -72,7 +75,10 @@ enum TextSurface {
                 // Comments and highlights keep a tint, in the theme's comment colour.
                 var look = MarkLook(background: MarkLook.Paint(.comment, alpha(between(0.22, 0.42))))
                 if strong > 0.01 {
-                    look.underline = MarkLook.Line(style: NSUnderlineStyle.thick.rawValue, paint: MarkLook.Paint(.comment, alpha(strong)))
+                    look.underline = MarkLook.Line(
+                        style: NSUnderlineStyle.thick.rawValue,
+                        paint: MarkLook.Paint(.comment, alpha(strong))
+                    )
                 }
                 mark(look, range)
             case .replace, .delete:
@@ -84,7 +90,9 @@ enum TextSurface {
                         paint: MarkLook.Paint(.removed, alpha(between(0.75, 1)))
                     )
                 )
-                if strong > 0.01 { look.background = MarkLook.Paint(.removed, alpha(strong * AnnotationStyle.suggestionTint)) }
+                if strong > 0.01 {
+                    look.background = MarkLook.Paint(.removed, alpha(strong * AnnotationStyle.suggestionTint))
+                }
                 if annotation.kind == .delete {
                     look.underline = MarkLook.Line(
                         style: NSUnderlineStyle.single.rawValue,
@@ -124,15 +132,19 @@ enum TextSurface {
             redraw = MarkRuns.changed(from: painter.runs, to: runs)
         }
         for range in redraw {
-            for key in [NSAttributedString.Key.backgroundColor, .strikethroughStyle, .strikethroughColor, .underlineStyle, .underlineColor]
-            {
+            for key in [
+                NSAttributedString.Key.backgroundColor, .strikethroughStyle, .strikethroughColor, .underlineStyle,
+                .underlineColor,
+            ] {
                 layoutManager.removeTemporaryAttribute(key, forCharacterRange: range)
             }
         }
         for run in runs {
             for range in redraw {
                 let part = NSIntersectionRange(run.range, range)
-                if part.length > 0 { layoutManager.addTemporaryAttributes(run.look.attributes, forCharacterRange: part) }
+                if part.length > 0 {
+                    layoutManager.addTemporaryAttributes(run.look.attributes, forCharacterRange: part)
+                }
             }
         }
         painter.runs = runs
@@ -157,7 +169,9 @@ enum TextSurface {
         let origin = textView.textContainerOrigin
         var x = layoutManager.location(forGlyphAt: glyph).x + line.minX + origin.x
         if index >= length {
-            x = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container).maxX + origin.x
+            x =
+                layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container).maxX
+                + origin.x
         }
         return Position(
             top: Double(textView.frame.minY + line.minY + origin.y),
@@ -170,14 +184,20 @@ enum TextSurface {
     /// (`below` further down, for what is painted round it) and where the text after it starts without
     /// the room `room` leaves after it.
     static func row(ending end: Int, in textView: NSTextView, room: InlineRoom, below: CGFloat = 0) -> CardLayout.Row? {
-        guard let layoutManager = textView.layoutManager, let length = textView.textStorage?.length, length > 0 else { return nil }
+        guard let layoutManager = textView.layoutManager, let length = textView.textStorage?.length, length > 0 else {
+            return nil
+        }
         let end = min(max(0, end), length - 1)
         let glyph = layoutManager.glyphIndexForCharacter(at: end)
         let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
         let used = layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
         let y = textView.frame.minY + textView.textContainerOrigin.y
         // What is drawn past the row's text (a suggestion that wraps) counts as the row's: the cards go under it.
-        return CardLayout.Row(end: end, bottom: y + used.maxY + (room.drawn[end] ?? 0) + below, next: y + line.maxY - (room.room[end] ?? 0))
+        return CardLayout.Row(
+            end: end,
+            bottom: y + used.maxY + (room.drawn[end] ?? 0) + below,
+            next: y + line.maxY - (room.room[end] ?? 0)
+        )
     }
 
     /// The character on the line at `y` (in the coordinates of the view the text view is in), and the
@@ -196,7 +216,9 @@ enum TextSurface {
     /// `fileRange` is the same text in the markdown `document`, whose rendered words anchor a comment
     /// (what agents and the preview anchor by, without markdown syntax); only a selection of markup or
     /// code has none, and then the raw text is used.
-    static func selection(in textView: NSTextView, displayRange range: NSRange, fileRange: NSRange, document: String) -> SelectionInfo? {
+    static func selection(in textView: NSTextView, displayRange range: NSRange, fileRange: NSRange, document: String)
+        -> SelectionInfo?
+    {
         guard range.length > 0, let layoutManager = textView.layoutManager, let container = textView.textContainer,
             let first = position(of: range.location, in: textView)
         else { return nil }
@@ -216,9 +238,13 @@ enum TextSurface {
             target = text.substring(with: fileRange)
             // 30 UTF-16 units back, moved on to the start of a character so a pair is not cut in half.
             let start = text.rangeOfComposedCharacterSequence(at: max(0, fileRange.location - 30)).location
-            let from = start < fileRange.location - 30 ? text.rangeOfComposedCharacterSequence(at: start).upperBound : start
+            let from =
+                start < fileRange.location - 30 ? text.rangeOfComposedCharacterSequence(at: start).upperBound : start
             contextBefore = text.substring(
-                with: NSRange(location: min(from, fileRange.location), length: fileRange.location - min(from, fileRange.location))
+                with: NSRange(
+                    location: min(from, fileRange.location),
+                    length: fileRange.location - min(from, fileRange.location)
+                )
             )
         }
         return SelectionInfo(
@@ -235,7 +261,9 @@ enum TextSurface {
     }
 
     /// The annotation whose text the character at `index` is in (or just after, unless `strict`), if any.
-    static func annotation(at index: Int, in pending: [Annotation], ranges: [String: NSRange], strict: Bool = false) -> String? {
+    static func annotation(at index: Int, in pending: [Annotation], ranges: [String: NSRange], strict: Bool = false)
+        -> String?
+    {
         pending.first { annotation in
             guard let range = ranges[annotation.id] else { return false }
             return index >= range.location && (strict ? index < range.upperBound : index <= range.upperBound)
@@ -259,7 +287,9 @@ enum TextSurface {
     /// Selects the next (or previous) match of `text`, wrapping round, and shows it. A match for which
     /// `skip` is true (text that is on screen but not in the file) is passed over. Returns whether there is one.
     @discardableResult
-    static func find(_ text: String, backwards: Bool, in textView: NSTextView, skip: (NSRange) -> Bool = { _ in false }) -> Bool {
+    static func find(_ text: String, backwards: Bool, in textView: NSTextView, skip: (NSRange) -> Bool = { _ in false })
+        -> Bool
+    {
         guard !text.isEmpty else { return false }
         let all = textView.string as NSString
         let selection = textView.selectedRange()
@@ -293,11 +323,16 @@ enum TextSurface {
 
     /// Briefly highlights `text`, the first time it is in the text view, then calls `restore` to draw the marks
     /// again (with `painter`, which draws them all again).
-    static func flash(_ text: String, in textView: NSTextView, painter: MarkPainter, then restore: @escaping () -> Void) {
+    static func flash(_ text: String, in textView: NSTextView, painter: MarkPainter, then restore: @escaping () -> Void)
+    {
         guard let layoutManager = textView.layoutManager else { return }
         let found = (textView.string as NSString).range(of: text)
         guard found.location != NSNotFound else { return }
-        layoutManager.addTemporaryAttribute(.backgroundColor, value: NSColor.systemYellow.withAlphaComponent(0.5), forCharacterRange: found)
+        layoutManager.addTemporaryAttribute(
+            .backgroundColor,
+            value: NSColor.systemYellow.withAlphaComponent(0.5),
+            forCharacterRange: found
+        )
         // The next marks drawn, whenever, clear the highlight with everything else.
         painter.invalidate()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { restore() }
@@ -425,7 +460,9 @@ final class MarkMotion {
             emphasis = Dictionary(uniqueKeysWithValues: ids.map { ($0, Emphasis(from: 1, to: 1, start: 0)) })
             return
         }
-        let targets = Dictionary(uniqueKeysWithValues: Set(emphasis.keys).union(ids).map { ($0, CGFloat(ids.contains($0) ? 1 : 0)) })
+        let targets = Dictionary(
+            uniqueKeysWithValues: Set(emphasis.keys).union(ids).map { ($0, CGFloat(ids.contains($0) ? 1 : 0)) }
+        )
         guard targets.contains(where: { emphasis[$0.key]?.to != $0.value }) else { return }
         let now = run(clock)
         for (id, target) in targets where emphasis[id]?.to != target {
@@ -449,7 +486,9 @@ final class MarkMotion {
     private func step() -> Bool {
         guard let now = clock?.now else { return false }
         arriving = arriving.filter { now - $0.value < CardMotion.inkLength(reduced: reduced) }
-        leaving = leaving.filter { now - $0.value.start < CardMotion.departureLength(accepted: false, reduced: reduced) }
+        leaving = leaving.filter {
+            now - $0.value.start < CardMotion.departureLength(accepted: false, reduced: reduced)
+        }
         emphasis = emphasis.filter { $0.value.to > 0 || now - $0.value.start < CardMotion.emphasis }
         let moving =
             !arriving.isEmpty || !leaving.isEmpty
@@ -478,14 +517,19 @@ final class MarkMotion {
             let inked = CardMotion.inked(now - start, reduced: reduced)
             marks.strength[id] = CGFloat(inked.strength)
             if let range = ranges[id] {
-                marks.ranges[id] = NSRange(location: range.location, length: Int((Double(range.length) * inked.covered).rounded(.up)))
+                marks.ranges[id] = NSRange(
+                    location: range.location,
+                    length: Int((Double(range.length) * inked.covered).rounded(.up))
+                )
             }
         }
         let shown = Set(pending.map(\.id))
         for (id, gone) in leaving where !shown.contains(id) {
             marks.pending.append(gone.annotation)
             marks.ranges[id] = gone.range
-            marks.strength[id] = CGFloat(CardMotion.departure(now - gone.start, accepted: false, reduced: reduced).alpha)
+            marks.strength[id] = CGFloat(
+                CardMotion.departure(now - gone.start, accepted: false, reduced: reduced).alpha
+            )
         }
         for id in emphasis.keys { marks.emphasis[id] = level(id, at: now) }
         return marks
@@ -525,7 +569,9 @@ final class InlineRoom: NSObject, NSLayoutManagerDelegate {
     }
 
     @MainActor
-    private static func replace(_ table: inout [Int: CGFloat], with new: [Int: CGFloat], in textView: NSTextView) -> Bool {
+    private static func replace(_ table: inout [Int: CGFloat], with new: [Int: CGFloat], in textView: NSTextView)
+        -> Bool
+    {
         let new = new.filter { $0.value > 0 }
         func same(_ a: CGFloat?, _ b: CGFloat?) -> Bool {
             guard let a, let b else { return a == nil && b == nil }

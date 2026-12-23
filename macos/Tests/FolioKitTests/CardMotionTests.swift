@@ -14,7 +14,8 @@ import Testing
     ) throws -> Annotation {
         let thread = (0..<replies).map { index in
             let from = index == replies - 1 ? lastReply : "local"
-            return #"{"id": "r\#(index)", "author": "me", "source": "\#(from)", "body": "ok", "created": "2026-12-01T08:00:00Z"}"#
+            return
+                #"{"id": "r\#(index)", "author": "me", "source": "\#(from)", "body": "ok", "created": "2026-12-01T08:00:00Z"}"#
         }
         let resolved = resolvedAs.map { #""resolved": true, "resolved_as": "\#($0)""# } ?? #""resolved": false"#
         let json = """
@@ -55,9 +56,13 @@ import Testing
     }
 
     @Test func nothingChangedIsEmpty() throws {
-        #expect(CardMotion.changes(from: [try annotation("a", replies: 1)], to: [try annotation("a", replies: 1)]).isEmpty)
+        #expect(
+            CardMotion.changes(from: [try annotation("a", replies: 1)], to: [try annotation("a", replies: 1)]).isEmpty
+        )
         // A reply taken away (an undone reply) is not a new one.
-        #expect(CardMotion.changes(from: [try annotation("a", replies: 2)], to: [try annotation("a", replies: 1)]).isEmpty)
+        #expect(
+            CardMotion.changes(from: [try annotation("a", replies: 2)], to: [try annotation("a", replies: 1)]).isEmpty
+        )
     }
 
     @Test func anAnnotationLosesItsPlaceOnlyWhileItIsPending() {

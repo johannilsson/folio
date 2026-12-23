@@ -116,7 +116,12 @@ import Testing
 
     @Test func aWorktreeSaysSoAndKeepsItsReposName() {
         let main = Checkout(root: "/work/payments-svc", repo: "payments-svc", branch: "main", worktree: false)
-        let linked = Checkout(root: "/work/payments-svc-logout", repo: "payments-svc", branch: "fix/logout", worktree: true)
+        let linked = Checkout(
+            root: "/work/payments-svc-logout",
+            repo: "payments-svc",
+            branch: "fix/logout",
+            worktree: true
+        )
         let titles = SidebarTree.headings([main, linked])
         #expect(titles["/work/payments-svc"] == "payments-svc · main")
         #expect(titles["/work/payments-svc-logout"] == "payments-svc · fix/logout · worktree")
@@ -145,9 +150,19 @@ import Testing
 
     @Test func theSubtitleNamesTheOtherBranchesTheSameFileIsOn() {
         let main = Checkout(root: "/work/payments-svc", repo: "payments-svc", branch: "main", worktree: false)
-        let linked = Checkout(root: "/work/payments-svc-logout", repo: "payments-svc", branch: "fix/logout", worktree: true)
-        let others = [(name: "docs/t.md", checkout: main), (name: "docs/t.md", checkout: linked), (name: "docs/api.md", checkout: linked)]
-        #expect(SidebarTree.subtitle(name: "docs/t.md", checkout: main, others: others) == "docs/t.md · also on fix/logout")
+        let linked = Checkout(
+            root: "/work/payments-svc-logout",
+            repo: "payments-svc",
+            branch: "fix/logout",
+            worktree: true
+        )
+        let others = [
+            (name: "docs/t.md", checkout: main), (name: "docs/t.md", checkout: linked),
+            (name: "docs/api.md", checkout: linked),
+        ]
+        #expect(
+            SidebarTree.subtitle(name: "docs/t.md", checkout: main, others: others) == "docs/t.md · also on fix/logout"
+        )
         #expect(SidebarTree.subtitle(name: "docs/api.md", checkout: linked, others: others) == "docs/api.md")
     }
 

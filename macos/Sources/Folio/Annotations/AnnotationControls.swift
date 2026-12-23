@@ -37,7 +37,9 @@ final class GrowingTextView: NSTextView {
         let paragraph = NSMutableParagraphStyle()
         paragraph.minimumLineHeight = 18
         defaultParagraphStyle = paragraph
-        typingAttributes = [.font: AnnotationStyle.bodyFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph]
+        typingAttributes = [
+            .font: AnnotationStyle.bodyFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph,
+        ]
     }
 
     @available(*, unavailable)

@@ -39,7 +39,9 @@ private final class OpenItemRowView: NSView {
         self.compact = compact
         self.marked = marked
         let item = entry.item
-        text = PassthroughLabel(AnnotationStyle.markdown(item.text, font: .systemFont(ofSize: compact ? 12 : 13), color: .labelColor))
+        text = PassthroughLabel(
+            AnnotationStyle.markdown(item.text, font: .systemFont(ofSize: compact ? 12 : 13), color: .labelColor)
+        )
         if compact {
             // Where it is and the address it waits on, as one line under the words.
             let meta = ["\(entry.page):\(item.line)"] + (item.url.map { [OpenList.shortAddress($0)] } ?? [])
@@ -166,7 +168,8 @@ private final class OpenItemRowView: NSView {
         // Measured by the labels' cells, which wrap a little earlier than the bare text would (their padding).
         func height(_ label: PassthroughLabel) -> CGFloat {
             ceil(
-                label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: mainW, height: .greatestFiniteMagnitude)).height
+                label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: mainW, height: .greatestFiniteMagnitude))
+                    .height
                     ?? AnnotationStyle.height(of: label.attributedStringValue, width: mainW)
             )
         }
@@ -273,7 +276,8 @@ private final class ReferenceRowView: NSView {
         // Measured by the labels' cells, which wrap a little earlier than the bare text would (their padding).
         func height(_ label: PassthroughLabel) -> CGFloat {
             ceil(
-                label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: mainW, height: .greatestFiniteMagnitude)).height
+                label.cell?.cellSize(forBounds: NSRect(x: 0, y: 0, width: mainW, height: .greatestFiniteMagnitude))
+                    .height
                     ?? AnnotationStyle.height(of: label.attributedStringValue, width: mainW)
             )
         }
@@ -354,7 +358,12 @@ final class OpenPaneView: NSView {
     /// Open the page at a link to the file.
     var onOpenReference: (Backlink) -> Void = { _ in }
 
-    private let tabs = NSSegmentedControl(labels: ["Open", "References"], trackingMode: .selectOne, target: nil, action: nil)
+    private let tabs = NSSegmentedControl(
+        labels: ["Open", "References"],
+        trackingMode: .selectOne,
+        target: nil,
+        action: nil
+    )
     /// The Open tab's filter, in a bar at the bottom as in Xcode's navigators: on, only the items about the file on screen.
     private let filter = NSButton(title: "This file", target: nil, action: nil)
     /// How many items the Open tab shows, beside the filter.
@@ -420,7 +429,8 @@ final class OpenPaneView: NSView {
         filter.attributedTitle = NSAttributedString(
             string: "This file",
             attributes: [
-                .font: NSFont.systemFont(ofSize: 11), .foregroundColor: on ? AnnotationStyle.accent : NSColor.secondaryLabelColor,
+                .font: NSFont.systemFont(ofSize: 11),
+                .foregroundColor: on ? AnnotationStyle.accent : NSColor.secondaryLabelColor,
             ]
         )
     }
@@ -544,7 +554,8 @@ final class OpenPaneView: NSView {
                 NSAttributedString(
                     string: group.title.uppercased(),
                     attributes: [
-                        .font: NSFont.systemFont(ofSize: 10, weight: .semibold), .foregroundColor: NSColor.secondaryLabelColor, .kern: 0.3,
+                        .font: NSFont.systemFont(ofSize: 10, weight: .semibold),
+                        .foregroundColor: NSColor.secondaryLabelColor, .kern: 0.3,
                     ]
                 )
             )
@@ -608,7 +619,12 @@ final class OpenPaneView: NSView {
             next += groupSizes[index]
             y += 8
         }
-        canvas.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: max(y + 16, scroll.contentSize.height))
+        canvas.frame = NSRect(
+            x: 0,
+            y: 0,
+            width: scroll.contentSize.width,
+            height: max(y + 16, scroll.contentSize.height)
+        )
         empty.sizeToFit()
         empty.frame.origin = NSPoint(x: inset, y: below + 6)
     }

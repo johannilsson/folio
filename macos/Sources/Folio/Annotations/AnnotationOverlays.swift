@@ -21,7 +21,10 @@ final class AnnotationGutterView: NSView {
         let keep = Set(items.map { ObjectIdentifier($0.view) })
         for view in subviews where !keep.contains(ObjectIdentifier(view)) { view.removeFromSuperview() }
 
-        let stacked = CardLayout.stack(items.map { CardLayout.Card(anchor: $0.anchor, height: $0.view.frame.height) }, end: end)
+        let stacked = CardLayout.stack(
+            items.map { CardLayout.Card(anchor: $0.anchor, height: $0.view.frame.height) },
+            end: end
+        )
         for (index, top) in stacked.placed {
             let view = items[index].view
             if view.superview !== self { addSubview(view) }

@@ -69,18 +69,27 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         let icon = NSImageView(image: NSApp.applicationIconImage)
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([icon.widthAnchor.constraint(equalToConstant: 128), icon.heightAnchor.constraint(equalToConstant: 128)])
+        NSLayoutConstraint.activate([
+            icon.widthAnchor.constraint(equalToConstant: 128), icon.heightAnchor.constraint(equalToConstant: 128),
+        ])
 
         let name = NSTextField(labelWithString: "Folio")
         name.font = .systemFont(ofSize: 34, weight: .semibold)
         let version = NSTextField(
-            labelWithString: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String).map { "Version \($0)" } ?? ""
+            labelWithString: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String).map {
+                "Version \($0)"
+            } ?? ""
         )
         version.font = .systemFont(ofSize: 13)
         version.textColor = .secondaryLabelColor
         version.isHidden = version.stringValue.isEmpty
 
-        let openFile = WelcomeActionButton(title: "Open File…", symbol: "doc.text", target: self, action: #selector(openFile(_:)))
+        let openFile = WelcomeActionButton(
+            title: "Open File…",
+            symbol: "doc.text",
+            target: self,
+            action: #selector(openFile(_:))
+        )
         openFile.setAccessibilityIdentifier("welcome-open")
         let newSet = WelcomeActionButton(
             title: "New Set…",
@@ -207,7 +216,9 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         skillBadge.isHidden = status.badge == nil
         skillPitch.stringValue = status.pitch
         skillButton.title = status.buttonTitle
-        skillButton.image = status.needsAttention ? nil : NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: nil)
+        skillButton.image =
+            status.needsAttention
+            ? nil : NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: nil)
         skillButton.imagePosition = .imageLeading
         skillButton.isEnabled = status.needsAttention
     }
@@ -302,7 +313,9 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
     }
 
     func select(_ row: Row) {
-        if let index = rows.firstIndex(of: row) { table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false) }
+        if let index = rows.firstIndex(of: row) {
+            table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+        }
     }
 
     // MARK: NSTableViewDataSource / Delegate
@@ -352,7 +365,14 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         return cell
     }
 
-    private func fill(_ cell: NSTableCellView, icon image: NSImage, tinted: Bool, title: String, detail: String, tip: String) {
+    private func fill(
+        _ cell: NSTableCellView,
+        icon image: NSImage,
+        tinted: Bool,
+        title: String,
+        detail: String,
+        tip: String
+    ) {
         let icon = NSImageView(image: image)
         if tinted {
             icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 18, weight: .regular)
@@ -402,10 +422,15 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         finder.target = self
         finder.representedObject = url
         menu.addItem(.separator())
-        let remove = menu.addItem(withTitle: "Remove from Recents", action: #selector(removeClicked(_:)), keyEquivalent: "")
+        let remove = menu.addItem(
+            withTitle: "Remove from Recents",
+            action: #selector(removeClicked(_:)),
+            keyEquivalent: ""
+        )
         remove.target = self
         remove.representedObject = url
-        menu.addItem(withTitle: "Clear All Recents", action: #selector(clearClicked(_:)), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Clear All Recents", action: #selector(clearClicked(_:)), keyEquivalent: "").target =
+            self
     }
 
     @objc private func showInFinder(_ sender: NSMenuItem) {
@@ -523,7 +548,9 @@ final class WelcomeDropView: NSView {
     }
 
     private func markdownURLs(_ info: NSDraggingInfo) -> [URL] {
-        let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        let urls =
+            info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+            as? [URL] ?? []
         return urls.filter(Self.isMarkdown)
     }
 

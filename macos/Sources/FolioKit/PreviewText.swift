@@ -149,7 +149,9 @@ public struct PreviewText {
         for segment in segments {
             if segment.display.location >= location {
                 if !added {
-                    result.append(Segment(display: NSRange(location: location, length: ghost.length), source: nil, linear: false))
+                    result.append(
+                        Segment(display: NSRange(location: location, length: ghost.length), source: nil, linear: false)
+                    )
                     added = true
                 }
                 var moved = segment
@@ -165,7 +167,9 @@ public struct PreviewText {
                         linear: true
                     )
                 )
-                result.append(Segment(display: NSRange(location: location, length: ghost.length), source: nil, linear: false))
+                result.append(
+                    Segment(display: NSRange(location: location, length: ghost.length), source: nil, linear: false)
+                )
                 added = true
                 result.append(
                     Segment(
@@ -178,7 +182,11 @@ public struct PreviewText {
                 result.append(segment)
             }
         }
-        if !added { result.append(Segment(display: NSRange(location: location, length: ghost.length), source: nil, linear: false)) }
+        if !added {
+            result.append(
+                Segment(display: NSRange(location: location, length: ghost.length), source: nil, linear: false)
+            )
+        }
         segments = result
         text.insert(ghost, at: location)
     }
@@ -201,11 +209,14 @@ public struct PreviewText {
         let index = min(max(0, index), text.length - 1)
         var end = string.paragraphRange(for: NSRange(location: index, length: 0)).upperBound - 1
         var run = NSRange()
-        let block = PreviewBlock(attribute: text.attribute(.folioBlock, at: index, longestEffectiveRange: &run, in: text.fullRange))
+        let block = PreviewBlock(
+            attribute: text.attribute(.folioBlock, at: index, longestEffectiveRange: &run, in: text.fullRange)
+        )
         let painted = block == .code || block == .box
         // The block is marked up to its last line break, which ends it.
         if painted { end = min(run.upperBound, text.length - 1) }
-        while end + 1 < text.length, let style = text.attribute(.paragraphStyle, at: end, effectiveRange: nil) as? NSParagraphStyle,
+        while end + 1 < text.length,
+            let style = text.attribute(.paragraphStyle, at: end, effectiveRange: nil) as? NSParagraphStyle,
             !style.textBlocks.isEmpty
         {
             end = string.paragraphRange(for: NSRange(location: end + 1, length: 0)).upperBound - 1

@@ -64,7 +64,10 @@ final class Document {
 
     /// Atomic (temp file, then rename), like `Sidecar::save`, so nobody reads a half-written sidecar.
     func writeSidecar(_ body: String) throws {
-        try FileManager.default.createDirectory(at: sidecar.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: sidecar.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
         try Data(body.utf8).write(to: sidecar, options: .atomic)
         sidecarStamp = Self.stamp(sidecar)
     }
@@ -119,7 +122,10 @@ final class Document {
     private static func stamp(_ url: URL) -> Stamp {
         var info = stat()
         guard lstat(url.path, &info) == 0 else { return Stamp() }
-        let modified = Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec) + TimeInterval(info.st_mtimespec.tv_nsec) / 1e9)
+        let modified = Date(
+            timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec) + TimeInterval(info.st_mtimespec.tv_nsec)
+                / 1e9
+        )
         return Stamp(modified: modified, size: Int(info.st_size), inode: Int(info.st_ino))
     }
 }

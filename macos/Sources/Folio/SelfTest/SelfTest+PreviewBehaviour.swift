@@ -9,7 +9,9 @@ extension SelfTest {
         let host = controller.scrollHost
         replaceSidecar([])
         replaceFile((try? String(contentsOf: source, encoding: .utf8)) ?? "")
-        _ = await until { self.previewText.contains("The last paragraph.") && self.controller.currentStore.pending.isEmpty }
+        _ = await until {
+            self.previewText.contains("The last paragraph.") && self.controller.currentStore.pending.isEmpty
+        }
 
         await darkDiagramChecks()
         await themeChecks()
@@ -20,7 +22,9 @@ extension SelfTest {
         controller.findItem.searchField.stringValue = "last paragraph"
         controller.findNext(nil)
         await check("Find selects the match in the preview") {
-            await self.until { (self.previewText as NSString).substring(with: textView.selectedRange()) == "last paragraph" }
+            await self.until {
+                (self.previewText as NSString).substring(with: textView.selectedRange()) == "last paragraph"
+            }
         }
         controller.findItem.searchField.stringValue = "zzz-not-there"
         controller.findNext(nil)
@@ -51,12 +55,17 @@ extension SelfTest {
             func indent(_ word: String) -> CGFloat? {
                 let found = text.range(of: word)
                 guard found.location != NSNotFound else { return nil }
-                return (storage.attribute(.paragraphStyle, at: found.location, effectiveRange: nil) as? NSParagraphStyle)?.headIndent
+                return
+                    (storage.attribute(.paragraphStyle, at: found.location, effectiveRange: nil) as? NSParagraphStyle)?
+                    .headIndent
             }
-            guard let own = indent("Natural wine"), let second = indent("zzsecond"), let third = indent("zzthird") else { return false }
+            guard let own = indent("Natural wine"), let second = indent("zzsecond"), let third = indent("zzthird")
+            else { return false }
             return own > 0 && second == own && third == own
         }
-        if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] { await snapshot("\(base)-long-suggestion.png") }
+        if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] {
+            await snapshot("\(base)-long-suggestion.png")
+        }
         replaceSidecar([])
         _ = await until { !self.previewText.contains("zzthird") }
         textView.setSelectedRange(NSRange(location: 0, length: 0))
@@ -160,7 +169,10 @@ extension SelfTest {
         let settings = app.settings
         settings.show(.general)
         settings.general.choose(theme: Theme.named("solarized"))
-        report("the settings show the theme chosen", settings.general.shownTheme.id == "solarized" && AppConfig.theme.id == "solarized")
+        report(
+            "the settings show the theme chosen",
+            settings.general.shownTheme.id == "solarized" && AppConfig.theme.id == "solarized"
+        )
         var paper: NSColor?
         controller.window?.effectiveAppearance.performAsCurrentDrawingAppearance {
             paper = controller.window?.backgroundColor.usingColorSpace(.sRGB)
@@ -227,12 +239,15 @@ extension SelfTest {
         }
         win.sidebar.choose(betaID)
         await check("coming back restores the scroll position") {
-            await self.until { preview.textView.string.hasPrefix("BETA MARKER") && abs(host.scrollOffset - scrolled) < 80 }
+            await self.until {
+                preview.textView.string.hasPrefix("BETA MARKER") && abs(host.scrollOffset - scrolled) < 80
+            }
         }
         // An annotation made on the file on screen goes to its own sidecar.
         _ = cli(
             [
-                "annotate", beta.lastPathComponent, "--kind", "comment", "--context-before", "BETA MARKER", "--target", "Paragraph 1",
+                "annotate", beta.lastPathComponent, "--kind", "comment", "--context-before", "BETA MARKER", "--target",
+                "Paragraph 1",
                 "--comment", "In beta", "--author", "agent", "--source", "agent",
             ],
             in: beta.deletingLastPathComponent()

@@ -83,10 +83,14 @@ public struct SourceDiff: Equatable, Sendable {
         for cut in cuts where !wholeLines.isDisjoint(with: cut.oldLines) {
             for index in cut.oldLines where wholeLines.contains(index) && !old[index].text.allSatisfy(\.isWhitespace) {
                 // Before the line of the file where the first of its words were.
-                if !whole.values.contains(where: { $0.contains(old[index].text) }) { whole[cut.line, default: []].append(old[index].text) }
+                if !whole.values.contains(where: { $0.contains(old[index].text) }) {
+                    whole[cut.line, default: []].append(old[index].text)
+                }
             }
         }
-        for cut in cuts where wholeLines.isDisjoint(with: cut.oldLines) { inline.append(Words(at: cut.at, text: cut.removed.text)) }
+        for cut in cuts where wholeLines.isDisjoint(with: cut.oldLines) {
+            inline.append(Words(at: cut.at, text: cut.removed.text))
+        }
         self.init(
             inline: inline,
             whole: whole.keys.sorted().map { Lines(line: $0, lines: whole[$0] ?? []) },

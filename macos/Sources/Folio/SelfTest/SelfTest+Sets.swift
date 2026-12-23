@@ -64,15 +64,19 @@ extension SelfTest {
             let sidebarTop = win.sidebar.view.convert(win.sidebar.view.bounds, to: nil).maxY
             let editorTop = win.scrollHost.convert(win.scrollHost.bounds, to: nil).maxY
             let windowTop = frame.bounds.maxY
-            let titlebarOnTop = frame.subviews.last.map { String(describing: type(of: $0)) == "NSTitlebarContainerView" } ?? false
+            let titlebarOnTop =
+                frame.subviews.last.map { String(describing: type(of: $0)) == "NSTitlebarContainerView" } ?? false
             // The sidebar panel is inset a few points; the editor runs up there too, its text inset by the toolbar.
-            return windowTop - sidebarTop < 16 && windowTop - editorTop < 16 && win.scrollHost.contentInsets.top > 30 && titlebarOnTop
+            return windowTop - sidebarTop < 16 && windowTop - editorTop < 16 && win.scrollHost.contentInsets.top > 30
+                && titlebarOnTop
         }
         await check("the selected file has the soft grey selection, as in Finder") {
             await self.until { win.sidebar.selectedRowIsSoft }
         }
         await check("the window opens on the first file, in the preview") {
-            await self.until { filename() == "alpha.md" && win.scrollHost.preview.textView.string.contains("The last paragraph.") }
+            await self.until {
+                filename() == "alpha.md" && win.scrollHost.preview.textView.string.contains("The last paragraph.")
+            }
         }
         // The typing checks below use the source editor.
         win.toggleSource(nil)
@@ -96,7 +100,9 @@ extension SelfTest {
         await check("typing is saved to the file shown") {
             await self.until { (try? String(contentsOf: beta, encoding: .utf8))?.contains("QQ") == true }
         }
-        await check("and not to the other file") { !((try? String(contentsOf: alpha, encoding: .utf8))?.contains("QQ") ?? true) }
+        await check("and not to the other file") {
+            !((try? String(contentsOf: alpha, encoding: .utf8))?.contains("QQ") ?? true)
+        }
 
         // Scroll position comes back when a file is shown again, and a new file starts at the top.
         // The window's scroll view scrolls the text, which is as tall as it is.
@@ -158,7 +164,9 @@ extension SelfTest {
         await check("the sidebar badge counts it") { await self.until { win.sidebar.badge(for: betaID) == 1 } }
         await check("the other file has no badge") { win.sidebar.badge(for: alphaID) == 0 }
         // Annotations stay with their file: the cards of the previous file do not linger after a swap.
-        await check("the annotation's card shows on its own file") { await self.until { win.annotations.cards.count == 1 } }
+        await check("the annotation's card shows on its own file") {
+            await self.until { win.annotations.cards.count == 1 }
+        }
         win.sidebar.choose(alphaID)
         await check("the other file shows no cards") {
             let swapped = await self.until { filename() == "alpha.md" }
@@ -173,7 +181,8 @@ extension SelfTest {
         }
         await check("back on its file, the card is anchored beside its text and the text is marked in the source") {
             await self.until {
-                guard let card = win.annotations.cards.values.first, win.annotations.anchors[card.annotation.id] != nil else {
+                guard let card = win.annotations.cards.values.first, win.annotations.anchors[card.annotation.id] != nil
+                else {
                     return false
                 }
                 let range = (sv.textView.string as NSString).range(of: "minimal intervention")
@@ -230,7 +239,9 @@ extension SelfTest {
         // `folio set add` from a terminal changes the manifest; the sidebar follows.
         let added = cli(["set", "add", "demo", gamma.path])
         await check("folio set add succeeds") { added.status == 0 }
-        await check("the sidebar picks up the new file") { await self.until(seconds: 6) { win.sidebar.fileIDs.count == 3 } }
+        await check("the sidebar picks up the new file") {
+            await self.until(seconds: 6) { win.sidebar.fileIDs.count == 3 }
+        }
 
         // Removing a file from the set leaves it on disk.
         let gammaID = win.sidebar.fileIDs.first { $0 != alphaID && $0 != betaID } ?? ""
@@ -246,7 +257,9 @@ extension SelfTest {
         await check("removing the open file switches to another") {
             await self.until { filename() == "alpha.md" && win.currentID == alphaID }
         }
-        await check("the removed file kept its edit") { (try? String(contentsOf: beta, encoding: .utf8))?.contains("QQ") == true }
+        await check("the removed file kept its edit") {
+            (try? String(contentsOf: beta, encoding: .utf8))?.contains("QQ") == true
+        }
         await withCheckedContinuation { continuation in win.remove(alphaID) { continuation.resume() } }
         await check("the last file cannot be removed") { win.sidebar.fileIDs == [alphaID] }
 

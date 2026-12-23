@@ -16,7 +16,12 @@ import Testing
         #expect(found[0].link.target == .document)
         #expect(found[0].label == "the spec")
         #expect(found[0].link.points(to: here, file: "/w/docs/t.md"))
-        #expect(!found[0].link.points(to: FolioLink.Candidate(repo: "payments-svc", branch: "fix", path: "docs/t.md"), file: "/x/t.md"))
+        #expect(
+            !found[0].link.points(
+                to: FolioLink.Candidate(repo: "payments-svc", branch: "fix", path: "docs/t.md"),
+                file: "/x/t.md"
+            )
+        )
     }
 
     @Test func aDocumentLinkHasNoTargetToLose() throws {

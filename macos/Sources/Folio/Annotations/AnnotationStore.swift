@@ -91,7 +91,9 @@ final class AnnotationStore {
     @discardableResult
     func addComment(contextBefore: String, target: String, comment: String) throws -> Entry {
         let id = try perform(.addComment(contextBefore: contextBefore, target: target, comment: comment))
-        guard let id else { throw RustError(description: "the comment was added, but the library returned no id for it") }
+        guard let id else {
+            throw RustError(description: "the comment was added, but the library returned no id for it")
+        }
         return record(id: id, before: nil)
     }
 
@@ -100,7 +102,9 @@ final class AnnotationStore {
     @discardableResult
     func markReviewed(contextBefore: String, target: String?) throws -> Entry {
         let id = try perform(.markReviewed(contextBefore: contextBefore, target: target))
-        guard let id else { throw RustError(description: "the change was marked reviewed, but the library returned no id for it") }
+        guard let id else {
+            throw RustError(description: "the change was marked reviewed, but the library returned no id for it")
+        }
         return record(id: id, before: nil)
     }
 

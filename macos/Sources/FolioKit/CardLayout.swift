@@ -105,7 +105,9 @@ public enum CardLayout {
             return rowX != rowY ? rowX < rowY : x.order < y.order
         }
         var presence: [Int: CGFloat] = [:]
-        for card in cards { presence[card.row?.end ?? Int.max] = max(presence[card.row?.end ?? Int.max] ?? 0, card.presence) }
+        for card in cards {
+            presence[card.row?.end ?? Int.max] = max(presence[card.row?.end ?? Int.max] ?? 0, card.presence)
+        }
         var placed: Placed = []
         var room: [Int: CGFloat] = [:]
         var extent: CGFloat = 0

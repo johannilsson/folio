@@ -23,7 +23,9 @@ public struct WikiLink: Equatable {
         components.host = "wiki"
         // Encoded by hand: `queryItems` leaves "&" and "+" in a value as they are.
         func encoded(_ text: String) -> String {
-            text.addingPercentEncoding(withAllowedCharacters: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~/"))) ?? text
+            text.addingPercentEncoding(
+                withAllowedCharacters: CharacterSet.alphanumerics.union(CharacterSet(charactersIn: "-._~/"))
+            ) ?? text
         }
         components.percentEncodedQueryItems =
             [URLQueryItem(name: "name", value: encoded(name))]
@@ -42,7 +44,9 @@ public struct WikiLink: Equatable {
 
 /// `[[page]]`, `[[page#heading]]` and `[[page|words]]` in a text, and what they lead to.
 public enum WikiLinks {
-    private static let pattern = NSRegularExpression(constant: #"\[\[([^\[\]\n|#]+)(?:#([^\[\]\n|]+))?(?:\|([^\[\]\n]+))?\]\]"#)
+    private static let pattern = NSRegularExpression(
+        constant: #"\[\[([^\[\]\n|#]+)(?:#([^\[\]\n|]+))?(?:\|([^\[\]\n]+))?\]\]"#
+    )
 
     /// The links in `text`, with where each is (UTF-16, brackets included), in order.
     public static func find(in text: String) -> [(range: NSRange, link: WikiLink)] {

@@ -183,7 +183,11 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     func follow(file link: URL) {
         guard let url = WikiLinks.file(for: link, relativeTo: currentDocument.file) else { return }
         guard FileManager.default.fileExists(atPath: url.path) else { return AppServer.tell("That file isn't here") }
-        if WelcomeDropView.isMarkdown(url) { _ = AppServer.reveal(url, annotation: nil) } else { NSWorkspace.shared.open(url) }
+        if WelcomeDropView.isMarkdown(url) {
+            _ = AppServer.reveal(url, annotation: nil)
+        } else {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     /// A click on a live link in the preview.
@@ -348,7 +352,14 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         let items = paletteFiles + paletteAnnotations + commands
         let area = scrollHost.convert(scrollHost.bounds, to: nil)
         let top = window.convertPoint(toScreen: NSPoint(x: area.midX, y: window.contentLayoutRect.maxY - 12))
-        palette.show(in: window, top: top, width: area.width, items: items, lines: Palette.lineCount(shownText), text: text)
+        palette.show(
+            in: window,
+            top: top,
+            width: area.width,
+            items: items,
+            lines: Palette.lineCount(shownText),
+            text: text
+        )
     }
 
     /// The files the palette offers: the recent ones, but the one on screen. A set window offers its own.
@@ -374,8 +385,15 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
             let words = (annotation.target ?? annotation.replacement ?? "").replacingOccurrences(of: "\n", with: " ")
             let title = words.count > 80 ? String(words.prefix(80)) + "…" : words
             var detail = annotation.kind.name + " · " + annotation.author
-            if let comment = annotation.comment, !comment.isEmpty { detail += ": " + comment.replacingOccurrences(of: "\n", with: " ") }
-            return Palette.Item(kind: .annotation, id: annotation.id, title: title.isEmpty ? annotation.summary : title, detail: detail)
+            if let comment = annotation.comment, !comment.isEmpty {
+                detail += ": " + comment.replacingOccurrences(of: "\n", with: " ")
+            }
+            return Palette.Item(
+                kind: .annotation,
+                id: annotation.id,
+                title: title.isEmpty ? annotation.summary : title,
+                detail: detail
+            )
         }
     }
 
@@ -442,7 +460,8 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     /// Puts the caret at the start of line `line` (from 1) of the file on screen, and brings it into view.
     func goTo(line: Int) {
         guard let offset = Palette.lineStart(line, in: shownText) else { return }
-        let spot = mode == .source ? scrollHost.source.select(offset: offset) : scrollHost.preview.select(offset: offset)
+        let spot =
+            mode == .source ? scrollHost.source.select(offset: offset) : scrollHost.preview.select(offset: offset)
         if let spot { scrollHost.reveal(top: CGFloat(spot.top), bottom: CGFloat(spot.bottom)) }
     }
 
@@ -510,7 +529,8 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
             item.title = !ids.isEmpty && open == ids ? "Hide All Changes" : "Show All Changes"
             return !ids.isEmpty
         case #selector(nextChange(_:)), #selector(previousChange(_:)), #selector(toggleChange(_:)):
-            return mode == .source ? !scrollHost.source.changes.changes.isEmpty : !scrollHost.preview.changes.runs.isEmpty
+            return mode == .source
+                ? !scrollHost.source.changes.changes.isEmpty : !scrollHost.preview.changes.runs.isEmpty
         case #selector(biggerText(_:)):
             return TextZoom.bigger(AppConfig.textZoom) != nil
         case #selector(smallerText(_:)):
@@ -610,7 +630,9 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     // Clearing the field (its clear button, or deleting the text) ends the search but not the editing:
     // the cursor stays in the field. Esc leaves it for the text.
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-        guard control === findItem.searchField, selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+        guard control === findItem.searchField, selector == #selector(NSResponder.cancelOperation(_:)) else {
+            return false
+        }
         window?.makeFirstResponder(textResponder)
         return true
     }
@@ -662,7 +684,10 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         let image = NSImage(size: size, flipped: false) { rect in
             bubble.draw(in: rect)
             let font = NSFont.systemFont(ofSize: rect.height * (text.count > 1 ? 0.36 : 0.44), weight: .semibold)
-            let attributed = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor.black])
+            let attributed = NSAttributedString(
+                string: text,
+                attributes: [.font: font, .foregroundColor: NSColor.black]
+            )
             // Digits are centered on their own height, not the line box (which has room for
             // descenders), and sit a little above the middle: the bubble's body is above its tail.
             let center = rect.midY + rect.height * 0.07
@@ -682,7 +707,9 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     // MARK: NSToolbarDelegate
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        leadingToolbarItems + [.flexibleSpace, Self.changesID, .space, Self.sourceID, .space, Self.commentsID, .space, Self.findID]
+        leadingToolbarItems + [
+            .flexibleSpace, Self.changesID, .space, Self.sourceID, .space, Self.commentsID, .space, Self.findID,
+        ]
             + trailingToolbarItems
     }
 

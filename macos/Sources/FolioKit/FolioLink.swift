@@ -71,7 +71,8 @@ public struct FolioLink: Equatable {
             return repo == candidate.repo && path == candidate.path && (branch == nil || branch == candidate.branch)
         }
         guard let linked = self.file else { return false }
-        return URL(fileURLWithPath: linked).resolvingSymlinksInPath().path == URL(fileURLWithPath: file).resolvingSymlinksInPath().path
+        return URL(fileURLWithPath: linked).resolvingSymlinksInPath().path
+            == URL(fileURLWithPath: file).resolvingSymlinksInPath().path
     }
 
     /// Whether what the link points at is in its file: an annotation the sidecar has, unresolved, whose text the
@@ -82,7 +83,10 @@ public struct FolioLink: Equatable {
         case .document:
             return true
         case .annotation(let id):
-            guard let annotation = (try? Sidecar.parse(sidecar))?.annotations.first(where: { $0.id == id && !$0.resolved }) else {
+            guard
+                let annotation = (try? Sidecar.parse(sidecar))?.annotations.first(where: { $0.id == id && !$0.resolved }
+                )
+            else {
                 return false
             }
             return Self.isFound(annotation.contextBefore, annotation.target, in: markdown)

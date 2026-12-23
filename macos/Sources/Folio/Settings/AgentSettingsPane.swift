@@ -53,7 +53,10 @@ final class AgentSettingsPane: NSViewController {
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
-        textView.textContainer?.containerSize = NSSize(width: SettingsLayout.controlsWidth, height: .greatestFiniteMagnitude)
+        textView.textContainer?.containerSize = NSSize(
+            width: SettingsLayout.controlsWidth,
+            height: .greatestFiniteMagnitude
+        )
         textView.textContainer?.widthTracksTextView = true
         scroll.documentView = textView
 

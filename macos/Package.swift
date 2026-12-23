@@ -43,9 +43,15 @@ let package = Package(
             dependencies: ["FolioKit"],
             swiftSettings: [.swiftLanguageMode(.v5)] + warnings,
             linkerSettings: [
-                .unsafeFlags(["-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist", "-Xlinker", infoPlist])
+                .unsafeFlags([
+                    "-Xlinker", "-sectcreate", "-Xlinker", "__TEXT", "-Xlinker", "__info_plist", "-Xlinker", infoPlist,
+                ])
             ]
         ),
-        .testTarget(name: "FolioKitTests", dependencies: ["FolioKit"], swiftSettings: [.swiftLanguageMode(.v5)] + warnings),
+        .testTarget(
+            name: "FolioKitTests",
+            dependencies: ["FolioKit"],
+            swiftSettings: [.swiftLanguageMode(.v5)] + warnings
+        ),
     ]
 )

@@ -83,7 +83,8 @@ public struct FuzzyMatch: Equatable {
             }
         }
         let last = wanted.count - 1
-        guard let end = (0..<count).filter({ best[last][$0] > none }).max(by: { best[last][$0] < best[last][$1] }) else { return nil }
+        guard let end = (0..<count).filter({ best[last][$0] > none }).max(by: { best[last][$0] < best[last][$1] })
+        else { return nil }
         var offsets: [Int] = []
         var index = end
         for j in stride(from: last, through: 0, by: -1) {

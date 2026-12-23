@@ -197,14 +197,19 @@ final class Workspace {
 
     private func watchFolders() {
         watcher?.stop()
-        watcher = FolderWatcher(folders: Array(known.keys)) { [weak self] folder, events in self?.folderChanged(folder, events) }
+        watcher = FolderWatcher(folders: Array(known.keys)) { [weak self] folder, events in
+            self?.folderChanged(folder, events)
+        }
     }
 
     private var knownLists: [String: [String]] { known.mapValues { Array($0) } }
 
     /// The files of each of the set's folders, as the set was read.
     private static func known(_ info: Rust.SetInfo) -> [String: Set<String>] {
-        Dictionary(info.folders.map { ($0.path.path, Set($0.files.map(\.path.path))) }, uniquingKeysWith: { first, _ in first })
+        Dictionary(
+            info.folders.map { ($0.path.path, Set($0.files.map(\.path.path))) },
+            uniquingKeysWith: { first, _ in first }
+        )
     }
 
     private func wire(_ entry: Entry) {

@@ -194,7 +194,9 @@ final class ChangeCardView: NSView {
         case .reviewed: actions.insert(unreview, at: 0)
         case .accepted: break
         }
-        for button in [keep, unreview, revert, comment] { button.isHidden = !isFocused || !actions.contains { $0 === button } }
+        for button in [keep, unreview, revert, comment] {
+            button.isHidden = !isFocused || !actions.contains { $0 === button }
+        }
         var height = bottom + pad
         if isFocused {
             var x = pad
@@ -231,7 +233,12 @@ final class ChangeCardView: NSView {
         super.updateTrackingAreas()
         for area in trackingAreas { removeTrackingArea(area) }
         addTrackingArea(
-            NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil)
+            NSTrackingArea(
+                rect: .zero,
+                options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+                owner: self,
+                userInfo: nil
+            )
         )
     }
 

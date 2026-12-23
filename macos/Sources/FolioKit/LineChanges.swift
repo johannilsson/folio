@@ -119,7 +119,9 @@ public struct LineChanges: Equatable, Sendable {
         search: for d in 0...most {
             trace.append(d == 0 ? [] : Array(v[(offset - d + 1)...(offset + d - 1)]))
             for k in stride(from: -d, through: d, by: 2) {
-                var x = k == -d || (k != d && v[offset + k - 1] < v[offset + k + 1]) ? v[offset + k + 1] : v[offset + k - 1] + 1
+                var x =
+                    k == -d || (k != d && v[offset + k - 1] < v[offset + k + 1])
+                    ? v[offset + k + 1] : v[offset + k - 1] + 1
                 var y = x - k
                 while x < n, y < m, a[x] == b[y] {
                     x += 1

@@ -16,7 +16,8 @@ enum SyntaxColors {
         switch scope {
         case "keyword", "selector-tag", "doctag", "deletion": return keyword
         case "string", "regexp", "addition", "template-variable", "selector-attr": return string
-        case "number", "literal", "symbol", "meta", "attr", "attribute", "variable", "property", "selector-id", "selector-class", "bullet":
+        case "number", "literal", "symbol", "meta", "attr", "attribute", "variable", "property", "selector-id",
+            "selector-class", "bullet":
             return number
         case "comment", "quote": return comment
         case "title", "built_in", "type", "class", "function", "section": return title

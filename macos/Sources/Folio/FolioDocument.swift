@@ -35,7 +35,11 @@ enum AppConfig {
         set {
             let defaults = UserDefaults.standard
             func keep(_ value: String?, _ key: String) {
-                if let value, !value.isEmpty { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+                if let value, !value.isEmpty {
+                    defaults.set(value, forKey: key)
+                } else {
+                    defaults.removeObject(forKey: key)
+                }
             }
             let implied = PlantUMLSettings(mode: nil, command: newValue.command, server: newValue.server).mode
             keep(newValue.mode == implied ? nil : newValue.mode.rawValue, "PlantUML")

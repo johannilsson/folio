@@ -107,8 +107,22 @@ import Testing
 
     @Test func theMenusGiveTheCommandsThatAreOnAndDoSomething() {
         let entries: [Palette.MenuEntry] = [
-            .init(title: "Hide Folio", menus: ["Folio"], path: [0, 4], action: "hide:", keyEquivalent: "h", modifiers: .command),
-            .init(title: "Settings…", menus: ["Folio"], path: [0, 2], action: "showSettings:", keyEquivalent: ",", modifiers: .command),
+            .init(
+                title: "Hide Folio",
+                menus: ["Folio"],
+                path: [0, 4],
+                action: "hide:",
+                keyEquivalent: "h",
+                modifiers: .command
+            ),
+            .init(
+                title: "Settings…",
+                menus: ["Folio"],
+                path: [0, 2],
+                action: "showSettings:",
+                keyEquivalent: ",",
+                modifiers: .command
+            ),
             .init(title: "", menus: ["View"], path: [4, 3], action: nil, separator: true),
             .init(
                 title: "Show Comments",
@@ -122,7 +136,14 @@ import Testing
             .init(title: "Open Recent", menus: ["File"], path: [1, 1], action: "submenuAction:", submenu: true),
             .init(title: "spec.md", menus: ["File", "Open Recent"], path: [1, 1, 0], action: "openRecent:"),
             .init(title: "spec.md — Folio", menus: ["Window"], path: [7, 5], action: "makeKeyAndOrderFront:"),
-            .init(title: "Open Quickly…", menus: ["File"], path: [1, 2], action: "showPalette:", keyEquivalent: "p", modifiers: .command),
+            .init(
+                title: "Open Quickly…",
+                menus: ["File"],
+                path: [1, 2],
+                action: "showPalette:",
+                keyEquivalent: "p",
+                modifiers: .command
+            ),
         ]
         let commands = Palette.commands(entries, own: ["showPalette:"])
         #expect(commands.map(\.title) == ["Settings…", "Show Comments"])

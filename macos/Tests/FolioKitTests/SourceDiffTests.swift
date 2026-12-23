@@ -66,7 +66,11 @@ import Testing
         let now = "Open **Settings → Developers**.\nBrand new text goes here.\n"
         let result = SourceDiff(committed: was + "\n", now: now, at: 0, in: now)
         #expect(result.inline.map(\.text) == ["API access"])
-        #expect(result.whole == [.init(line: 1, lines: ["This whole sentence is replaced by a completely different sentence."])])
+        #expect(
+            result.whole == [
+                .init(line: 1, lines: ["This whole sentence is replaced by a completely different sentence."])
+            ]
+        )
     }
 
     @Test func blankSpaceTakenOutIsNothingToShow() {

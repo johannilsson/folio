@@ -81,7 +81,11 @@ public struct WordDiff: Equatable, Sendable {
             ids[token.text] = ids.count
             return ids.count - 1
         }
-        let alike = Self.cleaned(LineChanges.matches(old.map(id), new.map(id)), old: old.map(\.text), new: new.map(\.text))
+        let alike = Self.cleaned(
+            LineChanges.matches(old.map(id), new.map(id)),
+            old: old.map(\.text),
+            new: new.map(\.text)
+        )
         var removed: [Removed] = []
         var added: [NSRange] = []
         let end = now.utf16.count
@@ -90,7 +94,11 @@ public struct WordDiff: Equatable, Sendable {
         for (a, b) in alike + [(old.count, new.count)] {
             if a > fromA {
                 removed.append(
-                    Removed(text: old[fromA..<a].map(\.text).joined(), at: fromB < new.count ? new[fromB].at : end, was: old[fromA].at)
+                    Removed(
+                        text: old[fromA..<a].map(\.text).joined(),
+                        at: fromB < new.count ? new[fromB].at : end,
+                        was: old[fromA].at
+                    )
                 )
             }
             if b > fromB {
@@ -120,7 +128,9 @@ public struct WordDiff: Equatable, Sendable {
             var runs: [Range<Int>] = []
             var start = 0
             for index in 1...pairs.count
-            where index == pairs.count || pairs[index].0 != pairs[index - 1].0 + 1 || pairs[index].1 != pairs[index - 1].1 + 1 {
+            where index == pairs.count || pairs[index].0 != pairs[index - 1].0 + 1
+                || pairs[index].1 != pairs[index - 1].1 + 1
+            {
                 runs.append(start..<index)
                 start = index
             }
@@ -129,7 +139,9 @@ public struct WordDiff: Equatable, Sendable {
                 let first = pairs[run.lowerBound]
                 let last = pairs[run.upperBound - 1]
                 let before =
-                    number > 0 ? (pairs[runs[number - 1].upperBound - 1].0 + 1, pairs[runs[number - 1].upperBound - 1].1 + 1) : (0, 0)
+                    number > 0
+                    ? (pairs[runs[number - 1].upperBound - 1].0 + 1, pairs[runs[number - 1].upperBound - 1].1 + 1)
+                    : (0, 0)
                 let after = number + 1 < runs.count ? pairs[runs[number + 1].lowerBound] : (old.count, new.count)
                 let deletedBefore = length(old[before.0..<first.0])
                 let insertedBefore = length(new[before.1..<first.1])
@@ -175,7 +187,11 @@ public struct WordDiff: Equatable, Sendable {
     public static func shown(_ markdown: String) -> String {
         let lines = markdown.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
             var text = String(line)
-            text = text.replacingOccurrences(of: #"^\s*(#{1,6}\s+|[-*+]\s+|>\s*|\d+\.\s+)"#, with: "", options: .regularExpression)
+            text = text.replacingOccurrences(
+                of: #"^\s*(#{1,6}\s+|[-*+]\s+|>\s*|\d+\.\s+)"#,
+                with: "",
+                options: .regularExpression
+            )
             for mark in ["**", "__", "`"] { text = text.replacingOccurrences(of: mark, with: "") }
             return text
         }

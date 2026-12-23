@@ -52,10 +52,20 @@ extension SelfTest {
         }
         let scrolledBefore = host.scrollOffset
         let point = textView.convert(
-            NSPoint(x: textView.textContainerOrigin.x + 40, y: fragment(at: rowStart).midY + textView.textContainerOrigin.y),
+            NSPoint(
+                x: textView.textContainerOrigin.x + 40,
+                y: fragment(at: rowStart).midY + textView.textContainerOrigin.y
+            ),
             to: nil
         )
-        if let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 2, wheel1: 0, wheel2: -120, wheel3: 0) {
+        if let cg = CGEvent(
+            scrollWheelEvent2Source: nil,
+            units: .pixel,
+            wheelCount: 2,
+            wheel1: 0,
+            wheel2: -120,
+            wheel3: 0
+        ) {
             // An event made here has no window: its place in the window is where it is on the screen.
             cg.location = CGPoint(x: point.x, y: (NSScreen.screens.first?.frame.height ?? 0) - point.y)
             if let wheel = NSEvent(cgEvent: cg) { textView.scrollWheel(with: wheel) }
@@ -76,7 +86,9 @@ extension SelfTest {
                 return end > 2 * container.size.width && caret > 0 && caret <= container.size.width
             }
         }
-        if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] { await snapshot("\(base)-source-wide-table.png") }
+        if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] {
+            await snapshot("\(base)-source-wide-table.png")
+        }
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         send("toggleSource:")
         _ = await until(seconds: 8) { !self.controller.sourceOn }
@@ -212,7 +224,14 @@ extension SelfTest {
         let textView = preview ? host.preview.textView : host.source.textView
 
         // The text gets the wheel; it has nothing to scroll by itself, so the scroll view must.
-        if let cg = CGEvent(scrollWheelEvent2Source: nil, units: .pixel, wheelCount: 1, wheel1: -400, wheel2: 0, wheel3: 0),
+        if let cg = CGEvent(
+            scrollWheelEvent2Source: nil,
+            units: .pixel,
+            wheelCount: 1,
+            wheel1: -400,
+            wheel2: 0,
+            wheel3: 0
+        ),
             let wheel = NSEvent(cgEvent: cg)
         {
             textView.scrollWheel(with: wheel)
@@ -234,7 +253,8 @@ extension SelfTest {
                     let glyph = layout.glyphIndexForCharacter(at: max(0, (textView.string as NSString).length - 1))
                     let line = layout.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
                     let top = textView.frame.minY + line.minY + textView.textContainerOrigin.y
-                    return top > 1000 && top >= host.scrollOffset && top + line.height <= host.scrollOffset + host.contentSize.height
+                    return top > 1000 && top >= host.scrollOffset
+                        && top + line.height <= host.scrollOffset + host.contentSize.height
                 }
             }
             toTop()
@@ -243,7 +263,9 @@ extension SelfTest {
         // Find selects a match far down, and the window goes to it.
         win.findItem.searchField.stringValue = "Paragraph 100 of"
         win.findNext(nil)
-        await check("Find scrolls the window to the match in the \(label)") { await self.until { host.scrollOffset > 1000 } }
+        await check("Find scrolls the window to the match in the \(label)") {
+            await self.until { host.scrollOffset > 1000 }
+        }
         toTop()
 
         // A selection dragged below the window's bottom edge scrolls the document. The text view
@@ -269,7 +291,9 @@ extension SelfTest {
             textView.mouseDown(with: down)
         }
         await check("dragging a selection past the edge of the \(label) scrolls the window") {
-            if host.scrollOffset <= 40 { print("    offset \(host.scrollOffset) selection \(textView.selectedRange()) area \(area)") }
+            if host.scrollOffset <= 40 {
+                print("    offset \(host.scrollOffset) selection \(textView.selectedRange()) area \(area)")
+            }
             return host.scrollOffset > 40
         }
         toTop()

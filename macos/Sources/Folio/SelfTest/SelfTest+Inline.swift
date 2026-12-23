@@ -10,7 +10,9 @@ extension SelfTest {
         AppConfig.commentsInline = false
         // Filler after it, so the window can scroll the lines with cards to its top.
         let filler = (1...30).map { "Filler paragraph \($0)." }.joined(separator: "\n\n")
-        replaceFile("# Inline\n\nFirst paragraph with two notes in it.\n\nSecond paragraph stays plain.\n\nLast line here.\n\n\(filler)\n")
+        replaceFile(
+            "# Inline\n\nFirst paragraph with two notes in it.\n\nSecond paragraph stays plain.\n\nLast line here.\n\n\(filler)\n"
+        )
         _ = await until(seconds: 8) { self.previewText.contains("Last line here.") }
         // A thread a collapsed card has something to cut short in: a long comment and a reply.
         var longThread = commentJSON("in3", before: "Last ", target: "line here")
@@ -18,7 +20,8 @@ extension SelfTest {
             "A longer comment, so the collapsed card has more to cut off: it runs past the width of the column, on to a second line."
         longThread["replies"] = [
             [
-                "id": "in3-r1", "author": "me", "source": "local", "body": "And a reply, which the collapsed card counts.",
+                "id": "in3-r1", "author": "me", "source": "local",
+                "body": "And a reply, which the collapsed card counts.",
                 "created": "2026-01-01T00:01:00Z",
             ]
         ]
@@ -32,10 +35,18 @@ extension SelfTest {
             longThread,
             commentJSON("in4", before: "no such text anywhere ", target: "nowhere"),
         ])
-        _ = await until(seconds: 8) { self.pane.anchorsKnown && self.pane.anchors.count == 3 && self.pane.cards.count == 4 }
+        _ = await until(seconds: 8) {
+            self.pane.anchorsKnown && self.pane.anchors.count == 3 && self.pane.cards.count == 4
+        }
 
-        let toggle = NSMenuItem(title: "", action: #selector(EditorWindowController.toggleCommentsInline(_:)), keyEquivalent: "")
-        await check("Comments Inline is dimmed while the comments pane is open") { !self.controller.validateMenuItem(toggle) }
+        let toggle = NSMenuItem(
+            title: "",
+            action: #selector(EditorWindowController.toggleCommentsInline(_:)),
+            keyEquivalent: ""
+        )
+        await check("Comments Inline is dimmed while the comments pane is open") {
+            !self.controller.validateMenuItem(toggle)
+        }
         send("toggleComments:")
         _ = await until { !self.controller.commentsOn && self.controller.scrollHost.paneWidth == 0 }
 
@@ -71,22 +82,31 @@ extension SelfTest {
             await self.until(seconds: 8) { underRows(next: "Second paragraph") }
         }
         await check("Collapse All Comments folds every inline card and Expand All Comments opens them again") {
-            let fold = NSMenuItem(title: "", action: #selector(EditorWindowController.collapseAllComments(_:)), keyEquivalent: "")
+            let fold = NSMenuItem(
+                title: "",
+                action: #selector(EditorWindowController.collapseAllComments(_:)),
+                keyEquivalent: ""
+            )
             guard self.controller.validateMenuItem(fold) else { return false }
             send("collapseAllComments:")
-            guard await self.until(seconds: 4, { self.pane.cards.values.allSatisfy(\.isCollapsed) }) else { return false }
+            guard await self.until(seconds: 4, { self.pane.cards.values.allSatisfy(\.isCollapsed) }) else {
+                return false
+            }
             send("expandAllComments:")
             return await self.until(seconds: 4) { self.pane.cards.values.allSatisfy { !$0.isCollapsed } }
         }
         await check("the text after a paragraph with cards moves down to make room for them") {
-            guard let plainTop, let moved = top(of: "Second paragraph"), let in1 = card("in1"), let in2 = card("in2") else { return false }
+            guard let plainTop, let moved = top(of: "Second paragraph"), let in1 = card("in1"), let in2 = card("in2")
+            else { return false }
             return moved >= plainTop + in1.frame.height + in2.frame.height
         }
         await check("a card not found in the document is parked after the text, dimmed") {
             guard let lost = card("in4"), let in3 = card("in3") else { return false }
             return lost.superview === canvas && lost.isUnanchored && lost.frame.minY > in3.frame.maxY
         }
-        if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] { await snapshot("\(base)-inline-preview.png") }
+        if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] {
+            await snapshot("\(base)-inline-preview.png")
+        }
 
         // Collapsing folds a card to one line; focusing it opens it again.
         press("collapse", inCardOf: "in1")
@@ -167,7 +187,9 @@ extension SelfTest {
         await check("in the source, every card sits under its line") {
             await self.until(seconds: 8) { underRows(next: "Second paragraph") }
         }
-        await check("a card collapsed in the preview is still collapsed in the source") { card("in3")?.isCollapsed == true }
+        await check("a card collapsed in the preview is still collapsed in the source") {
+            card("in3")?.isCollapsed == true
+        }
         let textView = sourceView.textView
         let before = card("in1")?.frame.minY ?? 0
         controller.window?.makeFirstResponder(textView)
@@ -191,7 +213,9 @@ extension SelfTest {
                 return bottom <= row.bottom + 0.5 && bottom < in1.frame.minY
             }
         }
-        if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] { await snapshot("\(base)-inline-source.png") }
+        if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] {
+            await snapshot("\(base)-inline-source.png")
+        }
         _ = await until(seconds: 5) { !self.sourceView.hasUnsavedEdits }
         send("toggleSource:")
         _ = await until { !self.controller.sourceOn }
@@ -200,10 +224,13 @@ extension SelfTest {
         send("toggleComments:")
         await check("opening the pane moves the cards into it and gives the text its room back") {
             await self.until {
-                guard let in1 = card("in1"), let next = top(of: "Second paragraph"), let row = self.pane.anchors["in1"]?.row else {
+                guard let in1 = card("in1"), let next = top(of: "Second paragraph"),
+                    let row = self.pane.anchors["in1"]?.row
+                else {
                     return false
                 }
-                return self.controller.scrollHost.paneWidth > 300 && in1.superview === self.controller.scrollHost.gutter && !in1.isInline
+                return self.controller.scrollHost.paneWidth > 300 && in1.superview === self.controller.scrollHost.gutter
+                    && !in1.isInline
                     && abs(next - row.next) < 1
             }
         }
@@ -220,7 +247,8 @@ extension SelfTest {
         send("toggleComments:")
         await check("closing the pane puts the cards in the text without moving the line at the top of the window") {
             let kept = await self.until {
-                !self.controller.commentsOn && host.paneWidth == 0 && card("in1")?.superview === canvas && abs(onScreen() - shownAt) < 2
+                !self.controller.commentsOn && host.paneWidth == 0 && card("in1")?.superview === canvas
+                    && abs(onScreen() - shownAt) < 2
             }
             if !kept {
                 print(

@@ -41,10 +41,18 @@ func draw(_ c: CGContext) {
     c.saveGState()
     c.addPath(bodyPath)
     c.clip()
-    let gradient = CGGradient(colorsSpace: space, colors: [rgb(0xa78bfa), rgb(0x6d28d9)] as CFArray, locations: [0, 1])!
+    let gradient = CGGradient(
+        colorsSpace: space,
+        colors: [rgb(0xa78bfa), rgb(0x6d28d9)] as CFArray,
+        locations: [0, 1]
+    )!
     c.drawLinearGradient(gradient, start: CGPoint(x: 512, y: 924), end: CGPoint(x: 512, y: 100), options: [])
     // A soft sheen over the upper half.
-    let sheen = CGGradient(colorsSpace: space, colors: [rgb(0xffffff, 0.18), rgb(0xffffff, 0)] as CFArray, locations: [0, 1])!
+    let sheen = CGGradient(
+        colorsSpace: space,
+        colors: [rgb(0xffffff, 0.18), rgb(0xffffff, 0)] as CFArray,
+        locations: [0, 1]
+    )!
     c.drawLinearGradient(sheen, start: CGPoint(x: 512, y: 924), end: CGPoint(x: 512, y: 512), options: [])
     c.restoreGState()
 

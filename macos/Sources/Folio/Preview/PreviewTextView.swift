@@ -30,7 +30,12 @@ final class PreviewLayoutManager: NSLayoutManager {
             let rect = rectArray[index]
             // One rectangle may cover several lines (and the empty ones between paragraphs): each line on its own.
             let local = rect.offsetBy(dx: -origin.x, dy: -origin.y)
-            enumerateLineFragments(forGlyphRange: glyphRange(forBoundingRect: local, in: container)) { line, used, _, _, _ in
+            enumerateLineFragments(forGlyphRange: glyphRange(forBoundingRect: local, in: container)) {
+                line,
+                used,
+                _,
+                _,
+                _ in
                 let top = max(local.minY, line.minY)
                 let bottom = min(local.maxY, line.maxY)
                 let left = max(local.minX, used.minX)
@@ -130,7 +135,9 @@ final class PreviewTextView: NSTextView {
     /// the text itself cannot draw, found by the attributes the builder put on the text.
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
-        guard let storage = textStorage, let layoutManager, let container = textContainer, storage.length > 0 else { return }
+        guard let storage = textStorage, let layoutManager, let container = textContainer, storage.length > 0 else {
+            return
+        }
         let origin = textContainerOrigin
         let left = origin.x + columnInset
         let right = origin.x + container.size.width - columnInset
@@ -156,7 +163,8 @@ final class PreviewTextView: NSTextView {
                 drawn.size.width = right - drawn.minX
                 guard drawn.intersects(rect) else { return }
                 NSColor.labelColor.withAlphaComponent(block == .box ? 0.05 : 0.06).setFill()
-                NSBezierPath(roundedRect: drawn, xRadius: block == .box ? 10 : 6, yRadius: block == .box ? 10 : 6).fill()
+                NSBezierPath(roundedRect: drawn, xRadius: block == .box ? 10 : 6, yRadius: block == .box ? 10 : 6)
+                    .fill()
             case .rule:
                 guard found.insetBy(dx: -left, dy: -4).intersects(rect) else { return }
                 NSColor.separatorColor.setFill()
@@ -220,7 +228,9 @@ final class PreviewTextView: NSTextView {
                 bar = (min(bar?.top ?? used.minY, used.minY), max(bar?.bottom ?? used.maxY, used.maxY))
             }
             if let found = bar {
-                bars.append((run, NSRect(x: x, y: found.top + origin.y, width: Self.barWidth, height: found.bottom - found.top)))
+                bars.append(
+                    (run, NSRect(x: x, y: found.top + origin.y, width: Self.barWidth, height: found.bottom - found.top))
+                )
             }
         }
         return bars
@@ -237,8 +247,12 @@ final class PreviewTextView: NSTextView {
                 : (run.state != .unreviewed ? .faded : .rest)
             AnnotationStyle.bar(run.kind, open ? .strong : emphasis).setFill()
             if run.kind == .deleted, run.range.length == 0 {
-                NSBezierPath(roundedRect: NSRect(x: found.minX, y: found.midY - 1, width: found.width, height: 2), xRadius: 1, yRadius: 1)
-                    .fill()
+                NSBezierPath(
+                    roundedRect: NSRect(x: found.minX, y: found.midY - 1, width: found.width, height: 2),
+                    xRadius: 1,
+                    yRadius: 1
+                )
+                .fill()
             } else {
                 var bar = found
                 if open {

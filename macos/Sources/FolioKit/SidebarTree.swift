@@ -32,7 +32,9 @@ public enum SidebarTree {
             while shared < min(open.count, parts.count), open[shared] == parts[shared] { shared += 1 }
             for depth in shared..<max(shared, shown) {
                 let folder = parts[0...depth].joined(separator: "/")
-                rows.append(.folder(name: parts[depth], path: folder, depth: depth + 1, collapsed: collapsed.contains(folder)))
+                rows.append(
+                    .folder(name: parts[depth], path: folder, depth: depth + 1, collapsed: collapsed.contains(folder))
+                )
             }
             open = parts
             if folded == nil { rows.append(.file(index: index, name: name, depth: parts.count)) }
@@ -91,7 +93,9 @@ public enum SidebarTree {
 
     /// The window's subtitle for the file open: its name, and where else the same file is in the
     /// set, in the same repo on another branch or worktree ("docs/a.md · also on fix/logout").
-    public static func subtitle(name: String, checkout: Checkout?, others: [(name: String, checkout: Checkout)]) -> String {
+    public static func subtitle(name: String, checkout: Checkout?, others: [(name: String, checkout: Checkout)])
+        -> String
+    {
         guard let checkout else { return name }
         let elsewhere =
             others

@@ -17,7 +17,10 @@ extension SelfTest {
         dirs.append(wiki.deletingLastPathComponent())
         func write(_ path: String, _ text: String) {
             let url = wiki.appendingPathComponent(path)
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
             try? text.write(to: url, atomically: true, encoding: .utf8)
         }
         write(
@@ -43,7 +46,8 @@ extension SelfTest {
         await check("a subfolder gets a heading") { sidebar.folderTitles == ["research"] }
         sidebar.toggleFolder(named: "research")
         await check("clicking a subfolder folds its files away and keeps its heading") {
-            sidebar.fileNames == ["index.md"] && sidebar.folderTitles == ["research"] && sidebar.collapsedTitles == ["research"]
+            sidebar.fileNames == ["index.md"] && sidebar.folderTitles == ["research"]
+                && sidebar.collapsedTitles == ["research"]
         }
         sidebar.toggleFolder(named: "research")
         await check("and clicking it again unfolds them") {
@@ -87,11 +91,13 @@ extension SelfTest {
             attributes("oauth").link != nil && attributes("oauth").color == .linkColor && attributes("oauth").tip == nil
         }
         await check("a link to a page it lacks is grey, saying why") {
-            attributes("missing").color == .secondaryLabelColor && attributes("missing").tip == "“missing” isn't in the wiki or the set"
+            attributes("missing").color == .secondaryLabelColor
+                && attributes("missing").tip == "“missing” isn't in the wiki or the set"
                 && attributes("the options").color == .secondaryLabelColor
         }
         await check("a link to an annotation of a repo no window has is grey, saying why") {
-            attributes("Priya").color == .secondaryLabelColor && attributes("Priya").tip == "nowhere isn't in an open set"
+            attributes("Priya").color == .secondaryLabelColor
+                && attributes("Priya").tip == "nowhere isn't in an open set"
         }
         let indexID = win.currentID
         let storage = preview.textView.textStorage!
@@ -113,15 +119,20 @@ extension SelfTest {
         }
         sidebar.toggleFolder(named: "research")
         await check("folding the folder of the page on screen keeps the page, with no row highlighted") {
-            sidebar.fileNames == ["index.md"] && sidebar.selectedID == nil && win.window?.subtitle == "research/oauth.md"
+            sidebar.fileNames == ["index.md"] && sidebar.selectedID == nil
+                && win.window?.subtitle == "research/oauth.md"
         }
         sidebar.toggleFolder(named: "research")
         await check("unfolding it highlights the page again") { sidebar.selectedID == win.currentID }
         sidebar.choose(indexID)
-        await check("and back") { await self.until { win.currentID == indexID && preview.textView.string.contains("WIKI INDEX") } }
+        await check("and back") {
+            await self.until { win.currentID == indexID && preview.textView.string.contains("WIKI INDEX") }
+        }
 
         // Back and forward retrace the pages shown, whether a link or the sidebar opened them.
-        func toolbarItem(_ id: String) -> NSToolbarItem? { win.window?.toolbar?.items.first { $0.itemIdentifier.rawValue == id } }
+        func toolbarItem(_ id: String) -> NSToolbarItem? {
+            win.window?.toolbar?.items.first { $0.itemIdentifier.rawValue == id }
+        }
         await check("the toolbar has Back and Forward after the sidebar's separator, Back on and Forward off") {
             let ids = win.window?.toolbar?.items.map(\.itemIdentifier.rawValue) ?? []
             guard let separator = ids.firstIndex(of: NSToolbarItem.Identifier.sidebarTrackingSeparator.rawValue),
@@ -132,24 +143,29 @@ extension SelfTest {
         }
         win.goBack(nil)
         await check("Back shows the page the link opened") {
-            await self.until { win.currentID == oauthID && win.window?.subtitle == "research/oauth.md" && sidebar.selectedID == oauthID }
+            await self.until {
+                win.currentID == oauthID && win.window?.subtitle == "research/oauth.md" && sidebar.selectedID == oauthID
+            }
         }
         win.goBack(nil)
         await check("and Back again the page with the link, with nothing further back") {
             await self.until { win.currentID == indexID && preview.textView.string.contains("WIKI INDEX") }
-                && !win.history.canGoBack && toolbarItem("back")?.isEnabled == false && toolbarItem("forward")?.isEnabled == true
+                && !win.history.canGoBack && toolbarItem("back")?.isEnabled == false
+                && toolbarItem("forward")?.isEnabled == true
         }
         win.goForward(nil)
         await check("Forward shows the linked page again") { await self.until { win.currentID == oauthID } }
         sidebar.choose(indexID)
         await check("going somewhere new drops what was ahead") {
-            await self.until { win.currentID == indexID } && !win.history.canGoForward && toolbarItem("forward")?.isEnabled == false
+            await self.until { win.currentID == indexID } && !win.history.canGoForward
+                && toolbarItem("forward")?.isEnabled == false
         }
         click("oauth › Second part")
         await check("a link with a heading opens the page with the heading selected") {
             await self.until {
                 let page = win.scrollHost.preview.textView
-                return win.currentID != indexID && (page.string as NSString).substring(with: page.selectedRange()) == "Second part"
+                return win.currentID != indexID
+                    && (page.string as NSString).substring(with: page.selectedRange()) == "Second part"
             }
         }
         sidebar.choose(indexID)
@@ -157,7 +173,9 @@ extension SelfTest {
         // A page that comes to the wiki brings its links to life without a reload.
         write("missing.md", "# Missing\n\nNot any more.\n")
         await check("a page added to the wiki makes the link to it live") {
-            await self.until(seconds: 3) { attributes("missing").color == .linkColor && attributes("missing").tip == nil }
+            await self.until(seconds: 3) {
+                attributes("missing").color == .linkColor && attributes("missing").tip == nil
+            }
         }
         await check("the others stay as they were") {
             attributes("the options").color == .secondaryLabelColor && attributes("oauth").color == .linkColor
@@ -174,7 +192,9 @@ extension SelfTest {
         }
         let rotationID = win.workspace.entries.first { $0.name.hasSuffix("rotation.md") }?.document.id ?? ""
         await check("it is marked new") { win.marks[rotationID] == .new }
-        await check("the sidebar notice says it was added") { sidebar.noticeText?.contains("rotation.md added") == true }
+        await check("the sidebar notice says it was added") {
+            sidebar.noticeText?.contains("rotation.md added") == true
+        }
 
         // A file changed while another is shown gets its dot; showing it clears the mark.
         write("research/oauth.md", "# OAuth\n\nOAUTH CHANGED\n")
@@ -183,7 +203,9 @@ extension SelfTest {
         }
         sidebar.choose(oauthID)
         await check("showing it shows the new text and clears its mark") {
-            await self.until { win.scrollHost.preview.textView.string.contains("OAUTH CHANGED") && win.marks[oauthID] == nil }
+            await self.until {
+                win.scrollHost.preview.textView.string.contains("OAUTH CHANGED") && win.marks[oauthID] == nil
+            }
         }
 
         // A rename is the old name going and the new one coming.
@@ -199,7 +221,9 @@ extension SelfTest {
         // The file on screen removed underneath: the window moves to another file.
         try? FileManager.default.removeItem(at: wiki.appendingPathComponent("research/oauth.md"))
         await check("removing the open file underneath moves the window to another file") {
-            await self.until(seconds: 3) { sidebar.fileNames == ["index.md", "rotation-options.md"] && win.currentID != oauthID }
+            await self.until(seconds: 3) {
+                sidebar.fileNames == ["index.md", "rotation-options.md"] && win.currentID != oauthID
+            }
         }
         await check("files of a folder cannot be removed from the set one by one") {
             let before = sidebar.fileIDs
@@ -234,8 +258,16 @@ extension SelfTest {
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let first = folder.appendingPathComponent("first.md")
         let second = folder.appendingPathComponent("second.md")
-        try? "# First\n\nFIRST DOC\n\nSee [[second#Details]] and [[nowhere]].\n".write(to: first, atomically: true, encoding: .utf8)
-        try? "# Second\n\nSECOND DOC\n\n## Details\n\nBack to [[first]].\n".write(to: second, atomically: true, encoding: .utf8)
+        try? "# First\n\nFIRST DOC\n\nSee [[second#Details]] and [[nowhere]].\n".write(
+            to: first,
+            atomically: true,
+            encoding: .utf8
+        )
+        try? "# Second\n\nSECOND DOC\n\n## Details\n\nBack to [[first]].\n".write(
+            to: second,
+            atomically: true,
+            encoding: .utf8
+        )
 
         let added = cli(["set", "add", "doclinks", first.path, second.path], in: folder)
         await check("a set of two documents without a folder is made") { added.status == 0 }
@@ -249,10 +281,12 @@ extension SelfTest {
         func at(_ word: String) -> Int { (storage.string as NSString).range(of: word).location }
         await check("a [[link]] to another document of the set is live") {
             let index = at("second › Details")
-            return index != NSNotFound && storage.attribute(.foregroundColor, at: index, effectiveRange: nil) as? NSColor == .linkColor
+            return index != NSNotFound
+                && storage.attribute(.foregroundColor, at: index, effectiveRange: nil) as? NSColor == .linkColor
         }
         await check("a [[link]] to a file the set lacks is grey, saying why") {
-            storage.attribute(.toolTip, at: at("nowhere"), effectiveRange: nil) as? String == "“nowhere” isn't in the wiki or the set"
+            storage.attribute(.toolTip, at: at("nowhere"), effectiveRange: nil) as? String
+                == "“nowhere” isn't in the wiki or the set"
         }
         let firstID = win.currentID
         preview.textView.onClick?(at("second › Details") + 1)
@@ -283,12 +317,18 @@ extension SelfTest {
         let main = base.appendingPathComponent("payments-svc")
         let linked = base.appendingPathComponent("payments-svc-logout")
         func write(_ url: URL, _ text: String) {
-            try? FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try? FileManager.default.createDirectory(
+                at: url.deletingLastPathComponent(),
+                withIntermediateDirectories: true
+            )
             try? text.write(to: url, atomically: true, encoding: .utf8)
         }
         let gitDir = main.appendingPathComponent(".git/worktrees/logout")
         write(main.appendingPathComponent(".git/HEAD"), "ref: refs/heads/main\n")
-        write(main.appendingPathComponent(".git/config"), "[remote \"origin\"]\n\turl = git@host:team/payments-svc.git\n")
+        write(
+            main.appendingPathComponent(".git/config"),
+            "[remote \"origin\"]\n\turl = git@host:team/payments-svc.git\n"
+        )
         write(gitDir.appendingPathComponent("HEAD"), "ref: refs/heads/fix/logout\n")
         write(gitDir.appendingPathComponent("commondir"), "../..\n")
         write(linked.appendingPathComponent(".git"), "gitdir: \(gitDir.path)\n")
@@ -336,14 +376,20 @@ extension SelfTest {
         // Links name repo, branch and path, so each finds its own copy, whichever file is open.
         let annotated = cli(["review", "token-refresh.md", "--json"], in: linked.appendingPathComponent("docs"))
         let annotationID =
-            (try? JSONSerialization.jsonObject(with: Data(annotated.output.utf8)) as? [[String: Any]])?.first?["id"] as? String ?? ""
+            (try? JSONSerialization.jsonObject(with: Data(annotated.output.utf8)) as? [[String: Any]])?.first?["id"]
+            as? String ?? ""
         func link(_ arguments: [String], in folder: URL) -> FolioLink? {
-            URL(string: cli(["link", "token-refresh.md"] + arguments, in: folder).output.trimmingCharacters(in: .whitespacesAndNewlines))
-                .flatMap(FolioLink.init)
+            URL(
+                string: cli(["link", "token-refresh.md"] + arguments, in: folder).output.trimmingCharacters(
+                    in: .whitespacesAndNewlines
+                )
+            )
+            .flatMap(FolioLink.init)
         }
         let toAnnotation = link([annotationID], in: linked.appendingPathComponent("docs"))
         await check("folio link names the repo, branch and path of the worktree's copy") {
-            toAnnotation?.repo == "payments-svc" && toAnnotation?.branch == "fix/logout" && toAnnotation?.path == "docs/token-refresh.md"
+            toAnnotation?.repo == "payments-svc" && toAnnotation?.branch == "fix/logout"
+                && toAnnotation?.path == "docs/token-refresh.md"
         }
         sidebar.choose(ids[0])
         _ = await until { win.currentID == ids[0] }
@@ -364,23 +410,30 @@ extension SelfTest {
         var told: [String] = []
         let tellBefore = AppServer.tell
         AppServer.tell = { told.append($0) }
-        if let gone = URL(string: "folio://annotation/x?repo=payments-svc&branch=fix/gone&path=docs/token-refresh.md").flatMap(
-            FolioLink.init
-        ) {
+        if let gone = URL(string: "folio://annotation/x?repo=payments-svc&branch=fix/gone&path=docs/token-refresh.md")
+            .flatMap(
+                FolioLink.init
+            )
+        {
             AppServer.open(gone)
         }
-        if let missing = URL(string: "folio://annotation/x?repo=payments-svc&branch=main&path=docs/nope.md").flatMap(FolioLink.init) {
+        if let missing = URL(string: "folio://annotation/x?repo=payments-svc&branch=main&path=docs/nope.md").flatMap(
+            FolioLink.init
+        ) {
             AppServer.open(missing)
         }
         AppServer.tell = tellBefore
         await check("a link to a branch no checkout is on says so, and so does one to a file it lacks") {
-            told == ["fix/gone isn't checked out any more", "docs/nope.md isn't in this checkout"] && win.currentID == ids[0]
+            told == ["fix/gone isn't checked out any more", "docs/nope.md isn't in this checkout"]
+                && win.currentID == ids[0]
         }
 
         // `git checkout` in the worktree: the heading and the subtitle follow without a reload.
         write(gitDir.appendingPathComponent("HEAD"), "ref: refs/heads/fix/login\n")
         await check("switching the worktree's branch changes its heading") {
-            await self.until(seconds: 3) { sidebar.headerTitles == ["payments-svc · main", "payments-svc · fix/login · worktree"] }
+            await self.until(seconds: 3) {
+                sidebar.headerTitles == ["payments-svc · main", "payments-svc · fix/login · worktree"]
+            }
         }
         await check("and the other copy's subtitle") {
             sidebar.choose(ids[0])
@@ -389,7 +442,8 @@ extension SelfTest {
 
         win.performDeleteSet()
         await check("deleting the set leaves both copies") {
-            FileManager.default.fileExists(atPath: mainFile.path) && FileManager.default.fileExists(atPath: linkedFile.path)
+            FileManager.default.fileExists(atPath: mainFile.path)
+                && FileManager.default.fileExists(atPath: linkedFile.path)
         }
     }
 }
@@ -416,11 +470,16 @@ extension SelfTest {
             in: repo
         )
         let review = cli(["review", "spec.md", "--json"], in: repo)
-        let id = (try? JSONSerialization.jsonObject(with: Data(review.output.utf8)) as? [[String: Any]])?.first?["id"] as? String ?? ""
-        let toAnnotation = cli(["link", "spec.md", id, "--markdown"], in: repo).output.trimmingCharacters(in: .whitespacesAndNewlines)
-        let toPassage = cli(["link", "spec.md", "--passage", "minimal intervention", "--markdown"], in: repo).output.trimmingCharacters(
+        let id =
+            (try? JSONSerialization.jsonObject(with: Data(review.output.utf8)) as? [[String: Any]])?.first?["id"]
+            as? String ?? ""
+        let toAnnotation = cli(["link", "spec.md", id, "--markdown"], in: repo).output.trimmingCharacters(
             in: .whitespacesAndNewlines
         )
+        let toPassage = cli(["link", "spec.md", "--passage", "minimal intervention", "--markdown"], in: repo).output
+            .trimmingCharacters(
+                in: .whitespacesAndNewlines
+            )
         await check("folio annotate and folio link make the links a wiki page holds") {
             annotate.status == 0 && !id.isEmpty && toAnnotation.hasPrefix("[") && toPassage.contains("folio://passage?")
         }
@@ -451,14 +510,17 @@ extension SelfTest {
         await check("in focus it lists them, each by page and where in it") {
             _ = await self.until { win.annotations.reveal(annotation: id) }
             return await self.until {
-                card()?.referenceTexts == ["REFERENCED IN", "review.md", "T3 · Token replay", "review.md", "T4 · Brute force"]
+                card()?.referenceTexts == [
+                    "REFERENCED IN", "review.md", "T3 · Token replay", "review.md", "T4 · Brute force",
+                ]
             }
         }
         await check("the rows are inside the card, below the thread, and the reply field below them") {
             guard let card = card(), let rows = Optional(card.referenceFrames), rows.count == 5 else { return false }
             let reply = card.replyBox.frame
             return rows.allSatisfy {
-                $0.minX >= 0 && $0.maxX <= card.bounds.width && $0.maxY <= card.bounds.height && $0.maxY <= reply.minY + 0.5
+                $0.minX >= 0 && $0.maxX <= card.bounds.width && $0.maxY <= card.bounds.height
+                    && $0.maxY <= reply.minY + 0.5
             }
                 && rows.first.map { $0.minY > 40 } == true
         }
@@ -513,13 +575,15 @@ extension SelfTest {
         }
         await check("while their targets are there, the links to an annotation and a passage are live") {
             await self.until {
-                win.currentID == pageID && link(toAnnotation).tip == nil && link(toPassage).tip == nil && link(toAnnotation).color != nil
+                win.currentID == pageID && link(toAnnotation).tip == nil && link(toPassage).tip == nil
+                    && link(toAnnotation).color != nil
             }
         }
         let rejected = cli(["reject", "spec.md", id], in: repo)
         await check("an annotation resolved underneath greys its link, saying it is not found") {
             await self.until(seconds: 4) {
-                rejected.status == 0 && link(toAnnotation).tip == "Not found in spec.md" && link(toAnnotation).color == .secondaryLabelColor
+                rejected.status == 0 && link(toAnnotation).tip == "Not found in spec.md"
+                    && link(toAnnotation).color == .secondaryLabelColor
                     && link(toPassage).tip == nil
             }
         }
@@ -530,7 +594,9 @@ extension SelfTest {
             encoding: .utf8
         )
         await check("a passage edited away greys its link") {
-            await self.until(seconds: 4) { link(toPassage).tip == "Not found in spec.md" && link(toPassage).color == .secondaryLabelColor }
+            await self.until(seconds: 4) {
+                link(toPassage).tip == "Not found in spec.md" && link(toPassage).color == .secondaryLabelColor
+            }
         }
         try? specText.write(to: spec, atomically: true, encoding: .utf8)
         await check("and the text put back makes it live again") {
@@ -555,13 +621,16 @@ extension SelfTest {
         defer { unsetenv("FOLIO_CONFIG_DIR") }
 
         let wiki = FileManager.default.temporaryDirectory
-            .appendingPathComponent("folio-selftest-open-\(UUID().uuidString)").appendingPathComponent("tracker").resolvingSymlinksInPath()
+            .appendingPathComponent("folio-selftest-open-\(UUID().uuidString)").appendingPathComponent("tracker")
+            .resolvingSymlinksInPath()
         dirs.append(wiki.deletingLastPathComponent())
         func write(_ name: String, _ text: String) {
             try? FileManager.default.createDirectory(at: wiki, withIntermediateDirectories: true)
             try? text.write(to: wiki.appendingPathComponent(name), atomically: true, encoding: .utf8)
         }
-        func disk(_ name: String) -> String { (try? String(contentsOf: wiki.appendingPathComponent(name), encoding: .utf8)) ?? "" }
+        func disk(_ name: String) -> String {
+            (try? String(contentsOf: wiki.appendingPathComponent(name), encoding: .utf8)) ?? ""
+        }
         let mr = "https://github.com/team/svc/pull/42#issuecomment-981"
         let tasks =
             "# Tasks\n\n- [ ] Key rotation: asked in review #waiting \(mr)\n- [ ] Rate limit for unauthenticated refresh #waiting https://github.com/team/svc/pull/318\n"
@@ -590,7 +659,9 @@ extension SelfTest {
         }
 
         // Ticking writes the file.
-        if let entry = win.openEntries.first(where: { $0.item.text == "Key rotation: asked in review" }) { win.tickOpenItem(entry) }
+        if let entry = win.openEntries.first(where: { $0.item.text == "Key rotation: asked in review" }) {
+            win.tickOpenItem(entry)
+        }
         await check("ticking an item writes [x] in its file and nowhere else") {
             await self.until {
                 let text = disk("tasks.md")
@@ -615,7 +686,8 @@ extension SelfTest {
         }
         await check("and the items are read again") {
             await self.until(seconds: 4) {
-                win.openEntries.count == 5 && win.openEntries.contains { $0.item.text == "Something new on the first line" }
+                win.openEntries.count == 5
+                    && win.openEntries.contains { $0.item.text == "Something new on the first line" }
             }
         }
 
@@ -660,8 +732,12 @@ extension SelfTest {
             in: repo
         )
         let review = cli(["review", "spec.md", "--json"], in: repo)
-        let id = (try? JSONSerialization.jsonObject(with: Data(review.output.utf8)) as? [[String: Any]])?.first?["id"] as? String ?? ""
-        let link = cli(["link", "spec.md", id, "--markdown"], in: repo).output.trimmingCharacters(in: .whitespacesAndNewlines)
+        let id =
+            (try? JSONSerialization.jsonObject(with: Data(review.output.utf8)) as? [[String: Any]])?.first?["id"]
+            as? String ?? ""
+        let link = cli(["link", "spec.md", id, "--markdown"], in: repo).output.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        )
 
         let wiki = FileManager.default.temporaryDirectory
             .appendingPathComponent("folio-selftest-carditems-\(UUID().uuidString)").appendingPathComponent("notes")
@@ -671,10 +747,15 @@ extension SelfTest {
             try? FileManager.default.createDirectory(at: wiki, withIntermediateDirectories: true)
             try? text.write(to: wiki.appendingPathComponent("tracker.md"), atomically: true, encoding: .utf8)
         }
-        func disk() -> String { (try? String(contentsOf: wiki.appendingPathComponent("tracker.md"), encoding: .utf8)) ?? "" }
-        let item = "- [ ] Key rotation, asked in PR 42 #waiting https://github.com/t/s/pull/42 \(link)\n  - Sam: revoked by the gateway\n"
+        func disk() -> String {
+            (try? String(contentsOf: wiki.appendingPathComponent("tracker.md"), encoding: .utf8)) ?? ""
+        }
+        let item =
+            "- [ ] Key rotation, asked in PR 42 #waiting https://github.com/t/s/pull/42 \(link)\n  - Sam: revoked by the gateway\n"
         // A link to the whole document, at the end so the items keep their lines.
-        let toDocument = cli(["link", "spec.md", "--markdown"], in: repo).output.trimmingCharacters(in: .whitespacesAndNewlines)
+        let toDocument = cli(["link", "spec.md", "--markdown"], in: repo).output.trimmingCharacters(
+            in: .whitespacesAndNewlines
+        )
         let documentURL = cli(["link", "spec.md"], in: repo).output.trimmingCharacters(in: .whitespacesAndNewlines)
         write("# Tracker\n\n" + item + "- [ ] Not about this file #waiting\n\nSee \(toDocument).\n")
         _ = cli(["set", "add", "carditems", spec.path, "--folder", wiki.path], in: repo)
@@ -689,10 +770,13 @@ extension SelfTest {
         }
         await check("an item with no link to the annotation is not on its card") {
             _ = await self.until { win.annotations.reveal(annotation: id) }
-            return await self.until { card()?.itemTexts == ["WAITING  Key rotation, asked in PR 42\nSam: revoked by the gateway"] }
+            return await self.until {
+                card()?.itemTexts == ["WAITING  Key rotation, asked in PR 42\nSam: revoked by the gateway"]
+            }
         }
         await check("in focus the card lists the page and the item under their headings, the item with a box") {
-            card()?.referenceTexts.first == "REFERENCED IN" && card()?.referenceTexts.count == 3 && card()?.itemTexts.count == 1
+            card()?.referenceTexts.first == "REFERENCED IN" && card()?.referenceTexts.count == 3
+                && card()?.itemTexts.count == 1
         }
         await check("the rows are inside the card and the reply field is below them") {
             guard let card = card() else { return false }
@@ -711,12 +795,16 @@ extension SelfTest {
         let windowWidth = { win.window?.contentView?.bounds.width ?? 0 }
         await check("the Open pane starts closed, its button counting the set's items") {
             !win.openPaneOn && abs(inWindow(win.scrollHost).maxX - windowWidth()) < 0.5
-                && win.window?.toolbar?.items.first(where: { $0.itemIdentifier.rawValue == "openPane" })?.toolTip == "Open items (2)"
+                && win.window?.toolbar?.items.first(where: { $0.itemIdentifier.rawValue == "openPane" })?.toolTip
+                    == "Open items (2)"
         }
-        await check("its button is at the trailing edge, past a tracking separator on the pane's divider; the editor's stay before it") {
+        await check(
+            "its button is at the trailing edge, past a tracking separator on the pane's divider; the editor's stay before it"
+        ) {
             let ids = win.window?.toolbar?.items.map(\.itemIdentifier.rawValue) ?? []
             let separator =
-                win.window?.toolbar?.items.first { $0.itemIdentifier.rawValue == "openPaneSeparator" } as? NSTrackingSeparatorToolbarItem
+                win.window?.toolbar?.items.first { $0.itemIdentifier.rawValue == "openPaneSeparator" }
+                as? NSTrackingSeparatorToolbarItem
             guard let at = ids.firstIndex(of: "openPaneSeparator"), let button = ids.firstIndex(of: "openPane"),
                 let find = ids.firstIndex(of: "find"), let comments = ids.firstIndex(of: "comments")
             else { return false }
@@ -738,13 +826,16 @@ extension SelfTest {
         if !win.commentsOn { win.toggleComments(nil) }
         await check("the editor narrows to make room, and the comments pane is open beside it") {
             await self.until {
-                win.commentsOn && win.scrollHost.paneWidth > 300 && inWindow(win.scrollHost).maxX <= inWindow(pane).minX + 0.5
-                    && inWindow(pane).minX - inWindow(win.scrollHost).maxX < 3 && abs(inWindow(pane).maxX - windowWidth()) < 0.5
+                win.commentsOn && win.scrollHost.paneWidth > 300
+                    && inWindow(win.scrollHost).maxX <= inWindow(pane).minX + 0.5
+                    && inWindow(pane).minX - inWindow(win.scrollHost).maxX < 3
+                    && abs(inWindow(pane).maxX - windowWidth()) < 0.5
             }
         }
         await check("it lists the whole set by default, by tag, the item about this file's annotation with a dot") {
             win.openScope == .set && pane.groupTitles == ["● WAITING"]
-                && pane.rowTexts == ["Key rotation, asked in PR 42", "Not about this file"] && pane.rowMarked == [true, false]
+                && pane.rowTexts == ["Key rotation, asked in PR 42", "Not about this file"]
+                && pane.rowMarked == [true, false]
         }
         await check("a row says where the item is and the address it waits on") {
             pane.rowPlaces.first == "tracker.md:3 · github.com · pull/42" && pane.rowPlaces.last == "tracker.md:5"
@@ -759,7 +850,8 @@ extension SelfTest {
         }
         await check("the scope is a filter toggle in a bar along the bottom of the pane, counting what it shows") {
             await self.until {
-                pane.scopeShown && pane.filterFrame.minY > pane.bounds.height - 31 && pane.filterFrame.maxY <= pane.bounds.height
+                pane.scopeShown && pane.filterFrame.minY > pane.bounds.height - 31
+                    && pane.filterFrame.maxY <= pane.bounds.height
                     && pane.filterCountText == "1 of 2"
             }
         }
@@ -767,7 +859,9 @@ extension SelfTest {
         let trackerID = win.workspace.entries.first { $0.name == "tracker.md" }?.document.id ?? ""
         win.openFile(trackerID)
         await check("on another file it follows that file, and the scope stays") {
-            await self.until { win.currentID == trackerID && pane.emptyText == "Nothing open about this file" && win.openScope == .file }
+            await self.until {
+                win.currentID == trackerID && pane.emptyText == "Nothing open about this file" && win.openScope == .file
+            }
         }
         win.openFile(specID)
         _ = await until { win.currentID == specID && pane.rowTexts.count == 1 }
@@ -779,7 +873,9 @@ extension SelfTest {
             await self.until { pane.tabTitles == ["Open 2", "References 2"] }
         }
         pane.choose(tab: .references)
-        await check("References lists the page that links to this file, a row for the annotation and one for the document") {
+        await check(
+            "References lists the page that links to this file, a row for the annotation and one for the document"
+        ) {
             await self.until {
                 win.paneTab == .references && !pane.scopeShown
                     && pane.referenceTexts == [
@@ -822,7 +918,9 @@ extension SelfTest {
         }
         win.annotations.collapseFocused()
         await check("collapsed, it counts them beside its header") {
-            await self.until { card()?.isCollapsed == true && card()?.collapsedCountText == "·  1 reference  ·  1 open" }
+            await self.until {
+                card()?.isCollapsed == true && card()?.collapsedCountText == "·  1 reference  ·  1 open"
+            }
         }
         win.annotations.setAllCollapsed(false)
         AppConfig.commentsInline = wasInline
@@ -830,7 +928,10 @@ extension SelfTest {
         _ = await until { win.commentsOn && win.annotations.reveal(annotation: id) }
 
         // The tag changes underneath (an agent found the answer): the card follows.
-        write("# Tracker\n\n" + item.replacingOccurrences(of: "#waiting", with: "#replied") + "- [ ] Not about this file #waiting\n")
+        write(
+            "# Tracker\n\n" + item.replacingOccurrences(of: "#waiting", with: "#replied")
+                + "- [ ] Not about this file #waiting\n"
+        )
         await check("an answer written in the page shows on the card") {
             await self.until(seconds: 4) { card()?.itemTexts.first?.hasPrefix("REPLIED  Key rotation") == true }
         }
@@ -838,7 +939,8 @@ extension SelfTest {
         card()?.tickItem(at: 0)
         await check("ticking the box on the card writes [x] in the page") {
             await self.until {
-                disk().contains("- [x] Key rotation, asked in PR 42 #replied") && disk().contains("- [ ] Not about this file #waiting")
+                disk().contains("- [x] Key rotation, asked in PR 42 #replied")
+                    && disk().contains("- [ ] Not about this file #waiting")
             }
         }
         await check("and the item leaves the card") {
@@ -853,7 +955,8 @@ extension SelfTest {
         await check("and the pane and its button follow") {
             await self.until(seconds: 4) {
                 pane.emptyText == "No open items"
-                    && win.window?.toolbar?.items.first(where: { $0.itemIdentifier.rawValue == "openPane" })?.toolTip == "Open items"
+                    && win.window?.toolbar?.items.first(where: { $0.itemIdentifier.rawValue == "openPane" })?.toolTip
+                        == "Open items"
             }
         }
         win.toggleOpenPane(nil)

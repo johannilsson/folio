@@ -44,7 +44,8 @@ final class FolderWatcher {
             watcher.received(list, Array(UnsafeBufferPointer(start: flags, count: count)))
         }
         // Down to files, and told when a watched folder itself moves.
-        let options = kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagWatchRoot
+        let options =
+            kFSEventStreamCreateFlagFileEvents | kFSEventStreamCreateFlagUseCFTypes | kFSEventStreamCreateFlagWatchRoot
         guard
             let created = FSEventStreamCreate(
                 nil,
@@ -84,7 +85,9 @@ final class FolderWatcher {
             for (folder, local) in owners { batches[folder, default: []].append(event(local)) }
             if owners.isEmpty, lost {
                 // Lost track somewhere above them (the system dropped events, a folder moved): every folder.
-                for pair in folders { batches[pair.folder, default: []].append(FolderWatch.Event(path: pair.folder, lost: true)) }
+                for pair in folders {
+                    batches[pair.folder, default: []].append(FolderWatch.Event(path: pair.folder, lost: true))
+                }
             }
         }
         for (folder, events) in batches { onEvents(folder, events) }

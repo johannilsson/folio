@@ -38,7 +38,9 @@ enum AppServer {
     }
 
     private static func executable() throws -> String {
-        guard let path = Bundle.main.executablePath else { throw RustError(description: "cannot find the app's executable") }
+        guard let path = Bundle.main.executablePath else {
+            throw RustError(description: "cannot find the app's executable")
+        }
         return path
     }
 
@@ -78,7 +80,9 @@ enum AppServer {
     }
 
     private static func json(_ object: [String: Any]) -> String {
-        guard let data = try? JSONSerialization.data(withJSONObject: object) else { return #"{"error":"unencodable answer"}"# }
+        guard let data = try? JSONSerialization.data(withJSONObject: object) else {
+            return #"{"error":"unencodable answer"}"#
+        }
         return String(decoding: data, as: UTF8.self)
     }
 
@@ -142,7 +146,9 @@ enum AppServer {
 
         NSApp.activate(ignoringOtherApps: true)
         if let editor = editors.first(where: { $0.workspace.documents.contains(where: isWanted) }) {
-            if let set = editor as? SetWindowController, let document = editor.workspace.documents.first(where: isWanted) {
+            if let set = editor as? SetWindowController,
+                let document = editor.workspace.documents.first(where: isWanted)
+            {
                 set.openFile(document.id)
             }
             editor.showWindow(nil)
@@ -199,7 +205,12 @@ enum AppServer {
         for editor in editors {
             for entry in editor.workspace.entries {
                 guard let checkout = entry.checkout else { continue }
-                places.append((entry.document, FolioLink.Candidate(repo: checkout.repo, branch: checkout.branch, path: entry.name)))
+                places.append(
+                    (
+                        entry.document,
+                        FolioLink.Candidate(repo: checkout.repo, branch: checkout.branch, path: entry.name)
+                    )
+                )
             }
         }
         return places
@@ -227,7 +238,8 @@ enum AppServer {
         }
         guard let markdown = try? document.readFile() else { return "That file isn't here" }
         let sidecar = (try? document.readSidecar()) ?? Document.emptySidecar
-        return link.targetFound(markdown: markdown, sidecar: sidecar) ? nil : FolioLink.notFoundMessage(file: document.file.path)
+        return link.targetFound(markdown: markdown, sidecar: sidecar)
+            ? nil : FolioLink.notFoundMessage(file: document.file.path)
     }
 
     /// A file or its annotations changed: every window's links are checked again (one window's page can link

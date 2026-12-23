@@ -174,7 +174,12 @@ final class EditorScrollView: NSScrollView {
             : preview.layoutContent(width: textWidth, minHeight: contentSize.height)
         let size = NSSize(width: contentSize.width, height: max(textHeight, gutterExtent))
         if canvas.frame.size != size { canvas.frame = NSRect(origin: .zero, size: size) }
-        gutter.frame = NSRect(x: contentSize.width - paneWidth, y: 0, width: AnnotationStyle.gutterWidth, height: size.height)
+        gutter.frame = NSRect(
+            x: contentSize.width - paneWidth,
+            y: 0,
+            width: AnnotationStyle.gutterWidth,
+            height: size.height
+        )
         gutter.isHidden = paneWidth <= 0
     }
 
@@ -216,7 +221,13 @@ final class EditorScrollView: NSScrollView {
     /// `card`, an annotation's card, when both fit. The top margin is clear of the blur under the toolbar.
     func reveal(top: CGFloat, bottom: CGFloat, card: (top: CGFloat, bottom: CGFloat)? = nil) {
         // The blur eases out 32 points below the toolbar (`layoutToolbarBlur`), which `visibleDocumentRect` starts under.
-        let delta = CardLayout.revealDelta(anchor: (top, bottom), card: card, visible: visibleDocumentRect, topMargin: 40, bottomMargin: 24)
+        let delta = CardLayout.revealDelta(
+            anchor: (top, bottom),
+            card: card,
+            visible: visibleDocumentRect,
+            topMargin: 40,
+            bottomMargin: 24
+        )
         guard delta != 0 else { return }
         let target = contentView.constrainBoundsRect(
             NSRect(origin: NSPoint(x: 0, y: contentView.bounds.origin.y + delta), size: contentView.bounds.size)
@@ -237,7 +248,9 @@ final class EditorScrollView: NSScrollView {
 
     var scrollOffset: CGFloat { contentView.bounds.origin.y + contentInsets.top }
 
-    private var scrollableHeight: CGFloat { max(0, canvas.frame.height - (contentSize.height - contentInsets.top - contentInsets.bottom)) }
+    private var scrollableHeight: CGFloat {
+        max(0, canvas.frame.height - (contentSize.height - contentInsets.top - contentInsets.bottom))
+    }
 
     /// Where the window is in the document, 0 at the top and 1 at the end. It carries a
     /// position across a change of layout (a file switch, the source/preview toggle).
