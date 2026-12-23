@@ -296,11 +296,8 @@ impl FolioLink {
     pub fn parse(url: &str) -> Option<FolioLink> {
         let rest = url.strip_prefix("folio://")?;
         let (head, query) = rest.split_once('?').unwrap_or((rest, ""));
-        let pairs: Vec<(String, String)> = query
-            .split('&')
-            .filter_map(|pair| pair.split_once('='))
-            .map(|(key, value)| (key.to_string(), decode(value)))
-            .collect();
+        let pairs: Vec<(String, String)> =
+            query.split('&').filter_map(|pair| pair.split_once('=')).map(|(key, value)| (key.to_string(), decode(value))).collect();
         let get = |name: &str| pairs.iter().find(|(key, value)| key == name && !value.is_empty()).map(|(_, value)| value.clone());
         let target = match head.split_once('/').unwrap_or((head, "")) {
             ("document", _) => LinkTarget::Document,
@@ -315,9 +312,7 @@ impl FolioLink {
     /// checkout of the repo), else by where the file was. As `FolioLink.points(to:)` in the app.
     pub fn points_to(&self, here: &Here) -> bool {
         if let (Some(repo), Some(path)) = (&self.repo, &self.path) {
-            return here.repo.as_ref() == Some(repo)
-                && &here.path == path
-                && (self.branch.is_none() || self.branch == here.branch);
+            return here.repo.as_ref() == Some(repo) && &here.path == path && (self.branch.is_none() || self.branch == here.branch);
         }
         self.file.as_ref().is_some_and(|file| crate::location::absolute(std::path::Path::new(file)) == here.file)
     }
@@ -663,9 +658,14 @@ mod tests {
 
     #[test]
     fn a_link_parses_to_its_target_and_place() {
-        let link = FolioLink::parse("folio://passage?repo=svc&branch=fix/logout&path=docs/t.md&file=/x/a%20b.md&q=rotate%20on&before=We%20").unwrap();
+        let link =
+            FolioLink::parse("folio://passage?repo=svc&branch=fix/logout&path=docs/t.md&file=/x/a%20b.md&q=rotate%20on&before=We%20")
+                .unwrap();
         assert_eq!(link.target, LinkTarget::Passage { text: "rotate on".into(), before: "We ".into() });
-        assert_eq!((link.repo.as_deref(), link.branch.as_deref(), link.path.as_deref()), (Some("svc"), Some("fix/logout"), Some("docs/t.md")));
+        assert_eq!(
+            (link.repo.as_deref(), link.branch.as_deref(), link.path.as_deref()),
+            (Some("svc"), Some("fix/logout"), Some("docs/t.md"))
+        );
         assert_eq!(link.file.as_deref(), Some("/x/a b.md"));
         assert_eq!(FolioLink::parse("folio://annotation/c3d4?file=/x").unwrap().target, LinkTarget::Annotation { id: "c3d4".into() });
         assert_eq!(FolioLink::parse("folio://document?path=a.md").unwrap().target, LinkTarget::Document);
@@ -701,7 +701,10 @@ mod tests {
         let doc = "Intro [spec](folio://document?path=t.md) here\n\n## Rotation ##\n\n- [Priya: “Does”](folio://annotation/c3d4?path=t.md) and folio://passage?path=t.md&q=x.\n```\nfolio://document?path=t.md\n```\n[[page]] [web](https://x)\n";
         let refs = references(doc);
         assert_eq!(refs.len(), 3);
-        assert_eq!((refs[0].line, refs[0].context.as_str(), refs[0].label.as_str()), (1, "Intro [spec](folio://document?path=t.md) here", "spec"));
+        assert_eq!(
+            (refs[0].line, refs[0].context.as_str(), refs[0].label.as_str()),
+            (1, "Intro [spec](folio://document?path=t.md) here", "spec")
+        );
         assert_eq!((refs[1].line, refs[1].context.as_str(), refs[1].label.as_str()), (5, "Rotation", "Priya: “Does”"));
         assert_eq!(refs[1].url, "folio://annotation/c3d4?path=t.md");
         assert_eq!(refs[2].label, "");

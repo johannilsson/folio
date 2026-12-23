@@ -6,11 +6,7 @@ use crate::sidecar::{now_iso8601, AnnotationKind, ResolvedAs, Sidecar};
 /// Anchor each annotation against `doc` and return the `(start, end, replacement)`
 /// edits that accepting them implies. Comment/highlight produce no edit. Anchors
 /// are all resolved against the untouched doc before anything is applied.
-pub fn compute_ops(
-    doc: &str,
-    sidecar: &Sidecar,
-    indices: &[usize],
-) -> Result<Vec<(usize, usize, String)>, String> {
+pub fn compute_ops(doc: &str, sidecar: &Sidecar, indices: &[usize]) -> Result<Vec<(usize, usize, String)>, String> {
     // A file with Windows line endings keeps them: line breaks in a replacement are written as "\r\n".
     let crlf = doc.contains("\r\n");
     let mut ops = Vec::new();
@@ -18,20 +14,13 @@ pub fn compute_ops(
         let ann = &sidecar.annotations[idx];
         let (raw_start, raw_end) = ann.anchor(doc).ok_or_else(|| {
             let target_str = ann.target.as_deref().unwrap_or("(none)");
-            format!(
-                "anchoring failed for {} ({}): could not find {:?} + {:?}",
-                ann.id, ann.kind, ann.context_before, target_str
-            )
+            format!("anchoring failed for {} ({}): could not find {:?} + {:?}", ann.id, ann.kind, ann.context_before, target_str)
         })?;
 
         let op = match &ann.kind {
-            AnnotationKind::Replace => {
-                (raw_start, raw_end, ann.replacement.clone().unwrap_or_default())
-            }
+            AnnotationKind::Replace => (raw_start, raw_end, ann.replacement.clone().unwrap_or_default()),
             AnnotationKind::Delete => (raw_start, raw_end, String::new()),
-            AnnotationKind::Insert => {
-                (raw_start, raw_start, ann.replacement.clone().unwrap_or_default())
-            }
+            AnnotationKind::Insert => (raw_start, raw_start, ann.replacement.clone().unwrap_or_default()),
             // comment/highlight: no doc change
             _ => continue,
         };
@@ -46,10 +35,7 @@ pub fn compute_ops(
     for pair in by_start.windows(2) {
         let ((a, prev), (b, next)) = (pair[0], pair[1]);
         if next.0 < prev.1 {
-            return Err(format!(
-                "{} and {} overlap; accept them one at a time",
-                sidecar.annotations[*a].id, sidecar.annotations[*b].id
-            ));
+            return Err(format!("{} and {} overlap; accept them one at a time", sidecar.annotations[*a].id, sidecar.annotations[*b].id));
         }
     }
     Ok(ops.into_iter().map(|(_, op)| op).collect())
@@ -114,14 +100,7 @@ mod tests {
             ann("c", AnnotationKind::Comment, "The ", Some("quick"), None),
         ]);
         let ops = compute_ops(doc, &s, &[0, 1, 2, 3]).unwrap();
-        assert_eq!(
-            ops,
-            vec![
-                (4, 9, "slow".to_string()),
-                (16, 20, String::new()),
-                (25, 25, " high".to_string()),
-            ]
-        );
+        assert_eq!(ops, vec![(4, 9, "slow".to_string()), (16, 20, String::new()), (25, 25, " high".to_string()),]);
     }
 
     #[test]
@@ -198,20 +177,13 @@ mod tests {
     #[test]
     fn ops_apply_in_reverse_so_earlier_offsets_stay_valid() {
         let doc = "The quick brown fox jumps.";
-        let ops = vec![
-            (4, 9, "slow".to_string()),
-            (16, 20, String::new()),
-            (25, 25, " high".to_string()),
-        ];
+        let ops = vec![(4, 9, "slow".to_string()), (16, 20, String::new()), (25, 25, " high".to_string())];
         assert_eq!(apply_ops(doc, ops), "The slow brown jumps high.");
     }
 
     #[test]
     fn mark_accepted_resolves_only_the_given_indices() {
-        let mut s = sidecar(vec![
-            ann("a", AnnotationKind::Comment, "x", None, None),
-            ann("b", AnnotationKind::Comment, "y", None, None),
-        ]);
+        let mut s = sidecar(vec![ann("a", AnnotationKind::Comment, "x", None, None), ann("b", AnnotationKind::Comment, "y", None, None)]);
         mark_accepted(&mut s, &[1]);
         assert!(!s.annotations[0].resolved);
         assert!(s.annotations[1].resolved);

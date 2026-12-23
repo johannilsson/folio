@@ -1,4 +1,4 @@
-use crate::sidecar::{Annotation, AnnotationKind, AnnotationSource, Sidecar, fresh_id};
+use crate::sidecar::{fresh_id, Annotation, AnnotationKind, AnnotationSource, Sidecar};
 use std::path::Path;
 
 pub fn run(
@@ -17,11 +17,7 @@ pub fn run(
     validate_fields(&kind, target, replacement, comment)?;
 
     let folio_path = crate::location::folio_path(file);
-    let mut sidecar = if folio_path.exists() {
-        Sidecar::load(&folio_path)?
-    } else {
-        Sidecar::empty()
-    };
+    let mut sidecar = if folio_path.exists() { Sidecar::load(&folio_path)? } else { Sidecar::empty() };
 
     let id = fresh_id(|c| sidecar.annotations.iter().any(|a| a.id == c), "ann_");
     let annotation = Annotation::pending(
@@ -35,13 +31,9 @@ pub fn run(
         comment.map(str::to_string),
     );
 
-    let content = std::fs::read_to_string(file)
-        .map_err(|e| anyhow::anyhow!("cannot read {}: {}", file.display(), e))?;
+    let content = std::fs::read_to_string(file).map_err(|e| anyhow::anyhow!("cannot read {}: {}", file.display(), e))?;
     if annotation.anchor(&content).is_none() {
-        anyhow::bail!(
-            "annotation cannot be anchored: context_before + target not found in {}",
-            file.display()
-        );
+        anyhow::bail!("annotation cannot be anchored: context_before + target not found in {}", file.display());
     }
 
     if let Some(parent) = folio_path.parent() {
@@ -129,10 +121,7 @@ mod tests {
             "folio-annotate-{}-{}-{}",
             tag,
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dunce::canonicalize(dir).unwrap()
@@ -184,8 +173,7 @@ mod tests {
         let file = tmp.join("a.md");
         std::fs::write(&file, "Hello world.\n").unwrap();
 
-        let err = run(&file, "delete", "Hello ", Some("nowhere"), None, None, "me", "local")
-            .unwrap_err();
+        let err = run(&file, "delete", "Hello ", Some("nowhere"), None, None, "me", "local").unwrap_err();
         assert!(err.to_string().contains("cannot be anchored"));
         let folio_path = crate::location::folio_path(&file);
         assert!(!folio_path.exists());

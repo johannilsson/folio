@@ -85,11 +85,8 @@ fn message(report: &Report) -> String {
 /// One segment of a record id from a name and a suffix that keeps it distinct: the characters the
 /// protocol allows in a segment, at most 32 bytes, the suffix always kept whole.
 fn id_part(name: &str, suffix: &str) -> String {
-    let name: String = name
-        .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || "_.+-".contains(c) { c } else { '-' })
-        .take(32 - suffix.len())
-        .collect();
+    let name: String =
+        name.chars().map(|c| if c.is_ascii_alphanumeric() || "_.+-".contains(c) { c } else { '-' }).take(32 - suffix.len()).collect();
     format!("{name}{suffix}")
 }
 

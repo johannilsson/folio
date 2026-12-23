@@ -11,9 +11,13 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Edit {
     /// Reject a suggestion or dismiss a comment: the annotation stays in the file, resolved.
-    Resolve { id: String },
+    Resolve {
+        id: String,
+    },
     /// Put an annotation back exactly as given: replaces the one with its id, or adds it.
-    Restore { annotation: Annotation },
+    Restore {
+        annotation: Annotation,
+    },
     /// A new comment from the reader. Its id and time are assigned here.
     AddComment {
         context_before: String,
@@ -33,7 +37,9 @@ pub enum Edit {
         author: String,
     },
     /// Undo of `AddComment` and `MarkReviewed`.
-    Remove { id: String },
+    Remove {
+        id: String,
+    },
     /// A reply on a thread. Its id and time are assigned here.
     Reply {
         id: String,
@@ -41,7 +47,10 @@ pub enum Edit {
         author: String,
         source: AnnotationSource,
     },
-    EditComment { id: String, comment: String },
+    EditComment {
+        id: String,
+        comment: String,
+    },
 }
 
 /// The sidecar after an edit, and the id of what the edit created (an annotation or a reply).
@@ -53,11 +62,7 @@ pub struct Edited {
 }
 
 fn find<'a>(sidecar: &'a mut Sidecar, id: &str) -> Result<&'a mut Annotation, String> {
-    sidecar
-        .annotations
-        .iter_mut()
-        .find(|a| a.id == id)
-        .ok_or_else(|| format!("no annotation with id {id}"))
+    sidecar.annotations.iter_mut().find(|a| a.id == id).ok_or_else(|| format!("no annotation with id {id}"))
 }
 
 pub fn apply(mut sidecar: Sidecar, edit: Edit) -> Result<Edited, String> {
@@ -73,12 +78,10 @@ pub fn apply(mut sidecar: Sidecar, edit: Edit) -> Result<Edited, String> {
             ann.resolved_as = Some(ResolvedAs::outcome(&ann.kind, false));
             ann.resolved_at = Some(now_iso8601());
         }
-        Edit::Restore { annotation } => {
-            match sidecar.annotations.iter_mut().find(|a| a.id == annotation.id) {
-                Some(slot) => *slot = annotation,
-                None => sidecar.annotations.push(annotation),
-            }
-        }
+        Edit::Restore { annotation } => match sidecar.annotations.iter_mut().find(|a| a.id == annotation.id) {
+            Some(slot) => *slot = annotation,
+            None => sidecar.annotations.push(annotation),
+        },
         Edit::AddComment { context_before, target, comment, author, source } => {
             if comment.trim().is_empty() {
                 return Err("`comment` is required (a comment with some text)".into());
@@ -231,11 +234,7 @@ mod tests {
 
     #[test]
     fn a_reply_is_added_with_its_own_id() {
-        let added = apply(
-            sidecar(),
-            edit(r#"{"op":"reply","id":"c1","body":"thanks","author":"me","source":"local"}"#),
-        )
-        .unwrap();
+        let added = apply(sidecar(), edit(r#"{"op":"reply","id":"c1","body":"thanks","author":"me","source":"local"}"#)).unwrap();
         let reply_id = added.id.clone().unwrap();
         assert!(reply_id.starts_with("reply_"));
         assert_eq!(added.sidecar.annotations[0].replies[0].body, "thanks");
@@ -253,9 +252,7 @@ mod tests {
     #[test]
     fn an_empty_or_blank_comment_is_refused() {
         for comment in ["", "  \\n"] {
-            let add = format!(
-                r#"{{"op":"add_comment","context_before":"x","comment":"{comment}","author":"me","source":"local"}}"#
-            );
+            let add = format!(r#"{{"op":"add_comment","context_before":"x","comment":"{comment}","author":"me","source":"local"}}"#);
             assert!(apply(sidecar(), edit(&add)).is_err());
             let change = format!(r#"{{"op":"edit_comment","id":"c1","comment":"{comment}"}}"#);
             assert!(apply(sidecar(), edit(&change)).is_err());
@@ -296,12 +293,7 @@ mod tests {
 
     #[test]
     fn editing_a_comment_keeps_its_replies_and_leaves_others_alone() {
-        let replied = apply(
-            sidecar(),
-            edit(r#"{"op":"reply","id":"c1","body":"thanks","author":"me","source":"local"}"#),
-        )
-        .unwrap()
-        .sidecar;
+        let replied = apply(sidecar(), edit(r#"{"op":"reply","id":"c1","body":"thanks","author":"me","source":"local"}"#)).unwrap().sidecar;
         let out = apply(replied, edit(r#"{"op":"edit_comment","id":"c1","comment":"better"}"#)).unwrap().sidecar;
         assert_eq!(out.annotations[0].comment.as_deref(), Some("better"));
         assert_eq!(out.annotations[0].replies.len(), 1);

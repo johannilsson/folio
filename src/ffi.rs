@@ -5,8 +5,8 @@
 use crate::accept::{apply_ops, compute_ops, mark_accepted};
 use crate::location::{detect_root, folio_path_in};
 use crate::set;
-use crate::wiki;
 use crate::sidecar::{anchor_raw_utf16, anchor_text, rendered_selection, Sidecar};
+use crate::wiki;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use std::collections::HashMap;
@@ -42,11 +42,7 @@ fn anchor_json(doc: &str, items_json: &str, raw: bool) -> Result<String, String>
             } else {
                 anchor_text(doc, &item.context_before, item.target.as_deref())
             };
-            AnchorResultItem {
-                id: item.id.clone(),
-                char_from: found.map(|(f, _)| f),
-                char_to: found.map(|(_, t)| t),
-            }
+            AnchorResultItem { id: item.id.clone(), char_from: found.map(|(f, _)| f), char_to: found.map(|(_, t)| t) }
         })
         .collect();
     serde_json::to_string(&results).map_err(|e| e.to_string())
@@ -57,17 +53,9 @@ fn anchor_json(doc: &str, items_json: &str, raw: bool) -> Result<String, String>
 /// (serialized exactly as `Sidecar::save` writes it).
 fn accept_json(doc: &str, sidecar_json: &str, id: &str) -> Result<String, String> {
     let mut sidecar: Sidecar = serde_json::from_str(sidecar_json).map_err(|e| e.to_string())?;
-    let idx = sidecar
-        .annotations
-        .iter()
-        .position(|a| a.id == id && !a.resolved)
-        .ok_or("no pending annotation with that id")?;
+    let idx = sidecar.annotations.iter().position(|a| a.id == id && !a.resolved).ok_or("no pending annotation with that id")?;
     let ops = compute_ops(doc, &sidecar, &[idx])?;
-    let new_doc = if ops.is_empty() {
-        None
-    } else {
-        Some(apply_ops(doc, ops))
-    };
+    let new_doc = if ops.is_empty() { None } else { Some(apply_ops(doc, ops)) };
     mark_accepted(&mut sidecar, &[idx]);
     let sidecar_out = serde_json::to_string_pretty(&sidecar).map_err(|e| e.to_string())?;
     Ok(json!({ "doc": new_doc, "sidecar": sidecar_out }).to_string())
@@ -276,7 +264,11 @@ pub unsafe extern "C" fn folio_edit(sidecar_json: *const c_char, edit_json_arg: 
 #[no_mangle]
 pub unsafe extern "C" fn folio_open_items(doc: *const c_char, tags_json: *const c_char) -> *mut c_char {
     finish((|| {
-        let tags: Vec<String> = if tags_json.is_null() { wiki::TAGS.map(String::from).to_vec() } else { serde_json::from_str(arg(tags_json)?).map_err(|e| e.to_string())? };
+        let tags: Vec<String> = if tags_json.is_null() {
+            wiki::TAGS.map(String::from).to_vec()
+        } else {
+            serde_json::from_str(arg(tags_json)?).map_err(|e| e.to_string())?
+        };
         open_items_json(arg(doc)?, &tags)
     })())
 }
@@ -510,10 +502,7 @@ pub unsafe extern "C" fn folio_mcp_snippets(exe: *const c_char) -> *mut c_char {
 }
 
 fn skill_json(places: &[crate::skill::Place]) -> String {
-    let list: Vec<_> = places
-        .iter()
-        .map(|p| json!({ "name": p.name, "file": p.file, "state": p.state.id() }))
-        .collect();
+    let list: Vec<_> = places.iter().map(|p| json!({ "name": p.name, "file": p.file, "state": p.state.id() })).collect();
     json!({ "state": crate::skill::overall(places).id(), "places": list }).to_string()
 }
 
@@ -558,7 +547,8 @@ mod tests {
 
     #[test]
     fn parse_link_gives_the_fields_a_reference_carries() {
-        let out: Value = serde_json::from_str(&parse_link_json("folio://passage?repo=r&path=a.md&q=rotate%20it&before=We%20").unwrap()).unwrap();
+        let out: Value =
+            serde_json::from_str(&parse_link_json("folio://passage?repo=r&path=a.md&q=rotate%20it&before=We%20").unwrap()).unwrap();
         assert_eq!(out["link"], serde_json::json!({"kind": "passage", "text": "rotate it", "before": "We ", "repo": "r", "path": "a.md"}));
         let out: Value = serde_json::from_str(&parse_link_json("folio://set/x").unwrap()).unwrap();
         assert!(out["link"].is_null());
@@ -566,15 +556,13 @@ mod tests {
 
     #[test]
     fn anchor_matches_direct_call_in_both_modes() {
-        let items = r#"[{"id":"a","context_before":"The quick ","target":"brown"},{"id":"b","context_before":"nothing like this","target":"x"}]"#;
+        let items =
+            r#"[{"id":"a","context_before":"The quick ","target":"brown"},{"id":"b","context_before":"nothing like this","target":"x"}]"#;
         for raw in [false, true] {
             let out: Vec<Value> = serde_json::from_str(&anchor_json(DOC, items, raw).unwrap()).unwrap();
-            let direct = if raw {
-                anchor_raw_utf16(DOC, "The quick ", Some("brown"))
-            } else {
-                anchor_text(DOC, "The quick ", Some("brown"))
-            }
-            .unwrap();
+            let direct =
+                if raw { anchor_raw_utf16(DOC, "The quick ", Some("brown")) } else { anchor_text(DOC, "The quick ", Some("brown")) }
+                    .unwrap();
             assert_eq!(out[0]["char_from"], direct.0);
             assert_eq!(out[0]["char_to"], direct.1);
             assert!(out[1].get("char_from").is_none());
@@ -633,10 +621,7 @@ mod tests {
         std::fs::create_dir_all(dir.join(".git")).unwrap();
         std::fs::create_dir_all(dir.join("docs")).unwrap();
         let file = dir.join("docs/a.md");
-        assert_eq!(
-            sidecar_path(file.to_str().unwrap()),
-            dir.join(".folio").join("docs").join("a.md.folio").to_string_lossy()
-        );
+        assert_eq!(sidecar_path(file.to_str().unwrap()), dir.join(".folio").join("docs").join("a.md.folio").to_string_lossy());
         std::fs::remove_dir_all(&dir).ok();
     }
 
@@ -725,8 +710,14 @@ mod tests {
         set_add_json("wt", &pair, None).unwrap();
         let wt: Value = serde_json::from_str(&set_load_json("wt").unwrap()).unwrap();
         let wt = wt["files"].as_array().unwrap();
-        assert_eq!((wt[0]["group"].as_str(), wt[0]["branch"].as_str(), wt[0]["worktree"].as_bool()), (Some("payments-svc"), Some("main"), Some(false)));
-        assert_eq!((wt[1]["group"].as_str(), wt[1]["branch"].as_str(), wt[1]["worktree"].as_bool()), (Some("payments-svc"), Some("fix/logout"), Some(true)));
+        assert_eq!(
+            (wt[0]["group"].as_str(), wt[0]["branch"].as_str(), wt[0]["worktree"].as_bool()),
+            (Some("payments-svc"), Some("main"), Some(false))
+        );
+        assert_eq!(
+            (wt[1]["group"].as_str(), wt[1]["branch"].as_str(), wt[1]["worktree"].as_bool()),
+            (Some("payments-svc"), Some("fix/logout"), Some(true))
+        );
         assert_eq!(wt[0]["name"], wt[1]["name"]);
         assert_ne!(wt[0]["root"], wt[1]["root"]);
         assert_ne!(wt[0]["folio_path"], wt[1]["folio_path"]);

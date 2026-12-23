@@ -1,7 +1,7 @@
 use crate::sidecar::Sidecar;
+use serde_json::json;
 use std::path::Path;
 use std::process;
-use serde_json::json;
 
 fn warn_adjacent_sidecar(file: &Path, folio_path: &Path) {
     let ext = file.extension().unwrap_or_default().to_string_lossy();
@@ -21,11 +21,7 @@ fn warn_adjacent_sidecar(file: &Path, folio_path: &Path) {
 
 /// `(id, kind)` of every unresolved annotation that cannot be anchored in `content`.
 fn unanchorable(s: &Sidecar, content: &str) -> Vec<(String, String)> {
-    s.annotations
-        .iter()
-        .filter(|a| !a.resolved && a.anchor(content).is_none())
-        .map(|a| (a.id.clone(), a.kind.to_string()))
-        .collect()
+    s.annotations.iter().filter(|a| !a.resolved && a.anchor(content).is_none()).map(|a| (a.id.clone(), a.kind.to_string())).collect()
 }
 
 /// The markdown the annotations anchor in. One that cannot be read (gone, or not UTF-8) is an
@@ -54,20 +50,13 @@ pub fn run(file: &Path, json: bool) -> anyhow::Result<()> {
         if json {
             println!("{}", json!({ "valid": true, "sidecar": folio_path, "annotations": s.annotations.len() }));
         } else {
-            println!(
-                "{}  valid  ({} annotations)",
-                folio_path.display(),
-                s.annotations.len()
-            );
+            println!("{}  valid  ({} annotations)", folio_path.display(), s.annotations.len());
         }
         Ok(())
     } else {
         if json {
             let ids: Vec<&str> = unanchorable.iter().map(|(id, _)| id.as_str()).collect();
-            println!(
-                "{}",
-                json!({ "valid": false, "sidecar": folio_path, "annotations": s.annotations.len(), "unanchorable": ids })
-            );
+            println!("{}", json!({ "valid": false, "sidecar": folio_path, "annotations": s.annotations.len(), "unanchorable": ids }));
         } else {
             for (id, kind) in &unanchorable {
                 eprintln!("error: {} ({}): cannot anchor — context_before + target not found in rendered document", id, kind);

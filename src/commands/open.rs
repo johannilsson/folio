@@ -18,10 +18,7 @@ pub fn run(file: Option<&Path>, set_name: Option<&str>) -> anyhow::Result<()> {
             set::load(name)?;
             format!("folio://set/{}", name).into()
         }
-        (Some(file), None) => file
-            .canonicalize()
-            .map_err(|e| anyhow::anyhow!("cannot open {}: {}", file.display(), e))?
-            .into_os_string(),
+        (Some(file), None) => file.canonicalize().map_err(|e| anyhow::anyhow!("cannot open {}: {}", file.display(), e))?.into_os_string(),
         (None, None) => anyhow::bail!("provide a file or --set <name>"),
     };
 

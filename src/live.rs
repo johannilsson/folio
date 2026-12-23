@@ -67,8 +67,8 @@ mod imp {
 
         let mut line = String::new();
         BufReader::new(stream).read_line(&mut line).map_err(failed)?;
-        let answer: Value = serde_json::from_str(&line)
-            .map_err(|_| LiveError::Failed("Folio gave an answer that is not JSON".to_string()))?;
+        let answer: Value =
+            serde_json::from_str(&line).map_err(|_| LiveError::Failed("Folio gave an answer that is not JSON".to_string()))?;
         match answer.get("error").and_then(Value::as_str) {
             Some(error) => Err(LiveError::Failed(error.to_string())),
             None => Ok(answer.get("ok").cloned().unwrap_or(Value::Null)),
@@ -80,10 +80,7 @@ mod imp {
     /// behind by one that died is replaced.
     pub fn listen(path: &Path, handler: impl Fn(String) -> String + Send + Sync + 'static) -> std::io::Result<()> {
         if path.as_os_str().len() > MAX_PATH {
-            return Err(std::io::Error::new(
-                std::io::ErrorKind::InvalidInput,
-                format!("socket path is too long: {}", path.display()),
-            ));
+            return Err(std::io::Error::new(std::io::ErrorKind::InvalidInput, format!("socket path is too long: {}", path.display())));
         }
         if let Some(parent) = path.parent() {
             std::fs::create_dir_all(parent)?;

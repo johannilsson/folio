@@ -2,32 +2,25 @@ use crate::sidecar::{now_iso8601, ResolvedAs, Sidecar};
 use std::path::Path;
 use std::process;
 
-pub fn run(
-    file: &Path,
-    id: Option<&str>,
-    all: bool,
-    source_filter: Option<&str>,
-    dry_run: bool,
-) -> anyhow::Result<()> {
+pub fn run(file: &Path, id: Option<&str>, all: bool, source_filter: Option<&str>, dry_run: bool) -> anyhow::Result<()> {
     let folio_path = crate::location::folio_path(file);
     let mut sidecar = Sidecar::load(&folio_path)?;
 
-    let indices: Vec<usize> = sidecar
-        .annotations
-        .iter()
-        .enumerate()
-        .filter(|(_, a)| !a.resolved)
-        .filter(|(_, a)| {
-            if all {
-                source_filter
-                    .map(|s| a.source.to_string() == s)
-                    .unwrap_or(true)
-            } else {
-                id.map(|i| a.id == i).unwrap_or(false)
-            }
-        })
-        .map(|(i, _)| i)
-        .collect();
+    let indices: Vec<usize> =
+        sidecar
+            .annotations
+            .iter()
+            .enumerate()
+            .filter(|(_, a)| !a.resolved)
+            .filter(|(_, a)| {
+                if all {
+                    source_filter.map(|s| a.source.to_string() == s).unwrap_or(true)
+                } else {
+                    id.map(|i| a.id == i).unwrap_or(false)
+                }
+            })
+            .map(|(i, _)| i)
+            .collect();
 
     if indices.is_empty() {
         eprintln!("no matching pending annotations");
@@ -64,10 +57,7 @@ mod tests {
             "folio-reject-{}-{}-{}",
             tag,
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dir.canonicalize().unwrap()

@@ -197,9 +197,15 @@ mod tests {
     fn fractional_seconds_are_not_missed() {
         let mut s = sidecar();
         s.annotations[2].created = "2026-01-01T10:05:00.500Z".into();
-        assert_eq!(keys(&since(&s, Some("2026-01-01T10:05:00Z"), None)), ["new_reply:r1", "new_annotation:a3", "new_reply:r2", "resolved:a2"]);
+        assert_eq!(
+            keys(&since(&s, Some("2026-01-01T10:05:00Z"), None)),
+            ["new_reply:r1", "new_annotation:a3", "new_reply:r2", "resolved:a2"]
+        );
         s.annotations[2].created = "2026-01-01T10:06:30.250Z".into();
-        assert_eq!(keys(&since(&s, Some("2026-01-01T10:05:00Z"), None)), ["new_reply:r1", "new_reply:r2", "new_annotation:a3", "resolved:a2"]);
+        assert_eq!(
+            keys(&since(&s, Some("2026-01-01T10:05:00Z"), None)),
+            ["new_reply:r1", "new_reply:r2", "new_annotation:a3", "resolved:a2"]
+        );
     }
 
     #[test]
@@ -268,7 +274,15 @@ mod tests {
         for ok in ["2026-01-01", "2026-01-01T10:00:00Z", "2026-01-01T10:00:00.500Z"] {
             assert!(report(&sidecar(), Some(ok), None).is_ok(), "{ok}");
         }
-        for bad in ["yesterday", "2026-01-01T10:00:00+02:00", "2026-01-01T10:00:00", "2026-01-01 10:00:00Z", "2026-01-01T10:00:00.Z", "2026-1-1", "2026-01-01T10:00Z"] {
+        for bad in [
+            "yesterday",
+            "2026-01-01T10:00:00+02:00",
+            "2026-01-01T10:00:00",
+            "2026-01-01 10:00:00Z",
+            "2026-01-01T10:00:00.Z",
+            "2026-1-1",
+            "2026-01-01T10:00Z",
+        ] {
             let err = report(&sidecar(), Some(bad), None).err().unwrap_or_else(|| panic!("{bad} was taken"));
             assert!(err.contains(bad), "{err}");
         }

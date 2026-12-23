@@ -36,7 +36,12 @@ pub fn find(named: &[PathBuf], set_name: Option<&str>, tag: Option<&str>) -> any
     };
     for file in files(named, set_name)? {
         let text = std::fs::read_to_string(&file).map_err(|e| anyhow::anyhow!("cannot read {}: {}", file.display(), e))?;
-        found.extend(open_items_with(&text, &extra).into_iter().filter(|i| tag.map_or(true, |t| i.tag == t)).map(|item| Found { file: file.clone(), item }));
+        found.extend(
+            open_items_with(&text, &extra)
+                .into_iter()
+                .filter(|i| tag.map_or(true, |t| i.tag == t))
+                .map(|item| Found { file: file.clone(), item }),
+        );
     }
     Ok(found)
 }
@@ -98,4 +103,3 @@ mod tests {
         std::fs::remove_dir_all(&tmp).ok();
     }
 }
-

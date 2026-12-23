@@ -1,6 +1,6 @@
-use serde::{Deserialize, Serialize};
-use crate::wiki::{default_tags, OpenTag, COLORS};
 use crate::location::{detect_root, folio_path_in, repo_identity};
+use crate::wiki::{default_tags, OpenTag, COLORS};
+use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -108,8 +108,7 @@ pub fn config_dir() -> anyhow::Result<PathBuf> {
     if let Some(d) = std::env::var_os("APPDATA").filter(|d| !d.is_empty()) {
         return Ok(PathBuf::from(d).join("folio"));
     }
-    let home = std::env::var_os("HOME")
-        .ok_or_else(|| anyhow::anyhow!("cannot locate config dir: HOME is not set"))?;
+    let home = std::env::var_os("HOME").ok_or_else(|| anyhow::anyhow!("cannot locate config dir: HOME is not set"))?;
     Ok(PathBuf::from(home).join(".config").join("folio"))
 }
 
@@ -118,11 +117,8 @@ fn sets_dir() -> anyhow::Result<PathBuf> {
 }
 
 fn validate_name(name: &str) -> anyhow::Result<()> {
-    let ok = !name.is_empty()
-        && name
-            .chars()
-            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
-        && !name.starts_with('.');
+    let ok =
+        !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.') && !name.starts_with('.');
     if !ok {
         anyhow::bail!("invalid set name '{}': use letters, digits, '-', '_' and '.'", name);
     }
@@ -136,10 +132,8 @@ pub fn set_path(name: &str) -> anyhow::Result<PathBuf> {
 
 pub fn load(name: &str) -> anyhow::Result<Set> {
     let path = set_path(name)?;
-    let content = std::fs::read_to_string(&path)
-        .map_err(|e| anyhow::anyhow!("cannot read set '{}' ({}): {}", name, path.display(), e))?;
-    let set: Set = serde_json::from_str(&content)
-        .map_err(|e| anyhow::anyhow!("invalid set file {}: {}", path.display(), e))?;
+    let content = std::fs::read_to_string(&path).map_err(|e| anyhow::anyhow!("cannot read set '{}' ({}): {}", name, path.display(), e))?;
+    let set: Set = serde_json::from_str(&content).map_err(|e| anyhow::anyhow!("invalid set file {}: {}", path.display(), e))?;
     if set.version != 1 && set.version != 2 {
         anyhow::bail!("unsupported set version {} (expected 1 or 2)", set.version);
     }
@@ -169,8 +163,7 @@ pub fn save(name: &str, set: &Set) -> anyhow::Result<()> {
 
 pub fn delete(name: &str) -> anyhow::Result<()> {
     let path = set_path(name)?;
-    std::fs::remove_file(&path)
-        .map_err(|e| anyhow::anyhow!("cannot delete set '{}': {}", name, e))
+    std::fs::remove_file(&path).map_err(|e| anyhow::anyhow!("cannot delete set '{}': {}", name, e))
 }
 
 pub fn list_names() -> anyhow::Result<Vec<String>> {
@@ -280,9 +273,7 @@ fn scan_into(dir: &Path, wanted: &dyn Fn(&Path) -> bool, found: &mut Vec<PathBuf
 }
 
 fn is_markdown(path: &Path) -> bool {
-    path.extension()
-        .map(|e| e.to_string_lossy().to_lowercase())
-        .is_some_and(|e| e == "md" || e == "markdown")
+    path.extension().map(|e| e.to_string_lossy().to_lowercase()).is_some_and(|e| e == "md" || e == "markdown")
 }
 
 /// A file found in a set's folder: shown by its path in the folder, under the folder's name.
@@ -391,8 +382,7 @@ pub fn add_folders(name: &str, folders: &[PathBuf]) -> anyhow::Result<AddOutcome
     let mut current = if set_path(name)?.exists() { load(name)? } else { Set::empty() };
     let mut outcome = AddOutcome { added: Vec::new(), already: Vec::new() };
     for folder in folders {
-        let canonical = dunce::canonicalize(folder)
-            .map_err(|e| anyhow::anyhow!("cannot read {}: {}", folder.display(), e))?;
+        let canonical = dunce::canonicalize(folder).map_err(|e| anyhow::anyhow!("cannot read {}: {}", folder.display(), e))?;
         if !canonical.is_dir() {
             anyhow::bail!("{} is not a folder", folder.display());
         }
@@ -450,10 +440,7 @@ pub struct AddOutcome {
 /// missing or non-file path fails before anything is saved.
 pub fn add_files(name: &str, files: &[PathBuf], root: Option<&Path>) -> anyhow::Result<AddOutcome> {
     let root = match root {
-        Some(r) => Some(
-            dunce::canonicalize(r)
-                .map_err(|e| anyhow::anyhow!("cannot read root {}: {}", r.display(), e))?,
-        ),
+        Some(r) => Some(dunce::canonicalize(r).map_err(|e| anyhow::anyhow!("cannot read root {}: {}", r.display(), e))?),
         None => None,
     };
     // Only a set that does not exist yet starts empty: a malformed or newer-version file must not
@@ -461,8 +448,7 @@ pub fn add_files(name: &str, files: &[PathBuf], root: Option<&Path>) -> anyhow::
     let mut current = if set_path(name)?.exists() { load(name)? } else { Set::empty() };
     let mut outcome = AddOutcome { added: Vec::new(), already: Vec::new() };
     for file in files {
-        let canonical = dunce::canonicalize(file)
-            .map_err(|e| anyhow::anyhow!("cannot read {}: {}", file.display(), e))?;
+        let canonical = dunce::canonicalize(file).map_err(|e| anyhow::anyhow!("cannot read {}: {}", file.display(), e))?;
         if !canonical.is_file() {
             anyhow::bail!("{} is not a file", file.display());
         }
@@ -505,12 +491,7 @@ fn moved_group_order(groups: &[String], group: &str, to: usize) -> Option<Vec<us
     let from = order.iter().position(|g| *g == group)?;
     let moved = order.remove(from);
     order.insert(to.min(order.len()), moved);
-    Some(
-        order
-            .iter()
-            .flat_map(|g| (0..groups.len()).filter(move |&i| groups[i] == *g))
-            .collect(),
-    )
+    Some(order.iter().flat_map(|g| (0..groups.len()).filter(move |&i| groups[i] == *g)).collect())
 }
 
 /// Moves the files of `group` (a root folder name, as `describe` gives it) to place `to` among
@@ -518,8 +499,7 @@ fn moved_group_order(groups: &[String], group: &str, to: usize) -> Option<Vec<us
 pub fn move_group(name: &str, group: &str, to: usize) -> anyhow::Result<()> {
     let mut current = load(name)?;
     let groups: Vec<String> = current.files.iter().map(|f| describe(f).group).collect();
-    let order = moved_group_order(&groups, group, to)
-        .ok_or_else(|| anyhow::anyhow!("no files of {} in set {}", group, name))?;
+    let order = moved_group_order(&groups, group, to).ok_or_else(|| anyhow::anyhow!("no files of {} in set {}", group, name))?;
     current.files = order.into_iter().map(|i| current.files[i].clone()).collect();
     save(name, &current)
 }
@@ -538,10 +518,7 @@ mod tests {
             "folio-set-{}-{}-{}",
             tag,
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         ));
         std::fs::create_dir_all(&dir).unwrap();
         dunce::canonicalize(dir).unwrap()
@@ -549,11 +526,7 @@ mod tests {
 
     #[test]
     fn explicit_root_overrides_detection() {
-        let entry = SetFile {
-            id: "x".into(),
-            path: PathBuf::from("/a/b/c.md"),
-            root: Some(PathBuf::from("/a")),
-        };
+        let entry = SetFile { id: "x".into(), path: PathBuf::from("/a/b/c.md"), root: Some(PathBuf::from("/a")) };
         assert_eq!(resolve_root(&entry), PathBuf::from("/a"));
     }
 
@@ -727,18 +700,24 @@ mod tests {
     fn a_folder_lists_its_markdown_files_then_its_subfolders() {
         let tmp = temp_dir("scan");
         for (path, body) in [
-            ("b.md", ""), ("A.md", ""), ("notes.txt", ""), (".hidden.md", ""), ("c.markdown", ""),
-            ("research/z.md", ""), ("research/deep/y.md", ""), ("archive/x.md", ""),
-            (".obsidian/w.md", ""), (".folio/a.md.folio", ""), ("node_modules/pkg/readme.md", ""),
+            ("b.md", ""),
+            ("A.md", ""),
+            ("notes.txt", ""),
+            (".hidden.md", ""),
+            ("c.markdown", ""),
+            ("research/z.md", ""),
+            ("research/deep/y.md", ""),
+            ("archive/x.md", ""),
+            (".obsidian/w.md", ""),
+            (".folio/a.md.folio", ""),
+            ("node_modules/pkg/readme.md", ""),
         ] {
             let file = tmp.join(path);
             std::fs::create_dir_all(file.parent().unwrap()).unwrap();
             std::fs::write(file, body).unwrap();
         }
-        let names: Vec<String> = scan_folder(&tmp)
-            .iter()
-            .map(|p| p.strip_prefix(&tmp).unwrap().to_string_lossy().replace('\\', "/"))
-            .collect();
+        let names: Vec<String> =
+            scan_folder(&tmp).iter().map(|p| p.strip_prefix(&tmp).unwrap().to_string_lossy().replace('\\', "/")).collect();
         assert_eq!(names, ["A.md", "b.md", "c.markdown", "archive/x.md", "research/z.md", "research/deep/y.md"]);
     }
 
@@ -789,14 +768,19 @@ mod tests {
         for dir in ["a/deep", ".hidden", "node_modules"] {
             std::fs::create_dir_all(wiki.join(dir)).unwrap();
         }
-        for file in ["x.PDF", "a/y.pdf", "a/deep/z.pdf", ".hidden/h.pdf", "node_modules/n.pdf", "~$lock.pdf", "pic.png", "n.MD", "m.markdown"] {
+        for file in
+            ["x.PDF", "a/y.pdf", "a/deep/z.pdf", ".hidden/h.pdf", "node_modules/n.pdf", "~$lock.pdf", "pic.png", "n.MD", "m.markdown"]
+        {
             std::fs::write(wiki.join(file), "").unwrap();
         }
         add_folders("s", &[wiki.clone()]).unwrap();
         let folder = || load("s").unwrap().folders.remove(0);
         assert!(reference_files(&folder()).is_empty());
         let names = |f: &SetFolder| -> Vec<String> {
-            reference_files(f).iter().map(|p| p.strip_prefix(dunce::canonicalize(&wiki).unwrap()).unwrap().to_string_lossy().replace('\\', "/")).collect()
+            reference_files(f)
+                .iter()
+                .map(|p| p.strip_prefix(dunce::canonicalize(&wiki).unwrap()).unwrap().to_string_lossy().replace('\\', "/"))
+                .collect()
         };
         assert_eq!(change_references("s", &wiki, &[".PDF".into()], &[]).unwrap(), ["pdf"]);
         assert_eq!(names(&folder()), ["x.PDF", "a/y.pdf", "a/deep/z.pdf"]);

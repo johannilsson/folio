@@ -606,11 +606,8 @@ fn set_list(args: &Value) -> Result<Value, String> {
                     json!({ "path": entry.path, "name": described.name, "group": described.group, "sidecar": described.folio_path })
                 })
                 .collect();
-            let folders: Vec<Value> = loaded
-                .folders
-                .iter()
-                .map(|folder| json!({ "path": folder.path, "files": set::folder_files(folder).len() }))
-                .collect();
+            let folders: Vec<Value> =
+                loaded.folders.iter().map(|folder| json!({ "path": folder.path, "files": set::folder_files(folder).len() })).collect();
             Ok(json!({ "name": name, "files": files, "folders": folders }))
         }
     }
@@ -704,10 +701,7 @@ fn windows(app: &dyn App) -> Result<Vec<Value>, String> {
 }
 
 fn front_window(app: &dyn App) -> Result<Value, String> {
-    windows(app)?
-        .into_iter()
-        .find(|w| w["front"] == true)
-        .ok_or_else(|| "No document is open in Folio.".to_string())
+    windows(app)?.into_iter().find(|w| w["front"] == true).ok_or_else(|| "No document is open in Folio.".to_string())
 }
 
 fn current_document(app: &dyn App) -> Result<Value, String> {
@@ -818,9 +812,7 @@ pub fn codex_config_path() -> anyhow::Result<PathBuf> {
     if let Some(dir) = std::env::var_os("CODEX_HOME").filter(|p| !p.is_empty()) {
         return Ok(PathBuf::from(dir).join("config.toml"));
     }
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .ok_or_else(|| anyhow::anyhow!("HOME is not set"))?;
+    let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).ok_or_else(|| anyhow::anyhow!("HOME is not set"))?;
     Ok(PathBuf::from(home).join(".codex").join("config.toml"))
 }
 
@@ -843,9 +835,8 @@ pub fn connect_claude(exe: &Path, config: &Path) -> anyhow::Result<Connected> {
     let mut root: Value = if text.trim().is_empty() {
         json!({})
     } else {
-        serde_json::from_str(&text).map_err(|e| {
-            anyhow::anyhow!("{} is not valid JSON ({e}). Fix or remove it, then try again.", config.display())
-        })?
+        serde_json::from_str(&text)
+            .map_err(|e| anyhow::anyhow!("{} is not valid JSON ({e}). Fix or remove it, then try again.", config.display()))?
     };
     let servers = root
         .as_object_mut()
@@ -884,26 +875,24 @@ pub fn connect_codex(exe: &Path, config: &Path) -> anyhow::Result<Connected> {
         anyhow::bail!("Codex does not seem to be installed: {} does not exist", dir.display());
     }
     let text = read_config(config)?;
-    let mut doc: DocumentMut = text.parse().map_err(|e| {
-        anyhow::anyhow!("{} is not valid TOML ({e}). Fix or remove it, then try again.", config.display())
-    })?;
+    let mut doc: DocumentMut =
+        text.parse().map_err(|e| anyhow::anyhow!("{} is not valid TOML ({e}). Fix or remove it, then try again.", config.display()))?;
     let servers = doc.entry("mcp_servers").or_insert_with(|| {
         let mut table = Table::new();
         table.set_implicit(true);
         Item::Table(table)
     });
-    let servers = servers
-        .as_table_like_mut()
-        .ok_or_else(|| anyhow::anyhow!("\"mcp_servers\" in {} is not a table", config.display()))?;
+    let servers = servers.as_table_like_mut().ok_or_else(|| anyhow::anyhow!("\"mcp_servers\" in {} is not a table", config.display()))?;
 
     let command = exe.to_string_lossy();
     let outcome = match servers.get("folio") {
         None => Connected::Added,
         Some(entry)
             if entry.get("command").and_then(Item::as_str) == Some(&*command)
-                && entry.get("args").and_then(Item::as_array).is_some_and(|a| {
-                    a.len() == 1 && a.get(0).and_then(|v| v.as_str()) == Some("--mcp")
-                }) =>
+                && entry
+                    .get("args")
+                    .and_then(Item::as_array)
+                    .is_some_and(|a| a.len() == 1 && a.get(0).and_then(|v| v.as_str()) == Some("--mcp")) =>
         {
             return Ok(Connected::Unchanged)
         }
@@ -969,8 +958,8 @@ fn quoted(text: &str) -> String {
 
 pub fn client_snippets(exe: &Path) -> Vec<Snippet> {
     let exe = exe.to_string_lossy();
-    let json = serde_json::to_string_pretty(&json!({ "mcpServers": { "folio": { "command": exe, "args": ["--mcp"] } } }))
-        .unwrap_or_default();
+    let json =
+        serde_json::to_string_pretty(&json!({ "mcpServers": { "folio": { "command": exe, "args": ["--mcp"] } } })).unwrap_or_default();
     vec![
         Snippet {
             name: "Claude Code",
@@ -1045,7 +1034,11 @@ mod tests {
 
     /// An absolute path on this system: `/etc/hosts`, or `C:/etc/hosts` on Windows.
     fn absolute(path: &str) -> String {
-        if cfg!(windows) { format!("C:{path}") } else { path.to_string() }
+        if cfg!(windows) {
+            format!("C:{path}")
+        } else {
+            path.to_string()
+        }
     }
 
     /// A markdown file in a throwaway repo.
@@ -1068,7 +1061,9 @@ mod tests {
     }
 
     fn tool_call(app: &dyn App, name: &str, args: Value) -> (bool, String) {
-        let reply = &exchange(app, &[json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } })])[0];
+        let reply =
+            &exchange(app, &[json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } })])
+                [0];
         (reply["result"]["isError"] == true, reply["result"]["content"][0]["text"].as_str().unwrap().to_string())
     }
 
@@ -1107,8 +1102,26 @@ mod tests {
         let names: Vec<&str> = replies[2]["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(
             names,
-            ["render", "list_annotations", "annotations_since", "annotate", "reply", "verify", "set_list", "set_add", "set_remove", "items", "refs", "relink", "link",
-             "open", "current_document", "focused_annotation", "current_selection", "reveal"]
+            [
+                "render",
+                "list_annotations",
+                "annotations_since",
+                "annotate",
+                "reply",
+                "verify",
+                "set_list",
+                "set_add",
+                "set_remove",
+                "items",
+                "refs",
+                "relink",
+                "link",
+                "open",
+                "current_document",
+                "focused_annotation",
+                "current_selection",
+                "reveal"
+            ]
         );
         for tool in replies[2]["result"]["tools"].as_array().unwrap() {
             assert_eq!(tool["inputSchema"]["type"], "object");
@@ -1201,7 +1214,13 @@ mod tests {
     #[test]
     fn garbage_and_unknown_tools_are_errors_not_crashes() {
         let mut output = Vec::new();
-        serve(Cursor::new("not json\n\n{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"nope\"}}\n"), &mut output, &NoApp, &|| true).unwrap();
+        serve(
+            Cursor::new("not json\n\n{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"nope\"}}\n"),
+            &mut output,
+            &NoApp,
+            &|| true,
+        )
+        .unwrap();
         let lines: Vec<Value> = String::from_utf8(output).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
         assert_eq!(lines[0]["error"]["code"], -32700);
         assert_eq!(lines[1]["id"], 7);
@@ -1232,8 +1251,12 @@ mod tests {
         assert!(none["changes"].as_array().unwrap().is_empty());
         assert!(none["cursor"].as_str().unwrap().ends_with('Z'));
 
-        ok(&NoApp, "annotate", json!({ "file": file, "author": "reviewer", "annotations": [
-            { "kind": "comment", "context_before": "The quick brown ", "target": "fox", "comment": "why a fox?" }] }));
+        ok(
+            &NoApp,
+            "annotate",
+            json!({ "file": file, "author": "reviewer", "annotations": [
+            { "kind": "comment", "context_before": "The quick brown ", "target": "fox", "comment": "why a fox?" }] }),
+        );
         let id = ok(&NoApp, "list_annotations", json!({ "file": file }))["annotations"][0]["id"].as_str().unwrap().to_string();
         ok(&NoApp, "reply", json!({ "file": file, "author": "me", "id": id, "body": "because" }));
 
@@ -1285,7 +1308,11 @@ mod tests {
         assert_eq!(std::fs::read_to_string(&file).unwrap(), DOC);
 
         // A later call adds to the file rather than replacing it.
-        ok(&NoApp, "annotate", json!({ "file": file, "author": "reviewer", "annotations": [{ "kind": "highlight", "context_before": "The quick ", "target": "brown" }] }));
+        ok(
+            &NoApp,
+            "annotate",
+            json!({ "file": file, "author": "reviewer", "annotations": [{ "kind": "highlight", "context_before": "The quick ", "target": "brown" }] }),
+        );
         let sidecar = Sidecar::load(&folio).unwrap();
         assert_eq!(sidecar.annotations.len(), 3);
         assert_eq!(sidecar.annotations[2].author, "reviewer");
@@ -1316,10 +1343,14 @@ mod tests {
     #[test]
     fn list_annotations_hides_resolved_ones_and_flags_those_that_no_longer_anchor() {
         let file = document("list", DOC);
-        ok(&NoApp, "annotate", json!({ "file": file, "annotations": [
+        ok(
+            &NoApp,
+            "annotate",
+            json!({ "file": file, "annotations": [
             { "kind": "delete", "context_before": "The quick brown ", "target": "fox" },
             { "kind": "delete", "context_before": "jumps over the lazy ", "target": "dog" },
-        ] }));
+        ] }),
+        );
         let empty = ok(&NoApp, "list_annotations", json!({ "file": document("list-empty", DOC) }));
         assert_eq!(empty["annotations"], json!([]));
 
@@ -1350,14 +1381,21 @@ mod tests {
     fn a_reply_joins_the_thread_and_keeps_what_else_is_on_disk() {
         let file = document("reply", DOC);
         assert!(err(&NoApp, "reply", json!({ "file": file, "id": "x", "body": "hi" })).contains("no annotations yet"));
-        let added = ok(&NoApp, "annotate", json!({ "file": file, "annotations": [{ "kind": "comment", "context_before": "The quick brown ", "target": "fox", "comment": "why a fox?" }] }));
+        let added = ok(
+            &NoApp,
+            "annotate",
+            json!({ "file": file, "annotations": [{ "kind": "comment", "context_before": "The quick brown ", "target": "fox", "comment": "why a fox?" }] }),
+        );
         let id = added["added"][0]["id"].as_str().unwrap();
 
         let replied = ok(&NoApp, "reply", json!({ "file": file, "id": id, "body": "Because.", "author": "claude-2" }));
         assert!(replied["reply_id"].as_str().unwrap().starts_with("reply_"));
         let sidecar = Sidecar::load(&crate::location::folio_path(&file)).unwrap();
         let thread = &sidecar.annotations[0].replies;
-        assert_eq!((thread[0].body.as_str(), thread[0].author.as_str(), thread[0].source.clone()), ("Because.", "claude-2", AnnotationSource::Agent));
+        assert_eq!(
+            (thread[0].body.as_str(), thread[0].author.as_str(), thread[0].source.clone()),
+            ("Because.", "claude-2", AnnotationSource::Agent)
+        );
         assert!(err(&NoApp, "reply", json!({ "file": file, "id": "nope", "body": "x" })).contains("no annotation with id"));
         // An empty reply is refused and leaves the thread alone.
         assert!(err(&NoApp, "reply", json!({ "file": file, "id": id, "body": "  \n" })).contains("`body` is required"));
@@ -1402,14 +1440,16 @@ mod tests {
     #[test]
     fn the_tools_for_the_running_app_report_what_the_person_is_looking_at() {
         let file = document("live", DOC);
-        let added = ok(&NoApp, "annotate", json!({ "file": file, "annotations": [{ "kind": "comment", "context_before": "The quick brown ", "target": "fox", "comment": "why?" }] }));
+        let added = ok(
+            &NoApp,
+            "annotate",
+            json!({ "file": file, "annotations": [{ "kind": "comment", "context_before": "The quick brown ", "target": "fox", "comment": "why?" }] }),
+        );
         let id = added["added"][0]["id"].clone();
         let other = document("live-other", DOC);
 
-        let app = FakeApp {
-            windows: json!([window(&other, false, Value::Null), window(&file, true, id.clone())]),
-            asked: Default::default(),
-        };
+        let app =
+            FakeApp { windows: json!([window(&other, false, Value::Null), window(&file, true, id.clone())]), asked: Default::default() };
         let current = ok(&app, "current_document", json!({}));
         assert_eq!(current["windows"].as_array().unwrap().len(), 2);
         assert_eq!(current["windows"][1]["front"], true);
@@ -1442,7 +1482,11 @@ mod tests {
         assert_eq!(got["selection"]["text"], "fox");
         assert_eq!(got["selection"]["anchored"], true);
         // What it returns is what `annotate` takes.
-        let added = ok(&NoApp, "annotate", json!({ "file": file, "annotations": [{ "kind": "comment", "context_before": got["selection"]["context_before"], "target": got["selection"]["text"], "comment": "x" }] }));
+        let added = ok(
+            &NoApp,
+            "annotate",
+            json!({ "file": file, "annotations": [{ "kind": "comment", "context_before": got["selection"]["context_before"], "target": got["selection"]["text"], "comment": "x" }] }),
+        );
         assert_eq!(added["added"].as_array().unwrap().len(), 1);
 
         // Across a block boundary the context is rendered text, with no separator between blocks.
@@ -1493,7 +1537,10 @@ mod tests {
         assert_eq!(json["mcpServers"]["folio"], json!({ "command": exe, "args": ["--mcp"] }));
 
         let codex = &snippets[2].text;
-        assert!(codex.starts_with("codex mcp add folio -- '/Users/me/My \"Apps\"/it'\\''s/Folio.app/Contents/MacOS/Folio' --mcp"), "{codex}");
+        assert!(
+            codex.starts_with("codex mcp add folio -- '/Users/me/My \"Apps\"/it'\\''s/Folio.app/Contents/MacOS/Folio' --mcp"),
+            "{codex}"
+        );
         // The TOML half parses as a basic string holding the same path.
         let command = codex.lines().find_map(|l| l.strip_prefix("command = ")).unwrap();
         assert_eq!(serde_json::from_str::<String>(command).unwrap(), exe.to_string_lossy());
@@ -1534,7 +1581,9 @@ mod tests {
         assert_eq!(written["theme"], "dark");
         assert_eq!(written["mcpServers"]["other"], json!({ "command": "x" }));
         assert_eq!(written["mcpServers"]["folio"], json!({ "command": exe, "args": ["--mcp"], "env": { "A": "1" } }));
-        assert!(text.find("theme").unwrap() < text.find("mcpServers").unwrap() && text.find("mcpServers").unwrap() < text.find("zeta").unwrap());
+        assert!(
+            text.find("theme").unwrap() < text.find("mcpServers").unwrap() && text.find("mcpServers").unwrap() < text.find("zeta").unwrap()
+        );
 
         // Doing it again changes nothing.
         let before = std::fs::read_to_string(&config).unwrap();

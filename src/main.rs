@@ -160,9 +160,7 @@ enum Commands {
         source: String,
     },
     /// Create an empty sidecar
-    Init {
-        file: PathBuf,
-    },
+    Init { file: PathBuf },
     /// Validate sidecar schema
     Check {
         file: PathBuf,
@@ -185,9 +183,7 @@ enum Commands {
         markdown: bool,
     },
     /// Print the plain-text view used by the anchoring engine
-    Render {
-        file: PathBuf,
-    },
+    Render { file: PathBuf },
 }
 
 #[derive(Subcommand)]
@@ -208,10 +204,7 @@ enum SetCommands {
         references: Vec<String>,
     },
     /// Remove files or folders from a set, or delete the set when none are given
-    Rm {
-        name: String,
-        files: Vec<PathBuf>,
-    },
+    Rm { name: String, files: Vec<PathBuf> },
     /// List sets, or the files in one set
     List {
         name: Option<String>,
@@ -248,7 +241,9 @@ fn main() {
     let result = match cli.command {
         Commands::Open { file, set } => commands::open::run(file.as_deref(), set.as_deref()),
         Commands::Set { command } => match command {
-            SetCommands::Add { name, files, folders, root, references } => commands::set::add(&name, &files, &folders, root.as_ref(), &references),
+            SetCommands::Add { name, files, folders, root, references } => {
+                commands::set::add(&name, &files, &folders, root.as_ref(), &references)
+            }
             SetCommands::Rm { name, files } => commands::set::rm(&name, &files),
             SetCommands::List { name, files, json } => commands::set::list(name.as_deref(), files, json),
             SetCommands::References { name, folder, add, remove } => commands::set::references(&name, &folder, &add, &remove),
@@ -261,28 +256,20 @@ fn main() {
         Commands::Review { file, kind, source, json, positions } => {
             commands::review::run(&file, kind.as_deref(), source.as_deref(), json, positions)
         }
-        Commands::Changes { file, since, exclude_author } => {
-            commands::changes::run(&file, since.as_deref(), exclude_author.as_deref())
-        }
-        Commands::Accept { file, id, all, source, dry_run } => {
-            commands::accept::run(&file, id.as_deref(), all, source.as_deref(), dry_run)
-        }
-        Commands::Reject { file, id, all, source, dry_run } => {
-            commands::reject::run(&file, id.as_deref(), all, source.as_deref(), dry_run)
-        }
+        Commands::Changes { file, since, exclude_author } => commands::changes::run(&file, since.as_deref(), exclude_author.as_deref()),
+        Commands::Accept { file, id, all, source, dry_run } => commands::accept::run(&file, id.as_deref(), all, source.as_deref(), dry_run),
+        Commands::Reject { file, id, all, source, dry_run } => commands::reject::run(&file, id.as_deref(), all, source.as_deref(), dry_run),
         Commands::Reply { file, id, body, author, source } => commands::reply::run(&file, &id, &body, &author, &source),
-        Commands::Annotate { file, kind, context_before, target, replacement, comment, author, source } => {
-            commands::annotate::run(
-                &file,
-                &kind,
-                &context_before,
-                target.as_deref(),
-                replacement.as_deref(),
-                comment.as_deref(),
-                &author,
-                &source,
-            )
-        }
+        Commands::Annotate { file, kind, context_before, target, replacement, comment, author, source } => commands::annotate::run(
+            &file,
+            &kind,
+            &context_before,
+            target.as_deref(),
+            replacement.as_deref(),
+            comment.as_deref(),
+            &author,
+            &source,
+        ),
         Commands::Init { file } => commands::init::run(&file),
         Commands::Check { file, json } => commands::check::run(&file, json),
         Commands::Link { file, id, passage, before, markdown } => {
@@ -305,8 +292,19 @@ mod tests {
     #[test]
     fn text_arguments_may_start_with_a_hyphen() {
         let annotate = Cli::try_parse_from([
-            "folio", "annotate", "a.md", "--kind", "replace",
-            "--context-before", "- one ", "--target", "- two", "--replacement", "- three", "--comment", "- four",
+            "folio",
+            "annotate",
+            "a.md",
+            "--kind",
+            "replace",
+            "--context-before",
+            "- one ",
+            "--target",
+            "- two",
+            "--replacement",
+            "- three",
+            "--comment",
+            "- four",
         ])
         .unwrap();
         match annotate.command {
@@ -336,7 +334,20 @@ mod tests {
 
     #[test]
     fn a_flag_after_a_text_argument_is_still_a_flag() {
-        let cli = Cli::try_parse_from(["folio", "annotate", "a.md", "--kind", "comment", "--context-before", "x", "--comment", "y", "--author", "me"]).unwrap();
+        let cli = Cli::try_parse_from([
+            "folio",
+            "annotate",
+            "a.md",
+            "--kind",
+            "comment",
+            "--context-before",
+            "x",
+            "--comment",
+            "y",
+            "--author",
+            "me",
+        ])
+        .unwrap();
         match cli.command {
             Commands::Annotate { comment, author, .. } => {
                 assert_eq!((comment.as_deref(), author.as_str()), (Some("y"), "me"));
@@ -361,7 +372,11 @@ mod tests {
 
     #[test]
     fn an_unknown_source_filter_is_refused() {
-        for args in [&["folio", "accept", "a.md", "--all", "--source"][..], &["folio", "reject", "a.md", "--all", "--source"], &["folio", "review", "a.md", "--source"]] {
+        for args in [
+            &["folio", "accept", "a.md", "--all", "--source"][..],
+            &["folio", "reject", "a.md", "--all", "--source"],
+            &["folio", "review", "a.md", "--source"],
+        ] {
             for source in ["local", "agent", "github", "gitlab"] {
                 assert!(Cli::try_parse_from(args.iter().copied().chain([source])).is_ok(), "{args:?} {source}");
             }

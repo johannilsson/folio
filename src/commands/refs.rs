@@ -42,10 +42,7 @@ pub fn find(file: &Path, set_name: &str) -> anyhow::Result<Vec<Found>> {
         // A page removed since the set was read has no links.
         let Ok(text) = std::fs::read_to_string(&page) else { continue };
         found.extend(
-            references(&text)
-                .into_iter()
-                .filter(|r| r.link.points_to(&here))
-                .map(|reference| Found { page: page.clone(), reference }),
+            references(&text).into_iter().filter(|r| r.link.points_to(&here)).map(|reference| Found { page: page.clone(), reference }),
         );
     }
     Ok(found)
@@ -224,7 +221,14 @@ mod tests {
         let found = find(&spec, "s").unwrap();
         let summary: Vec<_> = found
             .iter()
-            .map(|f| (f.page.file_name().unwrap().to_string_lossy().to_string(), f.reference.line, f.reference.context.clone(), f.reference.label.clone()))
+            .map(|f| {
+                (
+                    f.page.file_name().unwrap().to_string_lossy().to_string(),
+                    f.reference.line,
+                    f.reference.context.clone(),
+                    f.reference.label.clone(),
+                )
+            })
             .collect();
         assert_eq!(
             summary,
@@ -273,7 +277,11 @@ mod tests {
         // Only `main` is in the set; the links name fix/logout, which no file of the set is on.
         let dead = find_dead("s").unwrap();
         assert_eq!(dead.len(), 2);
-        assert!(dead.iter().all(|d| d.reason == "fix/logout isn't checked out any more"), "{:?}", dead.iter().map(|d| &d.reason).collect::<Vec<_>>());
+        assert!(
+            dead.iter().all(|d| d.reason == "fix/logout isn't checked out any more"),
+            "{:?}",
+            dead.iter().map(|d| &d.reason).collect::<Vec<_>>()
+        );
 
         // Moving them: the one checkout of svc that has docs/spec.md is main.
         relink("s", true).unwrap();

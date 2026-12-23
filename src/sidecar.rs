@@ -162,140 +162,126 @@ fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) 
     // rendered output (e.g. &).
     let ctx_decoded = decode_html_entities(context_before);
     let tgt_decoded = target.map(decode_html_entities);
-    let has_entities =
-        ctx_decoded != context_before || tgt_decoded.as_deref() != target;
+    let has_entities = ctx_decoded != context_before || tgt_decoded.as_deref() != target;
 
-        let doc_lower = fold_case(doc);
-        let ctx = fold_case(&ctx_decoded);
+    let doc_lower = fold_case(doc);
+    let ctx = fold_case(&ctx_decoded);
 
-        // --- Passes 1 & 2: raw search ---
-        // Skip when the annotation contained HTML entities: the decoded text may
-        // produce partial-entity matches against the raw bytes (e.g. "&" matching
-        // the "&" inside "&amp;"), so fall straight to the stripped pass instead.
-        if !has_entities {
-            match &tgt_decoded {
-                Some(target) => {
-                    let tgt = fold_case(target);
-                    let exact = format!("{}{}", ctx, tgt);
-                    if let Some(pos) = doc_lower.find(&exact) {
-                        let start = pos + ctx_decoded.len();
-                        let end = start + target.len();
-                        if !ends_at_partial_entity(&doc_lower, end) {
-                            return Some((start, end));
-                        }
-                    }
-                    let spaced = format!("{} {}", ctx, tgt);
-                    if let Some(pos) = doc_lower.find(&spaced) {
-                        let start = pos + ctx_decoded.len() + 1;
-                        let end = start + target.len();
-                        if !ends_at_partial_entity(&doc_lower, end) {
-                            return Some((start, end));
-                        }
-                    }
-                }
-                None => {
-                    if let Some(pos) = doc_lower.find(&ctx) {
-                        let offset = pos + ctx_decoded.len();
-                        return Some((offset, offset));
-                    }
-                }
-            }
-        }
-
-        // --- Pass 3: stripped search ---
-        // strip_markdown decodes HTML entities. raw_spans[i] holds the raw byte
-        // width of each stripped char (entity_len bytes for entities, char.len_utf8()
-        // otherwise), so raw_end_from gives the correct byte boundary even when a
-        // decoded entity is the last char of the matched range.
-        let (stripped, pos_map, raw_spans) = strip_markdown(doc);
-        let stripped_lower = fold_case(&stripped);
-
-        // context_before/target may themselves contain markdown syntax (e.g. an
-        // agent copied a raw table row, pipes and all, into context_before) that
-        // won't appear verbatim in the already-stripped document — strip them the
-        // same way before searching, mirroring what anchor_chars (the browser's
-        // rendered-text resolver) already does. Stripping plain text is a no-op,
-        // so this only ever adds matches, never removes ones passes 1/2 found.
-        let ctx_stripped_lower = fold_case(&strip_markdown(&ctx_decoded).0);
-        let ctx_chars = ctx_stripped_lower.chars().count();
-
-        // Convert a byte offset in stripped_lower to a char index.
-        let byte_to_char = |b: usize| stripped_lower[..b].chars().count();
-
-        // Given char index `end_ci` (exclusive end), compute the raw byte end.
-        let raw_end_from = |end_ci: usize| -> usize {
-            if end_ci == 0 {
-                return 0;
-            }
-            pos_map[end_ci - 1] + raw_spans[end_ci - 1]
-        };
-
+    // --- Passes 1 & 2: raw search ---
+    // Skip when the annotation contained HTML entities: the decoded text may
+    // produce partial-entity matches against the raw bytes (e.g. "&" matching
+    // the "&" inside "&amp;"), so fall straight to the stripped pass instead.
+    if !has_entities {
         match &tgt_decoded {
             Some(target) => {
-                let tgt_stripped_lower = fold_case(&strip_markdown(target).0);
-                let tgt_chars = tgt_stripped_lower.chars().count();
-
-                // Pass 3: exact search in stripped text
-                let exact = format!("{}{}", ctx_stripped_lower, tgt_stripped_lower);
-                let found = stripped_lower.find(&exact).map(|b| (byte_to_char(b), 0usize))
-                    .or_else(|| {
-                        let spaced = format!("{} {}", ctx_stripped_lower, tgt_stripped_lower);
-                        stripped_lower.find(&spaced).map(|b| (byte_to_char(b), 1usize))
-                    });
-                if let Some((match_ci, space)) = found {
-                    let from_ci = match_ci + ctx_chars + space;
-                    let to_ci = from_ci + tgt_chars;
-                    let raw_start = if from_ci < pos_map.len() {
-                        pos_map[from_ci]
-                    } else {
-                        raw_end_from(from_ci)
-                    };
-                    // A target that is only markup strips to nothing: an empty range, not a reversed one.
-                    return Some((raw_start, raw_end_from(to_ci).max(raw_start)));
-                }
-
-                // Pass 4: normalized fuzzy — strip stray markers and collapse whitespace,
-                // then search again with a warning when this fallback is used.
-                // Also strip a stray leading/trailing table pipe: context_before
-                // can end mid-row (e.g. "...text |") without the row's own "|"
-                // prefix, so strip_markdown never recognizes it as table syntax
-                // and leaves the pipe (and its padding space) in place.
-                let norm_ctx = normalize_for_fuzzy(strip_trailing_table_pipe(&ctx_stripped_lower));
-                let norm_tgt = normalize_for_fuzzy(strip_leading_table_pipe(&tgt_stripped_lower));
-                let norm_ctx_chars = norm_ctx.chars().count();
-                let norm_tgt_chars = norm_tgt.chars().count();
-                let (norm_stripped, norm_map) = normalize_with_map(&stripped_lower);
-                let norm_search = format!("{}{}", norm_ctx, norm_tgt);
-                if let Some(norm_byte) = norm_stripped.find(&norm_search) {
-                    let norm_from = norm_stripped[..norm_byte].chars().count() + norm_ctx_chars;
-                    let norm_to = norm_from + norm_tgt_chars;
-                    if let Some(&stripped_from) = norm_map.get(norm_from) {
-                        if stripped_from < pos_map.len() {
-                            let stripped_to = norm_map
-                                .get(norm_to)
-                                .copied()
-                                .unwrap_or_else(|| stripped.chars().count());
-                            let raw_start = pos_map[stripped_from];
-                            let raw_end = raw_end_from(stripped_to);
-                            eprintln!(
-                                "warning: strict anchor failed, matched via normalization at offset {}",
-                                raw_start
-                            );
-                            return Some((raw_start, raw_end.max(raw_start)));
-                        }
+                let tgt = fold_case(target);
+                let exact = format!("{}{}", ctx, tgt);
+                if let Some(pos) = doc_lower.find(&exact) {
+                    let start = pos + ctx_decoded.len();
+                    let end = start + target.len();
+                    if !ends_at_partial_entity(&doc_lower, end) {
+                        return Some((start, end));
                     }
                 }
-                None
+                let spaced = format!("{} {}", ctx, tgt);
+                if let Some(pos) = doc_lower.find(&spaced) {
+                    let start = pos + ctx_decoded.len() + 1;
+                    let end = start + target.len();
+                    if !ends_at_partial_entity(&doc_lower, end) {
+                        return Some((start, end));
+                    }
+                }
             }
             None => {
-                stripped_lower.find(&ctx_stripped_lower).map(|b| {
-                    let end_ci = byte_to_char(b) + ctx_chars;
-                    let raw = raw_end_from(end_ci);
-                    (raw, raw)
-                })
+                if let Some(pos) = doc_lower.find(&ctx) {
+                    let offset = pos + ctx_decoded.len();
+                    return Some((offset, offset));
+                }
             }
         }
     }
+
+    // --- Pass 3: stripped search ---
+    // strip_markdown decodes HTML entities. raw_spans[i] holds the raw byte
+    // width of each stripped char (entity_len bytes for entities, char.len_utf8()
+    // otherwise), so raw_end_from gives the correct byte boundary even when a
+    // decoded entity is the last char of the matched range.
+    let (stripped, pos_map, raw_spans) = strip_markdown(doc);
+    let stripped_lower = fold_case(&stripped);
+
+    // context_before/target may themselves contain markdown syntax (e.g. an
+    // agent copied a raw table row, pipes and all, into context_before) that
+    // won't appear verbatim in the already-stripped document — strip them the
+    // same way before searching, mirroring what anchor_chars (the browser's
+    // rendered-text resolver) already does. Stripping plain text is a no-op,
+    // so this only ever adds matches, never removes ones passes 1/2 found.
+    let ctx_stripped_lower = fold_case(&strip_markdown(&ctx_decoded).0);
+    let ctx_chars = ctx_stripped_lower.chars().count();
+
+    // Convert a byte offset in stripped_lower to a char index.
+    let byte_to_char = |b: usize| stripped_lower[..b].chars().count();
+
+    // Given char index `end_ci` (exclusive end), compute the raw byte end.
+    let raw_end_from = |end_ci: usize| -> usize {
+        if end_ci == 0 {
+            return 0;
+        }
+        pos_map[end_ci - 1] + raw_spans[end_ci - 1]
+    };
+
+    match &tgt_decoded {
+        Some(target) => {
+            let tgt_stripped_lower = fold_case(&strip_markdown(target).0);
+            let tgt_chars = tgt_stripped_lower.chars().count();
+
+            // Pass 3: exact search in stripped text
+            let exact = format!("{}{}", ctx_stripped_lower, tgt_stripped_lower);
+            let found = stripped_lower.find(&exact).map(|b| (byte_to_char(b), 0usize)).or_else(|| {
+                let spaced = format!("{} {}", ctx_stripped_lower, tgt_stripped_lower);
+                stripped_lower.find(&spaced).map(|b| (byte_to_char(b), 1usize))
+            });
+            if let Some((match_ci, space)) = found {
+                let from_ci = match_ci + ctx_chars + space;
+                let to_ci = from_ci + tgt_chars;
+                let raw_start = if from_ci < pos_map.len() { pos_map[from_ci] } else { raw_end_from(from_ci) };
+                // A target that is only markup strips to nothing: an empty range, not a reversed one.
+                return Some((raw_start, raw_end_from(to_ci).max(raw_start)));
+            }
+
+            // Pass 4: normalized fuzzy — strip stray markers and collapse whitespace,
+            // then search again with a warning when this fallback is used.
+            // Also strip a stray leading/trailing table pipe: context_before
+            // can end mid-row (e.g. "...text |") without the row's own "|"
+            // prefix, so strip_markdown never recognizes it as table syntax
+            // and leaves the pipe (and its padding space) in place.
+            let norm_ctx = normalize_for_fuzzy(strip_trailing_table_pipe(&ctx_stripped_lower));
+            let norm_tgt = normalize_for_fuzzy(strip_leading_table_pipe(&tgt_stripped_lower));
+            let norm_ctx_chars = norm_ctx.chars().count();
+            let norm_tgt_chars = norm_tgt.chars().count();
+            let (norm_stripped, norm_map) = normalize_with_map(&stripped_lower);
+            let norm_search = format!("{}{}", norm_ctx, norm_tgt);
+            if let Some(norm_byte) = norm_stripped.find(&norm_search) {
+                let norm_from = norm_stripped[..norm_byte].chars().count() + norm_ctx_chars;
+                let norm_to = norm_from + norm_tgt_chars;
+                if let Some(&stripped_from) = norm_map.get(norm_from) {
+                    if stripped_from < pos_map.len() {
+                        let stripped_to = norm_map.get(norm_to).copied().unwrap_or_else(|| stripped.chars().count());
+                        let raw_start = pos_map[stripped_from];
+                        let raw_end = raw_end_from(stripped_to);
+                        eprintln!("warning: strict anchor failed, matched via normalization at offset {}", raw_start);
+                        return Some((raw_start, raw_end.max(raw_start)));
+                    }
+                }
+            }
+            None
+        }
+        None => stripped_lower.find(&ctx_stripped_lower).map(|b| {
+            let end_ci = byte_to_char(b) + ctx_chars;
+            let raw = raw_end_from(end_ci);
+            (raw, raw)
+        }),
+    }
+}
 
 /// Lowercases `s` for case-insensitive anchoring without moving any offset: a character
 /// whose lowercase is another length (`İ` is two characters, the Kelvin sign `K` is one byte
@@ -494,8 +480,7 @@ fn strip_markdown_impl(doc: &str, at_block_start: bool) -> (String, Vec<usize>, 
                     j
                 };
                 let is_alignment = {
-                    let line_str: String =
-                        chars[i..line_end].iter().map(|&(_, c)| c).collect();
+                    let line_str: String = chars[i..line_end].iter().map(|&(_, c)| c).collect();
                     let inner = line_str.trim_start_matches('|').trim_end_matches('|');
                     inner.split('|').filter(|c| !c.trim().is_empty()).all(|cell| {
                         let t = cell.trim();
@@ -528,8 +513,7 @@ fn strip_markdown_impl(doc: &str, at_block_start: bool) -> (String, Vec<usize>, 
                         if te > ts {
                             let bstart = chars[ts].0;
                             let bend = if te < n { chars[te].0 } else { doc.len() };
-                            let (is, ip, ir) =
-                                strip_markdown_impl(&doc[bstart..bend], false);
+                            let (is, ip, ir) = strip_markdown_impl(&doc[bstart..bend], false);
                             stripped.push_str(&is);
                             for off in ip {
                                 pos_map.push(bstart + off);
@@ -564,7 +548,7 @@ fn strip_markdown_impl(doc: &str, at_block_start: bool) -> (String, Vec<usize>, 
                     // find matching closing fence
                     'fence: while j < n {
                         j += 1; // step past '\n'
-                        // The closing fence may be indented, as the opening one may (a block in a list item).
+                                // The closing fence may be indented, as the opening one may (a block in a list item).
                         while j < n && matches!(chars[j].1, ' ' | '\t') {
                             j += 1;
                         }
@@ -890,11 +874,7 @@ pub fn render_plain_text(doc: &str) -> String {
 /// character sequence that `buildCharPos` constructs in the frontend.
 ///
 /// Returns `None` if no match is found.
-pub fn anchor_chars(
-    doc: &str,
-    context_before: &str,
-    target: Option<&str>,
-) -> Option<(usize, usize)> {
+pub fn anchor_chars(doc: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
     anchor_in_rendered(&strip_markdown(doc).0, context_before, target)
 }
 
@@ -943,11 +923,7 @@ fn without_hard_break_spaces(context_before: &str, target: Option<&str>) -> Opti
     (ctx != context_before || tgt.as_deref() != target).then_some((ctx, tgt))
 }
 
-fn anchor_chars_once(
-    stripped_doc: &str,
-    context_before: &str,
-    target: Option<&str>,
-) -> Option<(usize, usize)> {
+fn anchor_chars_once(stripped_doc: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
     let (ctx_stripped, _, _) = strip_markdown(context_before);
     let ctx = fold_case(&ctx_stripped);
     let ctx_chars = ctx.chars().count();
@@ -967,11 +943,7 @@ fn anchor_chars_once(
             let found = stripped_lower
                 .find(&format!("{}{}", ctx, tgt))
                 .map(|b| (byte_to_char(b), 0usize))
-                .or_else(|| {
-                    stripped_lower
-                        .find(&format!("{} {}", ctx, tgt))
-                        .map(|b| (byte_to_char(b), 1usize))
-                });
+                .or_else(|| stripped_lower.find(&format!("{} {}", ctx, tgt)).map(|b| (byte_to_char(b), 1usize)));
 
             if let Some((match_ci, space)) = found {
                 let from_ci = match_ci + ctx_chars + space;
@@ -995,10 +967,7 @@ fn anchor_chars_once(
                     let norm_from = norm_ci + norm_ctx_chars + sep.len();
                     let norm_to = norm_from + norm_tgt_chars;
                     if let Some(&from_ci) = norm_map.get(norm_from) {
-                        let to_ci = norm_map
-                            .get(norm_to)
-                            .copied()
-                            .unwrap_or_else(|| stripped_doc.chars().count());
+                        let to_ci = norm_map.get(norm_to).copied().unwrap_or_else(|| stripped_doc.chars().count());
                         return Some((from_ci, to_ci));
                     }
                 }
@@ -1018,17 +987,13 @@ fn anchor_chars_once(
             if let Some(norm_byte) = norm_stripped.find(&norm_ctx) {
                 let norm_ci = norm_stripped[..norm_byte].chars().count();
                 let norm_end = norm_ci + norm_ctx_chars;
-                let end_ci = norm_map
-                    .get(norm_end)
-                    .copied()
-                    .unwrap_or_else(|| stripped_doc.chars().count());
+                let end_ci = norm_map.get(norm_end).copied().unwrap_or_else(|| stripped_doc.chars().count());
                 return Some((end_ci, end_ci));
             }
             None
         }
     }
 }
-
 
 /// Strips formatting markers and collapses whitespace runs to a single space.
 /// Strips a stray trailing "|" (and any padding space before it) — the
@@ -1107,15 +1072,11 @@ pub struct Sidecar {
 
 impl Sidecar {
     pub fn empty() -> Self {
-        Self {
-            version: 1,
-            annotations: Vec::new(),
-        }
+        Self { version: 1, annotations: Vec::new() }
     }
 
     pub fn load(path: &Path) -> anyhow::Result<Self> {
-        let content = std::fs::read_to_string(path)
-            .map_err(|e| anyhow::anyhow!("cannot read {}: {}", path.display(), e))?;
+        let content = std::fs::read_to_string(path).map_err(|e| anyhow::anyhow!("cannot read {}: {}", path.display(), e))?;
         let sidecar: Self = serde_json::from_str(&content).map_err(|e| {
             let line = e.line();
             let col = e.column();
@@ -1123,22 +1084,13 @@ impl Sidecar {
             if line > 0 && line <= lines.len() {
                 let bad_line = lines[line - 1];
                 let caret = format!("{}^-- here", " ".repeat(col.saturating_sub(1)));
-                anyhow::anyhow!(
-                    "invalid sidecar JSON: {}\n\n{:>4} | {}\n       {}",
-                    e,
-                    line,
-                    bad_line,
-                    caret
-                )
+                anyhow::anyhow!("invalid sidecar JSON: {}\n\n{:>4} | {}\n       {}", e, line, bad_line, caret)
             } else {
                 anyhow::anyhow!("invalid sidecar JSON: {}", e)
             }
         })?;
         if sidecar.version != 1 {
-            anyhow::bail!(
-                "unsupported sidecar version {} (expected 1)",
-                sidecar.version
-            );
+            anyhow::bail!("unsupported sidecar version {} (expected 1)", sidecar.version);
         }
         Ok(sidecar)
     }
@@ -1150,11 +1102,7 @@ impl Sidecar {
         // this save, so two writers (the CLI and the app) never share a temp file.
         static SAVES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let mut tmp = path.as_os_str().to_owned();
-        tmp.push(format!(
-            ".{}.{}.tmp",
-            std::process::id(),
-            SAVES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
+        tmp.push(format!(".{}.{}.tmp", std::process::id(), SAVES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)));
         let tmp = std::path::PathBuf::from(tmp);
         std::fs::write(&tmp, json)?;
         if let Err(e) = std::fs::rename(&tmp, path) {
@@ -1177,36 +1125,25 @@ pub fn fresh_id(taken: impl Fn(&str) -> bool, prefix: &str) -> String {
 
 #[allow(dead_code)]
 pub fn generate_id() -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .subsec_nanos();
+    let nanos = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().subsec_nanos();
     // mix with a counter using the thread id pointer as entropy
     let ptr = &nanos as *const _ as u64;
     let hash = nanos as u64 ^ (ptr.wrapping_mul(0x9e3779b97f4a7c15));
     let chars: Vec<char> = "abcdefghijklmnopqrstuvwxyz0123456789".chars().collect();
-    let s: String = (0..8)
-        .map(|i| chars[((hash >> (i * 4)) & 0x1f) as usize % chars.len()])
-        .collect();
+    let s: String = (0..8).map(|i| chars[((hash >> (i * 4)) & 0x1f) as usize % chars.len()]).collect();
     format!("ann_{}", s)
 }
 
 pub fn now_iso8601() -> String {
     // Simple ISO 8601 UTC timestamp without extra deps
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default().as_secs();
     let s = secs % 60;
     let m = (secs / 60) % 60;
     let h = (secs / 3600) % 24;
     let days = secs / 86400;
     // days since epoch → date (Gregorian, approximate but correct for recent dates)
     let (year, month, day) = days_to_ymd(days);
-    format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
-        year, month, day, h, m, s
-    )
+    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", year, month, day, h, m, s)
 }
 
 fn days_to_ymd(days: u64) -> (u64, u64, u64) {
@@ -1741,10 +1678,7 @@ mod tests {
         // Pass 1 raw: "headerfirst" not in raw doc (block markers and newlines separate them).
         // Pass 3 stripped: "HeaderFirst bullet text" → from_ci=6 → pos_map[6]=13.
         let doc = "## Header\n\n- First bullet text";
-        assert_eq!(
-            ann("Header", Some("First")).anchor(doc),
-            Some((13, 18))
-        );
+        assert_eq!(ann("Header", Some("First")).anchor(doc), Some((13, 18)));
     }
 
     #[test]
@@ -1754,10 +1688,7 @@ mod tests {
         // bullet and not to anything inside the heading.
         let doc = "## Intro\n\n- Start of bullet here";
         // "Intro" ends at raw byte 8. "- " is at 10-11. 'S' of "Start" is at raw byte 12.
-        assert_eq!(
-            ann("Intro", Some("Start")).anchor(doc),
-            Some((12, 17))
-        );
+        assert_eq!(ann("Intro", Some("Start")).anchor(doc), Some((12, 17)));
     }
 
     #[test]
@@ -1766,10 +1697,7 @@ mod tests {
         // can bridge a paragraph boundary that is invisible in rendered text.
         // "End of first.\n\nStart of second." — 's' of "second." is at raw byte 24.
         let doc = "End of first.\n\nStart of second.";
-        assert_eq!(
-            ann("End of first.Start of ", Some("second.")).anchor(doc),
-            Some((24, 31))
-        );
+        assert_eq!(ann("End of first.Start of ", Some("second.")).anchor(doc), Some((24, 31)));
     }
 
     #[test]

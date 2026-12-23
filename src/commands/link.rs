@@ -76,8 +76,7 @@ pub fn build(file: &Path, id: Option<&str>, passage: Option<&str>, before: Optio
                 anyhow::bail!("the passage is empty: give the text to link to");
             }
             let before = before.unwrap_or("");
-            let doc = std::fs::read_to_string(file)
-                .map_err(|e| anyhow::anyhow!("cannot read {}: {}", file.display(), e))?;
+            let doc = std::fs::read_to_string(file).map_err(|e| anyhow::anyhow!("cannot read {}: {}", file.display(), e))?;
             let rendered = crate::sidecar::render_plain_text(&doc);
             let found = rendered.matches(passage).count();
             if found == 0 || crate::sidecar::anchor_raw_chars(&doc, before, Some(passage)).is_none() {
@@ -139,10 +138,7 @@ mod tests {
     fn a_link_names_the_repo_the_branch_and_the_path_in_the_checkout() {
         let (root, file) = repo_with("We rotate on every use.\n");
         let link = url(&file, "ann_k7mxpq2r");
-        assert!(
-            link.starts_with("folio://annotation/ann_k7mxpq2r?repo=payments-svc&branch=fix/logout&path=docs/t.md&file="),
-            "{link}"
-        );
+        assert!(link.starts_with("folio://annotation/ann_k7mxpq2r?repo=payments-svc&branch=fix/logout&path=docs/t.md&file="), "{link}");
         assert!(link.ends_with(&encode(&file.to_string_lossy())), "{link}");
         std::fs::remove_dir_all(root).ok();
     }

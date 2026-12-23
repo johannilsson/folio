@@ -23,10 +23,7 @@ mod tests {
             "folio-init-{}-{}-{}",
             tag,
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
         ));
         std::fs::create_dir_all(dir.join(".git")).unwrap();
         let dir = dir.canonicalize().unwrap();

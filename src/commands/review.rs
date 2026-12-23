@@ -2,11 +2,7 @@ use crate::sidecar::{Annotation, AnnotationKind, Sidecar};
 use std::path::Path;
 
 /// Unresolved annotations, narrowed by kind and source when given.
-fn pending<'a>(
-    sidecar: &'a Sidecar,
-    kind_filter: Option<&str>,
-    source_filter: Option<&str>,
-) -> Vec<&'a Annotation> {
+fn pending<'a>(sidecar: &'a Sidecar, kind_filter: Option<&str>, source_filter: Option<&str>) -> Vec<&'a Annotation> {
     sidecar
         .annotations
         .iter()
@@ -34,13 +30,7 @@ fn with_position(ann: &Annotation, content: &str) -> serde_json::Value {
     value
 }
 
-pub fn run(
-    file: &Path,
-    kind_filter: Option<&str>,
-    source_filter: Option<&str>,
-    json: bool,
-    positions: bool,
-) -> anyhow::Result<()> {
+pub fn run(file: &Path, kind_filter: Option<&str>, source_filter: Option<&str>, json: bool, positions: bool) -> anyhow::Result<()> {
     let folio_path = crate::location::folio_path(file);
     let sidecar = Sidecar::load(&folio_path)?;
 
@@ -48,8 +38,7 @@ pub fn run(
 
     if json {
         if positions {
-            let content = std::fs::read_to_string(file)
-                .map_err(|e| anyhow::anyhow!("cannot read {}: {}", file.display(), e))?;
+            let content = std::fs::read_to_string(file).map_err(|e| anyhow::anyhow!("cannot read {}: {}", file.display(), e))?;
             let located: Vec<_> = pending.iter().map(|a| with_position(a, &content)).collect();
             println!("{}", serde_json::to_string_pretty(&located)?);
         } else {
@@ -85,13 +74,7 @@ pub fn run(
                 }
             }
             AnnotationKind::Comment | AnnotationKind::Highlight | AnnotationKind::Reviewed => {
-                println!(
-                    "  ❝ {}…❞",
-                    ann.context_before
-                        .chars()
-                        .take(60)
-                        .collect::<String>()
-                );
+                println!("  ❝ {}…❞", ann.context_before.chars().take(60).collect::<String>());
             }
         }
 
