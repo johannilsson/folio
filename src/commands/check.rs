@@ -1,6 +1,6 @@
 //! `folio check`: whether a sidecar is valid and its annotations anchor.
 
-use super::Format;
+use super::{printable, Format};
 use crate::file;
 use crate::sidecar::Sidecar;
 use serde_json::json;
@@ -35,7 +35,7 @@ pub fn run(file: &Path, format: Format) -> anyhow::Result<()> {
     let fail = |e: anyhow::Error| -> ! {
         match format {
             Format::Json => println!("{}", json!({ "valid": false, "sidecar": folio_path, "error": e.to_string() })),
-            Format::Text => eprintln!("error: {e}"),
+            Format::Text => eprintln!("error: {}", printable(&e.to_string())),
         }
         process::exit(3);
     };
@@ -58,7 +58,8 @@ pub fn run(file: &Path, format: Format) -> anyhow::Result<()> {
         }
         Format::Text => {
             for a in &unanchored {
-                eprintln!("error: {} ({}): cannot anchor — context_before + target not found in rendered document", a.id, a.kind);
+                let id = printable(&a.id);
+                eprintln!("error: {id} ({}): cannot anchor — context_before + target not found in rendered document", a.kind);
             }
         }
     }

@@ -91,7 +91,7 @@ flowchart TB
   - `resolve`, `dead_reason`, `moved_to`: why a link does not work among a set's files.
 
   `folio items`, `folio refs` (`--dead`), `folio relink` and the C API (`folio_open_items`, `folio_tick_item`, `folio_references`, `folio_parse_link`) use it.
-- `commands/`: the CLI subcommands, thin over the engine.
+- `commands/`: the CLI subcommands, thin over the engine. What a command prints for a person from a sidecar, errors included, goes through `printable` (`mod.rs`), so that a sidecar cannot send escape sequences to the terminal. The engine keeps the text as written, as anchoring searches for it.
   - `set.rs`: `folio set add / rm / list` (`--folder` for a folder).
   - `link.rs`: `folio link`, as a `folio://` link naming repo, branch and path. It links an annotation, a passage (with `--passage`) or, with neither, the document.
   - `items.rs`: `folio items`.
