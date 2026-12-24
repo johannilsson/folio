@@ -101,13 +101,13 @@ A rule is tested in the layer it is in, which is faster and fails closer to the 
 |---|---|
 | Only `Rust.swift` calls libfolio | `bridge_import` |
 | FolioKit has no views or windows | `foliokit_views` |
-| FolioKit has no files, settings, processes, timers, threads or current time | `foliokit_effects` |
+| FolioKit has no files, settings, processes, timers, threads or current time, and nothing tied to the main actor | `foliokit_effects` |
 | The preview and the source do not know each other, and what they share knows neither | `preview_uses_source`, `source_uses_preview`, `surface_uses_other_surface` |
 | Cards and surfaces do not know the window, the workspace or the store | `view_uses_window` |
 | JSON is decoded into types | `json_dictionary` |
 | No shared instances or posted notifications | `shared_instance`, `posted_notification` |
 | No Swift file over 1,500 lines | `file_length`: a limit on growth, to be lowered as the largest are split |
-| Which Rust module may use which | `tests/architecture.rs` |
+| Which Rust module may use which, and an engine that launches nothing and reads no environment variables | `tests/architecture.rs` |
 
 The Swift ones are in `macos/.swiftlint.yml`. When a rule is wrong for one line, silence it there with the reason ([how](swift-style.md#tools)). When it is wrong in general, change it here and there together.
 

@@ -33,7 +33,7 @@ The app's side is on its own pages: [the macOS app](macos-app.md), [where code g
 
 `main.rs` is the CLI entry point (clap). The modules below live in the `folio` library (`lib.rs`), which the binary and the macOS app both use. `cargo build` does not touch the frontend. How the code is written, and its lints: [rust-style](rust-style.md).
 
-Who uses whom. Arrows only point into the engine, never out of it, and `tests/architecture.rs` checks them: a new arrow is a change there and here.
+Who uses whom. Arrows only point into the engine, never out of it. `tests/architecture.rs` checks that, and the arrows between the desktop modules: a new one is a change there and here. The arrows inside the engine are not checked.
 
 ```mermaid
 flowchart TB

@@ -9,7 +9,7 @@ import FolioKit
 ///   For a tool whose config Folio can write (Claude Desktop, Codex), Add for Me writes the same entry into that
 ///   file, which the line under it names, and says what it did. It waits for Allow MCP Clients.
 /// - **Agent skill**: installs the skill this version ships, updates it, or puts it back
-/// (`AppDelegate.installSkill()`).
+///   (`AppDelegate.installSkill()`).
 @MainActor
 final class AgentSettingsPane: NSViewController {
     private let installSkill: @MainActor () throws -> SkillStatus

@@ -66,14 +66,14 @@ custom_rules:
     severity: error
   foliokit_effects:
     name: "Side effect in FolioKit"
-    regex: '\b(FileManager|FileHandle|UserDefaults|Process|Pipe|NotificationCenter|DispatchQueue|Timer|URLSession)\b|\bTask\s*(\{|\.)|\bDate\(\)|\bDate\.now\b|@MainActor\b'
+    regex: '\b(FileManager|FileHandle|UserDefaults|Process|ProcessInfo|Pipe|NotificationCenter|DispatchQueue|DispatchSource|RunLoop|Thread|Timer|URLSession|CACurrentMediaTime|CFAbsoluteTimeGetCurrent|timeIntervalSinceNow)\b|\b[A-Z]\w*\(contentsOf|\.write\(to|\bTask\s*[({<.]|\bDate\(\)|\bDate\.now\b|@MainActor\b'
     included: 'Sources/FolioKit/.*\.swift'
     excluded_match_kinds: &text [comment, comment.mark, comment.url, doccomment, doccomment.field, string]
     message: "FolioKit works on the values it is given. Do this in the app and pass the result in, the time included."
     severity: error
   foliokit_views:
     name: "View in FolioKit"
-    regex: '\bNS(View|Window|Panel|Application|App|Responder|Control|Button|TextField|TextView|Menu|MenuItem|Alert|Pasteboard|Workspace|Screen|ViewController|WindowController|Document|DocumentController)\b'
+    regex: '\bNS\w*(View|Window|Panel|Controller|Control|Button|TextField|Menu|MenuItem|Alert|Responder|Application|Document|Workspace|Screen|Pasteboard)\b|\bNSApp\b|\bWK\w+|\bimport\s+(SwiftUI|WebKit)\b'
     included: 'Sources/FolioKit/.*\.swift'
     excluded_match_kinds: *text
     message: "FolioKit has no views or windows. Decide here, and draw in the app."
@@ -99,9 +99,10 @@ custom_rules:
     included: 'Sources/.*\.swift'
     message: "Pass it in. If there can only be one in the app, silence this with the reason."
     severity: error
+  # The next three name every type of Preview/ and Source/: a new one there joins its lists.
   surface_uses_other_surface:
     name: "Surface that knows the other one"
-    regex: '\b(PreviewView|PreviewTextView|SourceEditorView|SourceTextView|LineNumberView|TableScroller)\b'
+    regex: '\b(PreviewView|PreviewTextView|PreviewLayoutManager|DiagramPage|SyntaxColors|PlantUML|SourceEditorView|SourceTextView|SourceLayoutManager|LineNumberView|TableScroller|TableContainer)\b'
     included: 'Sources/Folio/Annotations/.*\.swift'
     # The controller holds both, to switch between them.
     excluded: 'Sources/Folio/Annotations/AnnotationController\.swift'
@@ -110,14 +111,14 @@ custom_rules:
     severity: error
   preview_uses_source:
     name: "Preview that knows the source"
-    regex: '\b(SourceEditorView|SourceTextView|LineNumberView|TableScroller)\b'
+    regex: '\b(SourceEditorView|SourceTextView|SourceLayoutManager|LineNumberView|TableScroller|TableContainer)\b'
     included: 'Sources/Folio/Preview/.*\.swift'
     excluded_match_kinds: *text
     message: "Both modes need it: put the rule in FolioKit, or the AppKit code in Annotations/."
     severity: error
   source_uses_preview:
     name: "Source that knows the preview"
-    regex: '\b(PreviewView|PreviewTextView)\b'
+    regex: '\b(PreviewView|PreviewTextView|PreviewLayoutManager|DiagramPage|SyntaxColors|PlantUML)\b'
     included: 'Sources/Folio/Source/.*\.swift'
     excluded_match_kinds: *text
     message: "Both modes need it: put the rule in FolioKit, or the AppKit code in Annotations/."
