@@ -309,12 +309,10 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     /// shut. What is open is shared by the preview and the source (`AnnotationController`), so setting it on the one
     /// that is showing is enough.
     @objc func toggleAllChanges(_ sender: Any?) {
-        let ids = allChangeIDs
-        let open = Set(ids)
         if mode == .source {
-            scrollHost.source.openChanges = scrollHost.source.openChanges == open ? [] : open
+            scrollHost.source.openChanges = ChangeReview.showingAll(scrollHost.source.openChanges, of: allChangeIDs)
         } else {
-            scrollHost.preview.openChanges = scrollHost.preview.openChanges == open ? [] : open
+            scrollHost.preview.openChanges = ChangeReview.showingAll(scrollHost.preview.openChanges, of: allChangeIDs)
         }
     }
 
@@ -524,10 +522,9 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         case #selector(revertChange(_:)):
             return annotations.changeAtCaret != nil
         case #selector(toggleAllChanges(_:)):
-            let ids = Set(allChangeIDs)
             let open = mode == .source ? scrollHost.source.openChanges : scrollHost.preview.openChanges
-            item.title = !ids.isEmpty && open == ids ? "Hide All Changes" : "Show All Changes"
-            return !ids.isEmpty
+            item.title = ChangeReview.isShowingAll(open, of: allChangeIDs) ? "Hide All Changes" : "Show All Changes"
+            return !allChangeIDs.isEmpty
         case #selector(nextChange(_:)), #selector(previousChange(_:)), #selector(toggleChange(_:)):
             return mode == .source
                 ? !scrollHost.source.changes.changes.isEmpty : !scrollHost.preview.changes.runs.isEmpty

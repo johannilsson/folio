@@ -178,7 +178,7 @@ final class PreviewView: NSView, AnnotationSurface {
 
     /// A change bar was tapped: its run opens in place, or closes.
     private func toggleChange(_ id: Int) {
-        if openChanges.contains(id) { openChanges.remove(id) } else { openChanges.insert(id) }
+        openChanges = ChangeReview.toggled(openChanges, id)
         rebuild()
     }
 
@@ -255,13 +255,7 @@ final class PreviewView: NSView, AnnotationSurface {
     /// The run it goes to opens in place and the one it leaves closes: from the run that is open, or from the caret.
     func goToChange(forward: Bool) -> (top: Double, bottom: Double)? {
         let caret = textView.selectedRange().location
-        guard
-            let run = changes.step(
-                from: forward ? openChanges.max() : openChanges.min(),
-                caret: caret,
-                forward: forward
-            )
-        else {
+        guard let run = ChangeReview.step(changes, open: openChanges, caret: caret, forward: forward) else {
             return nil
         }
         return open(run)
@@ -275,9 +269,7 @@ final class PreviewView: NSView, AnnotationSurface {
 
     /// The run the caret is in, or the next one after it.
     func runAtCaret() -> PreviewChanges.Run? {
-        let caret = textView.selectedRange().location
-        return changes.runs.first(where: { NSLocationInRange(caret, $0.range) || caret == $0.range.upperBound })
-            ?? changes.step(from: nil, caret: caret, forward: true)
+        ChangeReview.atCaret(textView.selectedRange().location, in: changes, place: \.range)
     }
 
     /// Opens `run` and closes the others; returns where it is.
@@ -295,7 +287,7 @@ final class PreviewView: NSView, AnnotationSurface {
     /// After a change was kept: the next run nothing explains opens, from the one kept (at the displayed `location`)
     /// on, and the one kept closes. With none left they all close.
     func openNextUnreviewed(after location: Int) -> (top: Double, bottom: Double)? {
-        guard changes.unreviewed > 0, let run = changes.step(from: nil, caret: location, forward: true) else {
+        guard let run = ChangeReview.nextUnreviewed(changes, after: location) else {
             openChanges = []
             rebuild()
             return nil

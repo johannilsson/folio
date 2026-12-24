@@ -119,7 +119,7 @@ Older code that does not follow this page. Do not copy it; when you change it, m
 
 | What | Issue |
 |---|---|
-| Which changes are open, the committed text and their rules are kept by both surfaces | [#207](https://github.com/johannilsson/folio/issues/207) |
+| Which changes are open, and the committed text, are kept by both surfaces | [#207](https://github.com/johannilsson/folio/issues/207) |
 | The motion of the cards, and when an annotation has lost its place, are a dozen collections in `AnnotationController` | [#196](https://github.com/johannilsson/folio/issues/196), [#197](https://github.com/johannilsson/folio/issues/197) |
 | The room for inline cards is kept by each surface and shifted by hand | [#136](https://github.com/johannilsson/folio/issues/136) |
 | Resolving a `folio://` link, and why one is dead, is in Swift too | [#133](https://github.com/johannilsson/folio/issues/133) |
