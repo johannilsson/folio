@@ -99,7 +99,8 @@ private final class OpenItemRowView: NSView {
     override var isFlipped: Bool { true }
 
     @objc private func ticked() {
-        box.state = .on
+        // The row goes once the tick is in the file. Until then the item is open.
+        box.state = .off
         onTick()
     }
 

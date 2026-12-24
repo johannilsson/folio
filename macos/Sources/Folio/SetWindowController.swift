@@ -433,10 +433,9 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
             updateOpenItems()
         }
         if mode == .source, document === currentDocument {
-            // What is typed in it is saved first, so the write does not drop it.
+            // What is typed in it is saved first, so the write does not drop it. Not saved, nothing is ticked.
             Task { @MainActor in
-                await scrollHost.source.flush()
-                write()
+                if await scrollHost.source.flush() { write() }
             }
         } else {
             write()
