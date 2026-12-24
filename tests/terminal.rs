@@ -15,7 +15,8 @@ impl Repo {
     fn new(test: &str) -> Self {
         let root = std::env::temp_dir().join(format!("folio-terminal-{test}-{}", std::process::id()));
         std::fs::create_dir_all(root.join(".git")).unwrap();
-        Self(root)
+        // As a set file holds paths: the temporary folder is behind a link on macOS, and can have a short name on Windows.
+        Self(dunce::canonicalize(root).unwrap())
     }
 
     fn write(&self, path: &str, text: &str) {
