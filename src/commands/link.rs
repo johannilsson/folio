@@ -1,5 +1,6 @@
 //! `folio link`: the `folio://` link to a document, a passage or an annotation.
 
+use super::printable_line;
 use crate::file;
 use crate::sidecar::{anchor_raw_chars, render_plain_text, Sidecar};
 use crate::wiki::LinkTarget;
@@ -139,7 +140,7 @@ pub fn build(file: &Path, target: &LinkTarget, form: Form) -> anyhow::Result<Str
 ///
 /// As [`build`].
 pub fn run(file: &Path, target: &LinkTarget, form: Form) -> anyhow::Result<()> {
-    println!("{}", build(file, target, form)?);
+    println!("{}", printable_line(&build(file, target, form)?));
     Ok(())
 }
 

@@ -202,7 +202,7 @@ pub fn run(named: &[PathBuf], set_name: Option<&str>, repeat: Repeat) -> anyhow:
                     let id = format!("{prefix}{}", id_part(title, &format!("-{i}")));
                     write!(out, "{}", osc(&id, title, &report))?;
                 } else {
-                    writeln!(out, "{}", line(title, &report))?;
+                    writeln!(out, "{}", super::printable_line(&line(title, &report)))?;
                 }
                 out.flush()?;
             }

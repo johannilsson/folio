@@ -1,6 +1,6 @@
 //! `folio check`: whether a sidecar is valid and its annotations anchor.
 
-use super::Format;
+use super::{printable, printable_line, Format};
 use crate::file;
 use crate::sidecar::Sidecar;
 use serde_json::json;
@@ -17,8 +17,8 @@ fn warn_adjacent_sidecar(file: &Path, folio_path: &Path) {
         if adjacent_canonical != folio_canonical {
             eprintln!(
                 "warning: found adjacent sidecar {} — this file is ignored; active sidecar is {}",
-                adjacent.display(),
-                folio_path.display()
+                printable_line(&adjacent.display().to_string()),
+                printable_line(&folio_path.display().to_string())
             );
         }
     }
@@ -35,7 +35,7 @@ pub fn run(file: &Path, format: Format) -> anyhow::Result<()> {
     let fail = |e: anyhow::Error| -> ! {
         match format {
             Format::Json => println!("{}", json!({ "valid": false, "sidecar": folio_path, "error": e.to_string() })),
-            Format::Text => eprintln!("error: {e}"),
+            Format::Text => eprintln!("error: {}", printable(&e.to_string())),
         }
         process::exit(3);
     };
@@ -47,7 +47,7 @@ pub fn run(file: &Path, format: Format) -> anyhow::Result<()> {
     if unanchored.is_empty() {
         match format {
             Format::Json => println!("{}", json!({ "valid": true, "sidecar": folio_path, "annotations": s.annotations.len() })),
-            Format::Text => println!("{}  valid  ({} annotations)", folio_path.display(), s.annotations.len()),
+            Format::Text => println!("{}  valid  ({} annotations)", printable_line(&folio_path.display().to_string()), s.annotations.len()),
         }
         return Ok(());
     }
@@ -58,7 +58,8 @@ pub fn run(file: &Path, format: Format) -> anyhow::Result<()> {
         }
         Format::Text => {
             for a in &unanchored {
-                eprintln!("error: {} ({}): cannot anchor — context_before + target not found in rendered document", a.id, a.kind);
+                let id = printable_line(&a.id);
+                eprintln!("error: {id} ({}): cannot anchor — context_before + target not found in rendered document", a.kind);
             }
         }
     }

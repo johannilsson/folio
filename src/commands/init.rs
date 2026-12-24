@@ -1,5 +1,6 @@
 //! `folio init`: an empty sidecar.
 
+use super::printable_line;
 use crate::sidecar::Sidecar;
 use std::path::Path;
 
@@ -14,7 +15,7 @@ pub fn run(file: &Path) -> anyhow::Result<()> {
         return Ok(());
     }
     Sidecar::empty().save(&folio_path)?;
-    println!("Created {}", folio_path.display());
+    println!("Created {}", printable_line(&folio_path.display().to_string()));
     Ok(())
 }
 
