@@ -45,8 +45,8 @@ pub enum Selection {
     All(Option<AnnotationSource>),
 }
 
-/// `text` from a sidecar as it can be printed for a person: its control characters are replaced, so that it cannot
-/// retitle the terminal, write to the clipboard, or draw over other lines. Line breaks and tabs are kept.
+/// `text` from a sidecar or a markdown file as it can be printed for a person: its control characters are replaced, so
+/// that it cannot retitle the terminal, write to the clipboard, or draw over other lines. Line breaks and tabs are kept.
 #[must_use]
 pub fn printable(text: &str) -> String {
     text.replace("\r\n", "\n").replace(|c: char| c.is_control() && !matches!(c, '\n' | '\t'), "\u{fffd}")
