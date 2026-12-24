@@ -3,7 +3,7 @@
 
 use super::items::files;
 use super::link::encode;
-use super::{printable, Format, Run};
+use super::{printable_line, Format, Run};
 use crate::file;
 use crate::location::canonical;
 use crate::wiki::{dead_reason, moved_to, references, Here, LinkTarget, Move, Reference};
@@ -28,7 +28,7 @@ impl Found {
             LinkTarget::Annotation { id } => format!("annotation {id}"),
             LinkTarget::Passage { text, .. } => format!("passage “{text}”"),
         };
-        printable(&format!("{}:{}  {}  → {}", self.page.display(), self.reference.line, self.reference.context, to))
+        printable_line(&format!("{}:{}  {}  → {}", self.page.display(), self.reference.line, self.reference.context, to))
     }
 }
 
@@ -86,7 +86,8 @@ impl Dead {
     /// Lines for a person, safe to print.
     fn as_text(&self) -> String {
         let Self { page, reference, reason } = self;
-        printable(&format!("{}:{}  {}  → {}\n{:<11} {}", page.display(), reference.line, reference.context, reason, "", reference.url))
+        let link = printable_line(&format!("{}:{}  {}  → {}", page.display(), reference.line, reference.context, reason));
+        format!("{link}\n{:<11} {}", "", printable_line(&reference.url))
     }
 }
 
@@ -154,7 +155,7 @@ fn print_found(file: &Path, found: &[Found], format: Format) -> anyhow::Result<(
         println!("{}", f.as_text());
     }
     if found.is_empty() {
-        println!("No pages link to {}", file.display());
+        println!("No pages link to {}", printable_line(&file.display().to_string()));
     }
     Ok(())
 }
@@ -194,7 +195,7 @@ pub struct Relinked {
 impl Relinked {
     /// A line for a person, safe to print.
     fn as_text(&self) -> String {
-        printable(&format!("{}:{}  {} → {}", self.page.display(), self.line, self.from, self.to))
+        printable_line(&format!("{}:{}  {} → {}", self.page.display(), self.line, self.from, self.to))
     }
 }
 
@@ -352,7 +353,7 @@ mod tests {
         let spec = spec_in(&tmp.join("main"), "main", "Hello.\n");
         let document = crate::commands::link::document_url(&spec);
         // Escaped in the address, so that only following the link decodes it, and as written in the heading.
-        let gone = document.replace("branch=main", "branch=%1B%5D0%3Btitle%07");
+        let gone = document.replace("branch=main", "branch=%0A%1B%5D0%3Btitle%07");
         let passage = crate::commands::link::passage_url(&spec, "\u{1b}]0;title\u{7}", "");
         write(&tmp.join("wiki/a.md"), &format!("# \u{1b}]0;title\u{7}\n\n[a]({gone})\n\n[b]({passage})\n"));
         let _config = ConfigDir::set(&tmp.join("cfg"));
@@ -368,5 +369,6 @@ mod tests {
             assert_eq!(text.matches("\u{fffd}]0;title\u{fffd}").count(), times, "{text:?}");
             assert!(!text.contains(['\u{1b}', '\u{7}']), "{text:?}");
         }
+        assert_eq!(relinked[0].as_text().lines().count(), 1, "a line break in a link starts no line");
     }
 }

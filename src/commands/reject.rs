@@ -1,6 +1,6 @@
 //! `folio reject`: resolves pending annotations without applying them.
 
-use super::{printable, Run, Selection};
+use super::{printable_line, Run, Selection};
 use crate::accept::resolve;
 use crate::sidecar::{Decision, Sidecar};
 use std::path::Path;
@@ -17,7 +17,7 @@ pub fn run(file: &Path, selection: &Selection, run: Run) -> anyhow::Result<()> {
 
     if run == Run::Dry {
         for &index in &indices {
-            println!("  would reject {}", printable(&sidecar.annotations[index].id));
+            println!("  would reject {}", printable_line(&sidecar.annotations[index].id));
         }
         return Ok(());
     }

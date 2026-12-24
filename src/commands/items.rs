@@ -1,6 +1,6 @@
 //! `folio items`: the open items of files or of a set.
 
-use super::{printable, Format};
+use super::{printable_line, Format};
 use crate::file;
 use crate::location::canonical;
 use crate::set;
@@ -76,13 +76,13 @@ pub fn run(named: &[PathBuf], set_name: Option<&str>, tag: Option<&str>, format:
 
 /// The item as lines for a person, safe to print.
 fn as_text(Found { file, item }: &Found) -> String {
-    let mut lines = vec![format!("{:<11} {}:{}  {}", item.tag, file.display(), item.line, item.text)];
+    let mut lines = vec![printable_line(&format!("{:<11} {}:{}  {}", item.tag, file.display(), item.line, item.text))];
     for (label, value) in [("url", &item.url), ("link", &item.folio), ("note", &item.note)] {
         if let Some(value) = value {
-            lines.push(format!("{:<11} {}: {}", "", label, value));
+            lines.push(printable_line(&format!("{:<11} {}: {}", "", label, value)));
         }
     }
-    printable(&lines.join("\n"))
+    lines.join("\n")
 }
 
 #[cfg(test)]
