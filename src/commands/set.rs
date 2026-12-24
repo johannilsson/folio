@@ -82,12 +82,12 @@ pub fn show(name: &str) -> anyhow::Result<()> {
     }
     for folder in &loaded.folders {
         let count = set::folder_files(folder).len();
-        let path = printable_line(&folder.path.display().to_string());
+        let shown = printable_line(&format!("{}  {}", folder.id, folder.path.display()));
         if folder.references.is_empty() {
-            println!("{}  {}  (folder, {} files)", folder.id, path, count);
+            println!("{shown}  (folder, {count} files)");
         } else {
             let refs = set::reference_files(folder).len();
-            println!("{}  {}  (folder, {} files, {} references)", folder.id, path, count, refs);
+            println!("{shown}  (folder, {count} files, {refs} references)");
         }
     }
     Ok(())
@@ -156,7 +156,7 @@ pub fn list_files(name: &str, format: Format) -> anyhow::Result<()> {
 ///
 /// When `folder` is not in the set, an extension is not valid, or the set cannot be read or written.
 pub fn references(name: &str, folder: &Path, add: &[String], remove: &[String]) -> anyhow::Result<()> {
-    println!("{}", set::change_references(name, folder, add, remove)?.join(","));
+    println!("{}", printable_line(&set::change_references(name, folder, add, remove)?.join(",")));
     Ok(())
 }
 

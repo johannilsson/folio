@@ -1,6 +1,6 @@
 //! `folio review`: the pending annotations of a file.
 
-use super::printable;
+use super::{printable, printable_line};
 use crate::file;
 use crate::sidecar::{Annotation, AnnotationKind, AnnotationSource, Sidecar};
 use serde_json::json;
@@ -68,7 +68,7 @@ fn as_text(file: &Path, pending: &[&Annotation]) -> String {
 
     for ann in pending {
         let author_str = format!("{}/{}", ann.source, ann.author);
-        lines.push(format!("  {}  {}   {}", ann.id, ann.kind, author_str));
+        lines.push(printable_line(&format!("  {}  {}   {}", ann.id, ann.kind, author_str)));
 
         match ann.kind {
             AnnotationKind::Replace => {
@@ -137,7 +137,7 @@ mod tests {
         s.annotations.truncate(1);
         let ann = &mut s.annotations[0];
         ann.id = evil("id");
-        ann.author = evil("author");
+        ann.author = evil("author\n");
         ann.context_before = evil("before");
         ann.target = Some(evil("target"));
         ann.replacement = Some(evil("replacement"));
@@ -153,7 +153,8 @@ mod tests {
         for (kind, field) in shown {
             s.annotations[0].kind = kind;
             let text = as_text(Path::new("a.md"), &pending(&s, None, None));
-            for field in ["id", "author", "comment", field] {
+            assert!(text.contains("author\u{fffd}\u{fffd}]0"), "an author stays on the line: {text:?}");
+            for field in ["id", "comment", field] {
                 assert!(text.contains(&format!("{field}\u{fffd}]0;title\u{fffd}")), "{field} in {text:?}");
             }
             assert!(!text.contains(['\u{1b}', '\u{7}']), "{text:?}");

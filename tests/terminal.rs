@@ -104,8 +104,14 @@ fn a_page_cannot_send_escape_sequences() {
 fn a_set_cannot_send_escape_sequences() {
     let repo = Repo::new("set");
     let tag = json!({ "name": "waiting", "label": format!("Waiting{EVIL}"), "color": "orange" });
-    repo.write("config/sets/s.json", &json!({ "version": 2, "files": [], "tags": [tag] }).to_string());
+    let folder = |id: &str, extension: &str| json!({ "id": id, "path": repo.0, "references": [extension] });
+    let write =
+        |folder| repo.write("config/sets/s.json", &json!({ "version": 2, "files": [], "folders": [folder], "tags": [tag] }).to_string());
+    write(folder(&format!("id{EVIL}"), "pdf"));
     repo.prints_it_harmless(&["set", "tags", "s"]);
+    repo.prints_it_harmless(&["set", "list", "s"]);
+    write(folder("id", &format!("pdf{EVIL}")));
+    repo.prints_it_harmless(&["set", "references", "s", "."]);
 }
 
 /// Windows has no such file names.
