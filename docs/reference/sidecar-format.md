@@ -127,7 +127,7 @@ Proposes substituting one phrase for another. Both `target` and `replacement` ar
 }
 ```
 
-**Accept:** finds `context_before + target` in the source, replaces `target` with `replacement`.
+**Accept:** finds `context_before + target` in the source, replaces `target` with `replacement`. Without a `replacement` it is refused.
 **Reject:** no source change. Entry marked `resolved: true, resolved_as: "rejected"`.
 
 ---
@@ -164,7 +164,7 @@ Proposes inserting new text after a context anchor. `target` is null. `replaceme
 }
 ```
 
-**Accept:** finds `context_before` in the source, inserts `replacement` immediately after it.
+**Accept:** finds `context_before` in the source, inserts `replacement` immediately after it. Without a `replacement` it is refused.
 **Reject:** no source change.
 
 ---

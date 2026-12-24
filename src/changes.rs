@@ -3,65 +3,79 @@
 //! `cursor` of its last answer and gets only what is newer. The times are the ones the
 //! sidecar already holds (`created`, `resolved_at`), so nothing new is stored.
 
-use crate::sidecar::{now_iso8601, Annotation, AnnotationKind, AnnotationSource, ResolvedAs, Sidecar};
+use crate::sidecar::{now_iso8601, AnnotationKind, AnnotationSource, ResolvedAs, Sidecar};
 use serde::Serialize;
 
-#[derive(Debug, Serialize, PartialEq)]
-#[serde(rename_all = "snake_case")]
-pub enum ChangeKind {
-    NewAnnotation,
-    NewReply,
-    Resolved,
-}
-
+/// One thing that happened on a sidecar.
 #[derive(Debug, Serialize)]
-pub struct Change {
-    pub change: ChangeKind,
-    /// The annotation's id (for a reply, the annotation it is on).
-    pub id: String,
-    /// When it happened.
-    pub time: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub reply_id: Option<String>,
-    /// Who wrote the annotation or the reply. Not given for a resolution: none is recorded.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub author: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub source: Option<AnnotationSource>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub kind: Option<AnnotationKind>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub target: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub replacement: Option<String>,
-    /// The comment of a new annotation, or the body of a new reply.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub text: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub resolved_as: Option<ResolvedAs>,
+#[serde(tag = "change", rename_all = "snake_case")]
+pub enum Change {
+    /// An annotation was written.
+    NewAnnotation {
+        /// The annotation.
+        id: String,
+        /// When.
+        time: String,
+        /// Who wrote it.
+        author: String,
+        /// Where it came from.
+        source: AnnotationSource,
+        /// What it asks for.
+        kind: AnnotationKind,
+        /// The text it is about.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        target: Option<String>,
+        /// The text it suggests.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        replacement: Option<String>,
+        /// Its comment.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        text: Option<String>,
+    },
+    /// Someone replied on an annotation's thread.
+    NewReply {
+        /// The annotation.
+        id: String,
+        /// When.
+        time: String,
+        /// The reply.
+        reply_id: String,
+        /// Who wrote it.
+        author: String,
+        /// Where it came from.
+        source: AnnotationSource,
+        /// What it says.
+        text: String,
+    },
+    /// An annotation was accepted, rejected or dismissed. Who did is not recorded.
+    Resolved {
+        /// The annotation.
+        id: String,
+        /// When.
+        time: String,
+        /// How, when the sidecar says.
+        #[serde(skip_serializing_if = "Option::is_none")]
+        resolved_as: Option<ResolvedAs>,
+    },
 }
 
+impl Change {
+    /// When it happened.
+    #[must_use]
+    pub fn time(&self) -> &str {
+        match self {
+            Self::NewAnnotation { time, .. } | Self::NewReply { time, .. } | Self::Resolved { time, .. } => time,
+        }
+    }
+}
+
+/// The answer to `folio changes`: what happened, and where to go on from.
 #[derive(Debug, Serialize)]
 pub struct Changes {
     /// Pass this as `since` next time.
     pub cursor: String,
+    /// Oldest first.
     pub changes: Vec<Change>,
-}
-
-fn change(kind: ChangeKind, annotation: &Annotation, time: &str) -> Change {
-    Change {
-        change: kind,
-        id: annotation.id.clone(),
-        time: time.to_string(),
-        reply_id: None,
-        author: None,
-        source: None,
-        kind: None,
-        target: None,
-        replacement: None,
-        text: None,
-        resolved_as: None,
-    }
 }
 
 /// The changes at or after `since` (all of them when it is `None`), oldest first. `since` is
@@ -69,6 +83,7 @@ fn change(kind: ChangeKind, annotation: &Annotation, time: &str) -> Change {
 /// that sees one twice recognises it by `id`, `reply_id` and `change`. New annotations and
 /// replies written by `exclude_author` are left out; resolutions are always given, since
 /// the sidecar does not say who resolved.
+#[must_use]
 pub fn since(sidecar: &Sidecar, since: Option<&str>, exclude_author: Option<&str>) -> Vec<Change> {
     let newer = |time: &str| since.is_none_or(|s| to_the_second(time) >= to_the_second(s));
     let wanted = |author: &str| exclude_author.is_none_or(|x| author != x);
@@ -79,35 +94,37 @@ pub fn since(sidecar: &Sidecar, since: Option<&str>, exclude_author: Option<&str
             continue;
         }
         if newer(&a.created) && wanted(&a.author) {
-            out.push(Change {
-                author: Some(a.author.clone()),
-                source: Some(a.source.clone()),
-                kind: Some(a.kind.clone()),
+            out.push(Change::NewAnnotation {
+                id: a.id.clone(),
+                time: a.created.clone(),
+                author: a.author.clone(),
+                source: a.source,
+                kind: a.kind,
                 target: a.target.clone(),
                 replacement: a.replacement.clone(),
                 text: a.comment.clone(),
-                ..change(ChangeKind::NewAnnotation, a, &a.created)
             });
         }
         for r in &a.replies {
             if newer(&r.created) && wanted(&r.author) {
-                out.push(Change {
-                    reply_id: Some(r.id.clone()),
-                    author: Some(r.author.clone()),
-                    source: Some(r.source.clone()),
-                    text: Some(r.body.clone()),
-                    ..change(ChangeKind::NewReply, a, &r.created)
+                out.push(Change::NewReply {
+                    id: a.id.clone(),
+                    time: r.created.clone(),
+                    reply_id: r.id.clone(),
+                    author: r.author.clone(),
+                    source: r.source,
+                    text: r.body.clone(),
                 });
             }
         }
         if let (true, Some(at)) = (a.resolved, &a.resolved_at) {
             if newer(at) {
-                out.push(Change { resolved_as: a.resolved_as, ..change(ChangeKind::Resolved, a, at) });
+                out.push(Change::Resolved { id: a.id.clone(), time: at.clone(), resolved_as: a.resolved_as });
             }
         }
     }
     // Stable, so changes in the same second stay in file order.
-    out.sort_by(|a, b| to_the_second(&a.time).cmp(to_the_second(&b.time)));
+    out.sort_by(|a, b| to_the_second(a.time()).cmp(to_the_second(b.time())));
     out
 }
 
@@ -120,6 +137,10 @@ fn to_the_second(time: &str) -> &str {
 /// `since` with the cursor to ask with next time: the time of this call. A `since` that is not a
 /// UTC time is refused: the times are compared as text, so `10:00:00+02:00` would be read as
 /// `10:00:00Z` and `yesterday` would quietly give nothing.
+///
+/// # Errors
+///
+/// When `since_time` is not a UTC time.
 pub fn report(sidecar: &Sidecar, since_time: Option<&str>, exclude_author: Option<&str>) -> Result<Changes, String> {
     if let Some(s) = since_time.filter(|s| !is_utc_time(s)) {
         return Err(format!("since must be a UTC time like 2026-01-01T10:00:00Z (the `cursor` of the last call), not {s:?}"));
@@ -173,7 +194,11 @@ mod tests {
     fn keys(changes: &[Change]) -> Vec<String> {
         changes
             .iter()
-            .map(|c| format!("{}:{}", serde_json::to_value(&c.change).unwrap().as_str().unwrap(), c.reply_id.as_deref().unwrap_or(&c.id)))
+            .map(|change| match change {
+                Change::NewAnnotation { id, .. } => format!("new_annotation:{id}"),
+                Change::NewReply { reply_id, .. } => format!("new_reply:{reply_id}"),
+                Change::Resolved { id, .. } => format!("resolved:{id}"),
+            })
             .collect()
     }
 
@@ -197,9 +222,15 @@ mod tests {
     fn fractional_seconds_are_not_missed() {
         let mut s = sidecar();
         s.annotations[2].created = "2026-01-01T10:05:00.500Z".into();
-        assert_eq!(keys(&since(&s, Some("2026-01-01T10:05:00Z"), None)), ["new_reply:r1", "new_annotation:a3", "new_reply:r2", "resolved:a2"]);
+        assert_eq!(
+            keys(&since(&s, Some("2026-01-01T10:05:00Z"), None)),
+            ["new_reply:r1", "new_annotation:a3", "new_reply:r2", "resolved:a2"]
+        );
         s.annotations[2].created = "2026-01-01T10:06:30.250Z".into();
-        assert_eq!(keys(&since(&s, Some("2026-01-01T10:05:00Z"), None)), ["new_reply:r1", "new_reply:r2", "new_annotation:a3", "resolved:a2"]);
+        assert_eq!(
+            keys(&since(&s, Some("2026-01-01T10:05:00Z"), None)),
+            ["new_reply:r1", "new_reply:r2", "new_annotation:a3", "resolved:a2"]
+        );
     }
 
     #[test]
@@ -222,6 +253,9 @@ mod tests {
     fn a_change_says_what_it_is() {
         let all = since(&sidecar(), None, None);
         let json = serde_json::to_value(&all).unwrap();
+        for (change, kind) in [(0, "new_annotation"), (3, "new_reply"), (5, "resolved")] {
+            assert_eq!(json[change]["change"], kind);
+        }
         assert_eq!(json[0]["kind"], "comment");
         assert_eq!(json[0]["text"], "hm");
         assert_eq!(json[1]["replacement"], "z");
@@ -268,8 +302,16 @@ mod tests {
         for ok in ["2026-01-01", "2026-01-01T10:00:00Z", "2026-01-01T10:00:00.500Z"] {
             assert!(report(&sidecar(), Some(ok), None).is_ok(), "{ok}");
         }
-        for bad in ["yesterday", "2026-01-01T10:00:00+02:00", "2026-01-01T10:00:00", "2026-01-01 10:00:00Z", "2026-01-01T10:00:00.Z", "2026-1-1", "2026-01-01T10:00Z"] {
-            let err = report(&sidecar(), Some(bad), None).err().unwrap_or_else(|| panic!("{bad} was taken"));
+        for bad in [
+            "yesterday",
+            "2026-01-01T10:00:00+02:00",
+            "2026-01-01T10:00:00",
+            "2026-01-01 10:00:00Z",
+            "2026-01-01T10:00:00.Z",
+            "2026-1-1",
+            "2026-01-01T10:00Z",
+        ] {
+            let err = report(&sidecar(), Some(bad), None).expect_err(bad);
             assert!(err.contains(bad), "{err}");
         }
         assert!(report(&sidecar(), None, None).is_ok());

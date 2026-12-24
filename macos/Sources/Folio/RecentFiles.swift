@@ -61,7 +61,10 @@ enum RecentFiles {
         let files = Array(files.prefix(limit))
         loaded = (location?.path, files)
         guard let location, let data = try? JSONEncoder().encode(Stored(files: files.map(\.path))) else { return }
-        try? FileManager.default.createDirectory(at: location.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try? FileManager.default.createDirectory(
+            at: location.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
         try? data.write(to: location, options: .atomic)
     }
 }

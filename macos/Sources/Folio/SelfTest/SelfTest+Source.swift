@@ -8,7 +8,9 @@ extension SelfTest {
     func sourceEditingChecks() async {
         replaceSidecar([])
         replaceFile(fixture)
-        _ = await until { self.previewText.contains("The last paragraph.") && self.controller.currentStore.annotations.isEmpty }
+        _ = await until {
+            self.previewText.contains("The last paragraph.") && self.controller.currentStore.annotations.isEmpty
+        }
         if controller.commentsOn {
             send("toggleComments:")
             _ = await until { !self.controller.commentsOn && self.controller.scrollHost.paneWidth == 0 }
@@ -17,12 +19,17 @@ extension SelfTest {
         // The View menu switches to the source editor.
         send("toggleSource:")
         await check("the source editor opens from the menu and the toolbar follows") {
-            let shown = await self.until { self.controller.sourceOn && !self.sourceView.isHidden && self.sourceView.window != nil && self.previewView.isHidden }
+            let shown = await self.until {
+                self.controller.sourceOn && !self.sourceView.isHidden && self.sourceView.window != nil
+                    && self.previewView.isHidden
+            }
             return shown && self.sourceText.contains("The last paragraph.")
         }
         await check("the source text starts close under the title bar") {
             guard let layout = self.sourceView.textView.layoutManager else { return false }
-            let top = layout.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil).minY + self.sourceView.textView.textContainerOrigin.y
+            let top =
+                layout.lineFragmentRect(forGlyphAt: 0, effectiveRange: nil).minY
+                + self.sourceView.textView.textContainerOrigin.y
             return top < 40
         }
         await check("the source is highlighted: a heading is heavier than the text") {
@@ -57,7 +64,9 @@ extension SelfTest {
         await check("paste restores the document") {
             await self.until { self.sourceText.contains("The last paragraph.") }
         }
-        await check("the restored document is on disk") { await self.until { self.disk().contains("The last paragraph.") } }
+        await check("the restored document is on disk") {
+            await self.until { self.disk().contains("The last paragraph.") }
+        }
 
         // ⌘B and ⌘I wrap the selection in the markdown marks, and unwrap it again.
         await sourceFormattingChecks()
@@ -68,8 +77,9 @@ extension SelfTest {
         await check("the comments pane slides open") { await self.until { self.controller.scrollHost.paneWidth > 300 } }
         // Closing and opening again, sampling the width on the way: it passes through in-between values.
         await check("the comments pane animates when it closes and opens, rather than jumping") {
-            // Samples until the pane has settled (or 2 s), so a slow runner delays the samples instead of missing the animation.
-            @MainActor func sampleWidths(until settled: @escaping (Double) -> Bool) async -> [Double] {
+            // Samples until the pane has settled (or 2 s), so a slow runner delays the samples instead of missing the
+            // animation.
+            @MainActor func sampleWidths(until settled: (Double) -> Bool) async -> [Double] {
                 var widths: [Double] = []
                 let deadline = Date().addingTimeInterval(2)
                 while Date() < deadline {
@@ -88,7 +98,9 @@ extension SelfTest {
             if !ok { print("pane widths closing \(closing), opening \(opening)") }
             return ok
         }
-        await check("the toolbar follows the pane after the animation test") { await self.until { self.controller.commentsOn } }
+        await check("the toolbar follows the pane after the animation test") {
+            await self.until { self.controller.commentsOn }
+        }
         let replaceCLI = cli([
             "annotate", name, "--kind", "replace",
             "--context-before", "Natural wine is made with ", "--target", "minimal intervention",
@@ -106,8 +118,14 @@ extension SelfTest {
             await self.until {
                 let text = self.sourceText as NSString
                 let range = text.range(of: "minimal intervention")
-                guard range.location != NSNotFound, let layout = self.sourceView.textView.layoutManager else { return false }
-                let strike = layout.temporaryAttribute(.strikethroughStyle, atCharacterIndex: range.location, effectiveRange: nil)
+                guard range.location != NSNotFound, let layout = self.sourceView.textView.layoutManager else {
+                    return false
+                }
+                let strike = layout.temporaryAttribute(
+                    .strikethroughStyle,
+                    atCharacterIndex: range.location,
+                    effectiveRange: nil
+                )
                 return strike != nil
             }
         }
@@ -118,19 +136,24 @@ extension SelfTest {
         // An agent replies to an existing annotation by rewriting the sidecar (temp file, rename).
         let sidecarURL = controller.files.sidecar
         if let data = try? Data(contentsOf: sidecarURL),
-           var obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-           var anns = obj["annotations"] as? [[String: Any]], !anns.isEmpty {
-            anns[0]["replies"] = [[
-                "id": "reply-selftest", "author": "agent", "source": "agent",
-                "body": "Reply from the agent", "created": "2026-01-02T00:00:00Z",
-            ]]
+            var obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+            var anns = obj["annotations"] as? [[String: Any]], !anns.isEmpty
+        {
+            anns[0]["replies"] = [
+                [
+                    "id": "reply-selftest", "author": "agent", "source": "agent",
+                    "body": "Reply from the agent", "created": "2026-01-02T00:00:00Z",
+                ]
+            ]
             obj["annotations"] = anns
             let tmp = sidecarURL.deletingLastPathComponent().appendingPathComponent("incoming-sidecar.tmp")
             try? JSONSerialization.data(withJSONObject: obj).write(to: tmp)
             _ = try? FileManager.default.replaceItemAt(sidecarURL, withItemAt: tmp)
         }
         await check("an agent's reply to an existing annotation appears without a reload") {
-            await self.until(seconds: 8) { self.pane.cards.values.first?.annotation.replies?.first?.body == "Reply from the agent" }
+            await self.until(seconds: 8) {
+                self.pane.cards.values.first?.annotation.replies?.first?.body == "Reply from the agent"
+            }
         }
 
         // Accept in source mode: Rust patches the file, and the source follows it.
@@ -183,9 +206,13 @@ extension SelfTest {
         }
         send("toggleSource:")
         await check("the card is visible in the comments pane after switching to the source view") {
-            await self.until(seconds: 8) { self.controller.sourceOn && self.visibleCards().count == 1 && self.pane.anchorsKnown }
+            await self.until(seconds: 8) {
+                self.controller.sourceOn && self.visibleCards().count == 1 && self.pane.anchorsKnown
+            }
         }
-        if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] { await snapshot("\(base)-source-after-preview.png") }
+        if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] {
+            await snapshot("\(base)-source-after-preview.png")
+        }
         send("toggleSource:")
         _ = await until(seconds: 8) { !self.controller.sourceOn && self.pane.anchorsKnown }
 
@@ -211,14 +238,20 @@ extension SelfTest {
         func runGit(_ arguments: [String]) -> Bool {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: git)
-            process.arguments = ["-C", folder.path, "-c", "user.name=Folio", "-c", "user.email=selftest@folio.invalid", "-c", "commit.gpgsign=false"] + arguments
+            process.arguments =
+                [
+                    "-C", folder.path, "-c", "user.name=Folio", "-c", "user.email=selftest@folio.invalid", "-c",
+                    "commit.gpgsign=false",
+                ]
+                + arguments
             process.standardOutput = FileHandle.nullDevice
             process.standardError = FileHandle.nullDevice
             guard (try? process.run()) != nil else { return false }
             process.waitUntilExit()
             return process.terminationStatus == 0
         }
-        let committed = (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil
+        let committed =
+            (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil
             && (try? "# Changes\n\nOne.\n\nTwo.\n".write(to: file, atomically: true, encoding: .utf8)) != nil
             && runGit(["init", "-q"]) && runGit(["add", "changes.md"]) && runGit(["commit", "-q", "-m", "start"])
         guard committed, let window = await app.openForSelfTest(file) else {
@@ -228,7 +261,8 @@ extension SelfTest {
         window.setMode(.source)
         let source = window.scrollHost.source
         await check("a file as committed has no change marks") {
-            await self.until { window.sourceOn && source.textView.string.contains("Two.") } && source.changes.changes.isEmpty
+            await self.until { window.sourceOn && source.textView.string.contains("Two.") }
+                && source.changes.changes.isEmpty
         }
         source.textView.insertText("A new line.\n", replacementRange: NSRange(location: 0, length: 0))
         await check("a line typed is marked added") {
@@ -261,30 +295,50 @@ extension SelfTest {
         controller.window?.makeFirstResponder(textView)
 
         for args in [
-            ["--kind", "comment", "--context-before", "Natural wine is made with ", "--target", "no additives", "--comment", "Sourced?"],
-            ["--kind", "replace", "--context-before", "in both the ", "--target", "orchard", "--replacement", "vineyard"],
+            [
+                "--kind", "comment", "--context-before", "Natural wine is made with ", "--target", "no additives",
+                "--comment", "Sourced?",
+            ],
+            [
+                "--kind", "replace", "--context-before", "in both the ", "--target", "orchard", "--replacement",
+                "vineyard",
+            ],
             ["--kind", "delete", "--context-before", "orchard and the ", "--target", "cave"],
             ["--kind", "highlight", "--context-before", "The last ", "--target", "paragraph"],
             ["--kind", "insert", "--context-before", "The last paragraph", "--replacement", " (end)"],
         ] { _ = cli(["annotate", name] + args + ["--author", "agent", "--source", "agent"]) }
         await check("every kind of annotation is anchored in the source, with a card in the pane") {
-            await self.until(seconds: 10) { self.visibleCards().count == 5 && self.sourceView.ranges.count == 5 && self.pane.anchors.count == 5 }
+            await self.until(seconds: 10) {
+                self.visibleCards().count == 5 && self.sourceView.ranges.count == 5 && self.pane.anchors.count == 5
+            }
         }
 
         func attribute(_ key: NSAttributedString.Key, at index: Int) -> Any? {
             textView.layoutManager?.temporaryAttribute(key, atCharacterIndex: index, effectiveRange: nil)
         }
         func range(of kind: String) -> NSRange? {
-            guard let annotation = self.controller.currentStore.pending.first(where: { $0.kind == AnnotationKind(name: kind) }) else { return nil }
+            guard
+                let annotation = self.controller.currentStore.pending.first(where: {
+                    $0.kind == AnnotationKind(name: kind)
+                })
+            else {
+                return nil
+            }
             return self.sourceView.ranges[annotation.id]
         }
-        await check("comments and highlights are tinted, replaced and deleted text struck through, a deletion underlined too") {
+        await check(
+            "comments and highlights are tinted, replaced and deleted text struck through, a deletion underlined too"
+        ) {
             guard let comment = range(of: "comment"), let highlight = range(of: "highlight"),
-                  let replace = range(of: "replace"), let delete = range(of: "delete") else { return false }
-            return attribute(.backgroundColor, at: comment.location) != nil && attribute(.strikethroughStyle, at: comment.location) == nil
+                let replace = range(of: "replace"), let delete = range(of: "delete")
+            else { return false }
+            return attribute(.backgroundColor, at: comment.location) != nil
+                && attribute(.strikethroughStyle, at: comment.location) == nil
                 && attribute(.backgroundColor, at: highlight.location) != nil
-                && attribute(.strikethroughStyle, at: replace.location) != nil && attribute(.underlineStyle, at: replace.location) == nil
-                && attribute(.strikethroughStyle, at: delete.location) != nil && attribute(.underlineStyle, at: delete.location) != nil
+                && attribute(.strikethroughStyle, at: replace.location) != nil
+                && attribute(.underlineStyle, at: replace.location) == nil
+                && attribute(.strikethroughStyle, at: delete.location) != nil
+                && attribute(.underlineStyle, at: delete.location) != nil
         }
         await check("an insertion is marked at its place") {
             guard let insert = range(of: "insert") else { return false }
@@ -295,11 +349,18 @@ extension SelfTest {
             let shown = textView.suggestions.map { "\($0.at):\($0.text)" }
             return shown.contains("\(replace.upperBound):vineyard") && shown.contains("\(insert.location): (end)")
         }
-        if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] { await snapshot("\(base)-source-suggestions.png") }
+        if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] {
+            await snapshot("\(base)-source-suggestions.png")
+        }
         await check("each range is the text the annotation is about") {
             let text = self.sourceText as NSString
-            guard let comment = range(of: "comment"), let delete = range(of: "delete"), let highlight = range(of: "highlight") else { return false }
-            return text.substring(with: comment) == "no additives" && text.substring(with: delete) == "cave" && text.substring(with: highlight) == "paragraph"
+            guard let comment = range(of: "comment"), let delete = range(of: "delete"),
+                let highlight = range(of: "highlight")
+            else {
+                return false
+            }
+            return text.substring(with: comment) == "no additives" && text.substring(with: delete) == "cave"
+                && text.substring(with: highlight) == "paragraph"
         }
 
         // Typing earlier in the text moves the annotations with the words they are about.
@@ -394,6 +455,34 @@ extension SelfTest {
         }
         replaceFile(sourceText)
 
+        // Accept saves the typing first. When that has to ask, nothing is accepted: neither answer loses it.
+        replaceFile("# Save first\n\nA word to change.\n")
+        var unsaved = commentJSON("unsaved", before: "A ", target: "word")
+        unsaved["kind"] = "replace"
+        unsaved["replacement"] = "phrase"
+        replaceSidecar([unsaved])
+        _ = await until(seconds: 8) { self.sourceView.ranges["unsaved"] != nil && self.pane.cards["unsaved"] != nil }
+        textView.insertText("TYPED ", replacementRange: NSRange(location: 0, length: 0))
+        let agentsText = "# Save first\n\nA word to change, says an agent.\n"
+        replaceFile(agentsText)
+        press("accept", inCardOf: "unsaved")
+        await check("Accept with typing that cannot be saved asks which to keep, and accepts nothing") {
+            await self.until(seconds: 3) { self.controller.window?.attachedSheet != nil }
+                && self.disk() == agentsText && self.controller.currentStore.annotation("unsaved")?.resolved == false
+        }
+        pressSheetButton("Keep Mine")
+        _ = await until { self.disk().hasPrefix("TYPED") && self.controller.window?.attachedSheet == nil }
+        press("accept", inCardOf: "unsaved")
+        await check("and after the answer the suggestion can be accepted") {
+            await self.until {
+                self.disk() == "TYPED # Save first\n\nA phrase to change.\n"
+                    && self.controller.currentStore.annotation("unsaved")?.resolved == true
+            }
+        }
+        replaceSidecar([])
+        replaceFile("# Replaced again\n")
+        _ = await until(seconds: 8) { self.sourceText == "# Replaced again\n" }
+
         await check("the line numbers count the lines of the file") {
             let newlines = self.sourceText.filter { $0 == "\n" }.count
             return self.sourceView.lineStartsForTest.count == newlines + 1
@@ -442,7 +531,9 @@ extension SelfTest {
         try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file.path)
         replaceFile("# Changed while the save failed\n")
         try? await Task.sleep(nanoseconds: 1_500_000_000)
-        await check("a change to the file does not replace typing whose save failed") { self.sourceText.hasPrefix("UNWRITTEN") }
+        await check("a change to the file does not replace typing whose save failed") {
+            self.sourceText.hasPrefix("UNWRITTEN")
+        }
         await check("the next save asks about the change, and Keep Mine writes the typing") {
             guard !self.sourceView.flushSave(), self.controller.window?.attachedSheet != nil else { return false }
             self.pressSheetButton("Keep Mine")
@@ -454,22 +545,41 @@ extension SelfTest {
         replaceSidecar([])
         replaceFile("# Wrap\n\nThe last paragraph.\n\nThe text after it.\n")
         _ = await until { self.sourceText.contains("The text after it.") }
-        _ = cli(["annotate", name, "--kind", "replace", "--context-before", "The last ", "--target", "paragraph",
-                 "--replacement", String(repeating: "wrapping suggestion ", count: 20), "--author", "agent", "--source", "agent"])
+        _ = cli([
+            "annotate", name, "--kind", "replace", "--context-before", "The last ", "--target", "paragraph",
+            "--replacement", String(repeating: "wrapping suggestion ", count: 20), "--author", "agent", "--source",
+            "agent",
+        ])
         await check("a long suggestion in the source wraps on its line's baseline and pushes the text after it down") {
             await self.until {
                 guard let suggestion = textView.suggestions.first, let box = textView.box(for: suggestion),
-                      let layout = textView.layoutManager else { return false }
+                    let layout = textView.layoutManager
+                else { return false }
                 let at = layout.glyphIndexForCharacter(at: max(0, suggestion.at - 1))
-                let line = layout.lineFragmentRect(forGlyphAt: at, effectiveRange: nil).offsetBy(dx: 0, dy: textView.textContainerOrigin.y)
-                let next = NSMaxRange(layout.glyphRange(forCharacterRange: (textView.string as NSString).lineRange(for: NSRange(location: suggestion.at, length: 0)),
-                                                        actualCharacterRange: nil))
-                let below = next < layout.numberOfGlyphs
-                    ? layout.lineFragmentRect(forGlyphAt: next, effectiveRange: nil).minY + textView.textContainerOrigin.y : .greatestFiniteMagnitude
-                return abs(box.minY - line.minY) < 0.5 && box.height > 2 * 22 && box.maxX <= textView.bounds.maxX + 2 && below >= box.maxY
+                let line = layout.lineFragmentRect(forGlyphAt: at, effectiveRange: nil).offsetBy(
+                    dx: 0,
+                    dy: textView.textContainerOrigin.y
+                )
+                let next = NSMaxRange(
+                    layout.glyphRange(
+                        forCharacterRange: (textView.string as NSString).lineRange(
+                            for: NSRange(location: suggestion.at, length: 0)
+                        ),
+                        actualCharacterRange: nil
+                    )
+                )
+                let below =
+                    next < layout.numberOfGlyphs
+                    ? layout.lineFragmentRect(forGlyphAt: next, effectiveRange: nil).minY
+                        + textView.textContainerOrigin.y
+                    : .greatestFiniteMagnitude
+                return abs(box.minY - line.minY) < 0.5 && box.height > 2 * 22 && box.maxX <= textView.bounds.maxX + 2
+                    && below >= box.maxY
             }
         }
-        if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] { await snapshot("\(base)-source-wrap.png") }
+        if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] {
+            await snapshot("\(base)-source-wrap.png")
+        }
         replaceFile(saved)
 
         replaceSidecar([])
@@ -499,7 +609,8 @@ extension SelfTest {
         let italic = keyEvent("i", .command, code: 34)
         await check("⌘I with nothing selected puts a pair of marks down with the caret between") {
             let handled = textView.performKeyEquivalent(with: italic)
-            return handled && textView.string.hasPrefix("**") && textView.selectedRange() == NSRange(location: 1, length: 0)
+            return handled && textView.string.hasPrefix("**")
+                && textView.selectedRange() == NSRange(location: 1, length: 0)
         }
         textView.insertText("", replacementRange: NSRange(location: 0, length: 2))
         await check("the text is as it was after the formatting checks") { textView.string == original }

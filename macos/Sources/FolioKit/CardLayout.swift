@@ -26,14 +26,17 @@ public enum CardLayout {
         }
     }
 
+    /// Cards in document order: where the top of each goes, by its index in the cards that were given.
+    public typealias Placed = [(index: Int, top: CGFloat)]
+
     /// Stacks `cards` in document order, each at its anchor's top minus 4, pushed down to 6 below
     /// the one above when it would overlap. One not found in the document is parked at `end`, after
     /// the text. Returns each card's index in `cards` with its top, in document order, and how far
     /// down they reach.
-    public static func stack(_ cards: [Card], end: CGFloat) -> (placed: [(index: Int, top: CGFloat)], extent: CGFloat) {
+    public static func stack(_ cards: [Card], end: CGFloat) -> (placed: Placed, extent: CGFloat) {
         let gap: CGFloat = 6
         let order = { (index: Int) in cards[index].anchor?.order ?? Int.max }
-        var placed: [(index: Int, top: CGFloat)] = []
+        var placed: Placed = []
         var minTop: CGFloat = 0
         for index in cards.indices.sorted(by: { order($0) < order($1) }) {
             let top = max((cards[index].anchor?.top ?? end) - 4, minTop)
@@ -78,22 +81,34 @@ public enum CardLayout {
         }
     }
 
+    /// Where the inline cards go, and the room the text leaves for them.
+    public struct Inline {
+        /// Each card's top.
+        public let placed: Placed
+        /// The room to leave after each row, by `Row.end`.
+        public let room: [Int: CGFloat]
+        /// How far down the cards reach.
+        public let extent: CGFloat
+    }
+
     /// Puts `cards` under their rows: 8 below the row's text, stacked 6 apart in document order, and
     /// the text after the row starts 14 below the last of them. One not found in the document is
     /// parked after `end`. The room above a row's cards and below them is scaled by the most present of
-    /// them, and the gap after a card by its own presence. Returns each card's index in `cards` with its
-    /// top, in document order, the room to leave after each row (by `Row.end`), and how far down the cards reach.
-    public static func inline(_ cards: [InlineCard], end: CGFloat)
-        -> (placed: [(index: Int, top: CGFloat)], room: [Int: CGFloat], extent: CGFloat) {
-        let gap: CGFloat = 6, above: CGFloat = 8, below: CGFloat = 14
+    /// them, and the gap after a card by its own presence.
+    public static func inline(_ cards: [InlineCard], end: CGFloat) -> Inline {
+        let gap: CGFloat = 6
+        let above: CGFloat = 8
+        let below: CGFloat = 14
         let ordered = cards.indices.sorted { a, b in
             let (x, y) = (cards[a], cards[b])
             let (rowX, rowY) = (x.row?.end ?? Int.max, y.row?.end ?? Int.max)
             return rowX != rowY ? rowX < rowY : x.order < y.order
         }
         var presence: [Int: CGFloat] = [:]
-        for card in cards { presence[card.row?.end ?? Int.max] = max(presence[card.row?.end ?? Int.max] ?? 0, card.presence) }
-        var placed: [(index: Int, top: CGFloat)] = []
+        for card in cards {
+            presence[card.row?.end ?? Int.max] = max(presence[card.row?.end ?? Int.max] ?? 0, card.presence)
+        }
+        var placed: Placed = []
         var room: [Int: CGFloat] = [:]
         var extent: CGFloat = 0
         var row: Row?
@@ -116,21 +131,27 @@ public enum CardLayout {
             top += card.height + lastGap
         }
         close()
-        return (placed, room, extent)
+        return Inline(placed: placed, room: room, extent: extent)
     }
 
-    /// Where something floating of `width` × `height` goes for text from `top` to `bottom` that starts
+    /// Where something floating of `size` goes for text from `top` to `bottom` that starts
     /// at `left`: below `bottom`, or above `top` when it will not fit below but will fit above. Kept
     /// inside `visible` (also when it fits neither way, with the text at the bottom of the window) and
     /// inside the text column, `textWidth` wide.
-    public static func floatingOrigin(width: CGFloat, height: CGFloat, left: CGFloat, top: CGFloat, bottom: CGFloat,
-                                      visible: CGRect, textWidth: CGFloat) -> CGPoint {
-        let fitsBelow = visible.maxY - bottom >= height + 12
-        let fitsAbove = top - visible.minY > height + 12
-        var y = !fitsBelow && fitsAbove ? top - height - 6 : bottom + 6
-        y = min(y, visible.maxY - height - 8)
+    public static func floatingOrigin(
+        size: CGSize,
+        left: CGFloat,
+        top: CGFloat,
+        bottom: CGFloat,
+        visible: CGRect,
+        textWidth: CGFloat
+    ) -> CGPoint {
+        let fitsBelow = visible.maxY - bottom >= size.height + 12
+        let fitsAbove = top - visible.minY > size.height + 12
+        var y = !fitsBelow && fitsAbove ? top - size.height - 6 : bottom + 6
+        y = min(y, visible.maxY - size.height - 8)
         y = max(y, visible.minY + 8)
-        let maxX = max(8, textWidth - width - 8)
+        let maxX = max(8, textWidth - size.width - 8)
         return CGPoint(x: min(max(8, left), maxX), y: y)
     }
 
@@ -138,9 +159,15 @@ public enum CardLayout {
     /// with it `card`, its card, when both fit: `visible` is the part of the document on screen, kept
     /// `topMargin` and `bottomMargin` clear of its edges. Nothing moves when the span is already in view;
     /// when it is too tall, the top of the anchor wins.
-    public static func revealDelta(anchor: (top: CGFloat, bottom: CGFloat), card: (top: CGFloat, bottom: CGFloat)?,
-                                   visible: CGRect, topMargin: CGFloat, bottomMargin: CGFloat) -> CGFloat {
-        let upper = visible.minY + topMargin, lower = visible.maxY - bottomMargin
+    public static func revealDelta(
+        anchor: (top: CGFloat, bottom: CGFloat),
+        card: (top: CGFloat, bottom: CGFloat)?,
+        visible: CGRect,
+        topMargin: CGFloat,
+        bottomMargin: CGFloat
+    ) -> CGFloat {
+        let upper = visible.minY + topMargin
+        let lower = visible.maxY - bottomMargin
         var span = anchor
         if let card {
             let both = (top: min(anchor.top, card.top), bottom: max(anchor.bottom, card.bottom))
@@ -151,15 +178,22 @@ public enum CardLayout {
         return 0
     }
 
-    /// Where the Comment button of `width` × `height` goes for a selection whose first line runs from
+    /// Where the Comment button, of `size`, goes for a selection whose first line runs from
     /// `top` to `bottom`, between `left` and `right`: above it, centred, or below it when there is no
     /// room above, near the top of `visible`. Kept inside the text column, `textWidth` wide.
-    public static func adderOrigin(width: CGFloat, height: CGFloat, left: CGFloat, right: CGFloat, top: CGFloat, bottom: CGFloat,
-                                   visible: CGRect, textWidth: CGFloat) -> CGPoint {
+    public static func adderOrigin(
+        size: CGSize,
+        left: CGFloat,
+        right: CGFloat,
+        top: CGFloat,
+        bottom: CGFloat,
+        visible: CGRect,
+        textWidth: CGFloat
+    ) -> CGPoint {
         let centre = (left + right) / 2
-        let above = top - 8 - height
+        let above = top - 8 - size.height
         let y = above < visible.minY + 8 ? bottom + 8 : above
-        let x = min(max(8, centre - width / 2), max(8, textWidth - width - 8))
+        let x = min(max(8, centre - size.width / 2), max(8, textWidth - size.width - 8))
         return CGPoint(x: x, y: y)
     }
 

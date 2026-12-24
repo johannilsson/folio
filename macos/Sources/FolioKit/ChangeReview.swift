@@ -20,14 +20,17 @@ public enum ChangeReview {
     }
 
     /// The run the `caret` is in (or just after the end of), or else the next one after it; nil with no runs.
-    public static func atCaret(_ caret: Int, in changes: PreviewChanges, place: KeyPath<PreviewChanges.Run, NSRange>) -> PreviewChanges.Run? {
+    public static func atCaret(_ caret: Int, in changes: PreviewChanges, place: KeyPath<PreviewChanges.Run, NSRange>)
+        -> PreviewChanges.Run?
+    {
         changes.runs.first { NSLocationInRange(caret, $0[keyPath: place]) || caret == $0[keyPath: place].upperBound }
             ?? changes.step(from: nil, caret: caret, forward: true)
     }
 
     /// Go ▸ Next Change and Previous Change: the run to open next, from the last (or first) one open, or with none
     /// open from the `caret`; round the ends (`PreviewChanges.step`).
-    public static func step(_ changes: PreviewChanges, open: Set<Int>, caret: Int, forward: Bool) -> PreviewChanges.Run? {
+    public static func step(_ changes: PreviewChanges, open: Set<Int>, caret: Int, forward: Bool) -> PreviewChanges.Run?
+    {
         changes.step(from: forward ? open.max() : open.min(), caret: caret, forward: forward)
     }
 

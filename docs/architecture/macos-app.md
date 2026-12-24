@@ -2,7 +2,7 @@
 
 `macos/` is a SwiftPM package: AppKit windows, no server. The preview (`PreviewView`) and the source editor are native. `frontend/dist` is served at `folio://app/` to the hidden diagram page, the only web view. How to build and run it is in [development](../development.md).
 
-Where a new piece of Swift goes, and how it is tested: [where Swift code goes](app-layers.md).
+Where a new piece goes, who owns its state, and how it is tested: [where code goes](app-layers.md).
 
 ## Windows and documents
 
@@ -54,12 +54,12 @@ classDiagram
 
 What it may and may not hold:
 
-- It has no views, windows or app state.
+- It has no views, windows, files, clocks or threads. It has the types for state that has rules (`NavigationHistory`); the app keeps the values.
 - It may use AppKit types and produce styled attributed strings (fonts, system colours, the `folio…` attribute keys).
 - What is loaded or drawn (pictures, diagrams, code colours from the hidden page) stays in the app.
 - What the app uses from it is `public`.
 
-It also holds the process-level Rust calls (`mcpServe`, `appListen`, `mcpSnippets`, `connectMCP`). So the [layer rule](app-layers.md) is a convention inside FolioKit, not a package boundary: logic code does not call them.
+It also holds the process-level Rust calls (`mcpServe`, `appListen`, `mcpSnippets`, `connectMCP`). Logic code does not call them.
 
 ## The preview
 
@@ -76,7 +76,7 @@ See [the native preview](preview.md).
   - `TableScroller` keeps how far each table is scrolled. `TableContainer` gives a table's row room past the edge, moved left by that much, and `SourceLayoutManager` clips what it draws to the text.
   - `SourceTextView` scrolls a table on a sideways scroll over it, and to the caret when it moves past the edge.
 - It writes the file itself (debounced, `Document.writeFile`).
-- It reloads on outside changes unless there are unsaved edits. Then the save asks whether to keep the typing or the file.
+- It reloads on outside changes unless there are unsaved edits. Then the save asks whether to keep the typing or the file. Accepting and ticking an open item save first, and do nothing when that save has to ask or fails.
 - It anchors with `Rust.anchor(raw: true)` against its own text.
 - ⌘-click on a link follows it as a click in the preview would (`FolioWindowController.follow(source:)`). `SourceLinks` in FolioKit finds the link under the character: `[text](target)`, `[[page]]`, a web address. While ⌘ is held, the pointer is a hand over a link (`SourceTextView.mouseMoved`, `flagsChanged`).
 
@@ -85,7 +85,7 @@ See [the native preview](preview.md).
 In a file in a git repository, the gutter marks the lines that differ from the last commit, right of the line numbers: a green bar for lines added, a grey one (the label colour) for lines changed, and a short red dash between two lines where lines were taken out. The bars are 2 pt at half strength; the one that is hovered or open is at full strength, and open also 3 pt. A bar is drawn a line at a time with square ends, so that a run joins up, and two runs side by side have a 1 pt gap. The marks follow the typing. Go ▸ Next Change and Previous Change (⌥⌘↓, ⌥⌘↑) move the caret to them, round from the last to the first. The preview marks the same runs left of the text column, beside the rendered text of those lines, and Next and Previous Change work there too.
 
 - `LineChanges` in FolioKit is the rule: a line diff (Myers) of the committed text against the text now, which line a run shows on, where a deletion's wedge goes, and the next and previous run. `GitBinary` is where git is.
-- `CommittedText` (`Source/`) asks git for the file at HEAD (`git show HEAD:./<name>`) and for HEAD itself, off the main thread, and stops a git that hangs. A file outside a repository or not committed yet has no marks, nor does a Mac without git.
+- `CommittedText` (`Annotations/`) asks git for the file at HEAD (`git show HEAD:./<name>`) and for HEAD itself, off the main thread, and stops a git that hangs. A file outside a repository or not committed yet has no marks, nor does a Mac without git.
   - It never runs `/usr/bin/git`: without Apple's developer tools, that stand-in asks to install them. So Homebrew's git and the developer tools' or Xcode's own are used, and with none there are no marks.
 - `CommittedCopy` keeps the committed text and the commit it was read at, and reads it again only when HEAD has moved. The source and the preview each have one, as each loads its file on its own (`refreshCommitted`): when a file is loaded, on a change on disk, and when the window comes forward (`EditorWindowController.refreshCommitted`).
 - `SourceEditorView` works the changes out again each time the text is styled; `LineNumberView` draws the marks.
@@ -119,9 +119,9 @@ A change that is opened by a tap, a key or Show All Changes comes in over 0.4 s,
 
 Tapping a change's bar in the gutter opens it in the source too (the bar is wider, and the tap area reaches into the gutter); tapping the bar again, or HEAD's struck lines, closes it. The source shows the file itself, so what is new is the file's own text, underlined in green and edited as any other; what HEAD had is drawn from outside it:
 
-- Words taken out of a line are struck through in red just where they were, inside the line. `SourceEditorView.fitGaps` leaves the space for them as an extra advance (`kern`) on the character before them, and `SourceTextView.drawRemoved` draws them into it. It is a look of the text, not text, and the highlighter's restyle (every edit) takes it away, so `showOpenChanges` runs after it.
+- Words taken out of a line are struck through in red just where they were, inside the line. `SourceEditorView.fitGaps` leaves the space for them as an extra advance (`kern`) on the character before them, and `SourceTextView.drawRemovedWords` draws them into it. It is a look of the text, not text, and the highlighter's restyle (every edit) takes it away, so `showOpenChanges` runs after it.
 - Whole lines taken out, and words taken out at the start of a line (no character before them to leave space after), are shown above the line that follows, struck through in a red band, in room left after the line before. That uses the `drawn` table of `InlineRoom`, the one the suggestions' wrapped text uses (`SourceTextView.drawnRoom`). The gutter has a red "−" for each of them, and the bar through them is red for a removal and grey for a change.
-- A change that is open is shown by its bar alone, 3 pt at full strength; there is no block behind it. HEAD's lines are faded, with a red strike, and the new words have a hairline (1 px, half strength) in green. A change that is not open gets a faint accent band while its bar, its lines or its card are under the mouse (`SourceTextView.drawRemoved`). The band, and the caret's band (same edges), stay inside the text area: the gutter and its numbers are never tinted. The numbers end left of where the open bar reaches, so that the bar is never over a digit.
+- A change that is open is shown by its bar alone, 3 pt at full strength; there is no block behind it. HEAD's lines are faded, with a red strike, and the new words have a hairline (1 px, half strength) in green. A change that is not open gets a faint accent band while its bar, its lines or its card are under the mouse (`SourceTextView.drawHoveredChange`). The band, and the caret's band (same edges), stay inside the text area: the gutter and its numbers are never tinted. The numbers end left of where the open bar reaches, so that the bar is never over a digit.
 - Words are inline only while they are short (`SourceDiff.longestInline`): a longer stretch makes a gap wider than a line, which wraps the line and lets the struck text run across the next one. When any stretch of a HEAD line is long, or goes above, the whole HEAD line is shown above and none of it inline.
 - `SourceDiff` in FolioKit is the rule that sorts the words HEAD had into those two, and finds the new words (`WordDiff.words`: no blank space, none across a line break). `LineChanges` still gives the runs here, merged by blank lines only: the source has no states.
 - The source has the same runs as the preview, with the same ids and states: `SourceEditorView.updateChanges` builds them with `PreviewChanges` and no preview (`preview: nil`, so a run is placed in the file itself), and `ChangeExplanations` finds the accepted suggestions and the reader's marks in its text, as the preview does. The gutter is drawn from them (`PreviewChanges.lineChanges`), so an accepted or reviewed run has a faded bar there too.
@@ -154,7 +154,7 @@ View ▸ Bigger Text (⌘+, and ⌘= unseen), Smaller Text (⌘−) and Actual S
 - `TextZoom` in FolioKit holds the rules: the levels the keys step through, how far a pinch goes for one step (`pinch`), and `apply`, which scales the fonts and paragraph styles of a built text. The builders stay at actual size: `PreviewBuilder.build(zoom:)` and `MarkdownHighlighter.apply(to:zoom:)` scale what they built. The characters do not change, so the preview's map to the file still holds.
 - `AppConfig.textZoom` keeps the choice in the defaults (`TextZoom`), always as one of the levels.
 - `EditorWindowController.setTextZoom` lays out every window again at the new size (`PreviewView.zoomChanged`, `SourceEditorView.zoomChanged`), each one staying about as far into its document. The pinch is `EditorWindowController.magnify(with:)`.
-- In the preview, the text column (`PreviewView.column`) and the pictures grow with the text. A picture is still never wider than the window.
+- In the preview, the text column (`TextSurface.column`) and the pictures grow with the text. A picture is still never wider than the window.
 
 ## Command palette
 

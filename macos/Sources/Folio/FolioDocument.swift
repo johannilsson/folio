@@ -7,7 +7,8 @@ enum AppConfig {
     /// checkout this was compiled from.
     static var dist: URL = {
         if let bundled = Bundle.main.resourceURL?.appendingPathComponent("dist"),
-           FileManager.default.fileExists(atPath: bundled.appendingPathComponent("diagram.html").path) {
+            FileManager.default.fileExists(atPath: bundled.appendingPathComponent("diagram.html").path)
+        {
             return bundled
         }
         return URL(fileURLWithPath: #filePath)
@@ -23,15 +24,22 @@ enum AppConfig {
     static var plantuml: PlantUMLSettings {
         get {
             let defaults = UserDefaults.standard
-            return PlantUMLSettings(mode: defaults.string(forKey: "PlantUML"), command: defaults.string(forKey: "PlantUMLCommand"),
-                                    server: defaults.string(forKey: "PlantUMLServer"))
+            return PlantUMLSettings(
+                mode: defaults.string(forKey: "PlantUML"),
+                command: defaults.string(forKey: "PlantUMLCommand"),
+                server: defaults.string(forKey: "PlantUMLServer")
+            )
         }
         // Only what is needed is kept, so a mode the other two already imply is not, and `defaults write`
         // of a command or server still works for a reader who never chose one here.
         set {
             let defaults = UserDefaults.standard
             func keep(_ value: String?, _ key: String) {
-                if let value, !value.isEmpty { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
+                if let value, !value.isEmpty {
+                    defaults.set(value, forKey: key)
+                } else {
+                    defaults.removeObject(forKey: key)
+                }
             }
             let implied = PlantUMLSettings(mode: nil, command: newValue.command, server: newValue.server).mode
             keep(newValue.mode == implied ? nil : newValue.mode.rawValue, "PlantUML")
@@ -40,8 +48,8 @@ enum AppConfig {
         }
     }
     static var renderPlantUML: Bool { plantuml.renderer != nil }
-    /// With the comments pane closed, every card sits in the text under its row (View ▸ Comments Inline, or Settings ▸ General)
-    /// rather than only the focused one floating beside it. One choice for every window, kept across launches.
+    /// With the comments pane closed, every card sits in the text under its row (View ▸ Comments Inline, or Settings ▸
+    /// General) rather than only the focused one floating beside it. One choice for every window, kept across launches.
     static var commentsInline: Bool {
         get { UserDefaults.standard.bool(forKey: "CommentsInline") }
         set { UserDefaults.standard.set(newValue, forKey: "CommentsInline") }
@@ -59,7 +67,7 @@ enum AppConfig {
         set { UserDefaults.standard.set(Double(TextZoom.level(newValue)), forKey: "TextZoom") }
     }
     /// `shade` of the theme, for the look it is drawn in, and of the new theme when drawn again after it changes.
-    static func color(_ shade: KeyPath<Theme, Theme.Shade>) -> NSColor { Theme.color(shade) { AppConfig.theme } }
+    static func color(_ shade: KeyPath<Theme, Theme.Shade>) -> NSColor { Theme.color(shade) { Self.theme } }
     /// `--set <name>`, `--screenshot <png>` and `--appearance light|dark`: see Screenshot.swift.
     static var openSet: String?
     static var screenshot: String?
@@ -72,7 +80,7 @@ enum AppConfig {
 final class FolioDocument: NSDocument {
     private(set) var files: Document!
 
-    override class var autosavesInPlace: Bool { false }
+    override static var autosavesInPlace: Bool { false }
 
     // Undo belongs to the editors: the source's text view and the annotation actions. With a document
     // undo manager the window would answer Edit > Undo itself and they would never get it.

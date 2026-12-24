@@ -1,13 +1,27 @@
-import Foundation
 import FolioKit
+import Foundation
 import Testing
 
 @Suite struct ChangeReviewTests {
     /// Two runs, placed differently when displayed (`range`) and in the file (`source`).
-    private func changes(secondState: ChangeState = .unreviewed, firstState: ChangeState = .unreviewed) -> PreviewChanges {
+    private func changes(secondState: ChangeState = .unreviewed, firstState: ChangeState = .unreviewed)
+        -> PreviewChanges
+    {
         PreviewChanges(runs: [
-            .init(range: NSRange(location: 0, length: 5), kind: .changed, id: 0, source: NSRange(location: 10, length: 10), state: firstState),
-            .init(range: NSRange(location: 20, length: 5), kind: .changed, id: 1, source: NSRange(location: 40, length: 10), state: secondState),
+            .init(
+                range: NSRange(location: 0, length: 5),
+                kind: .changed,
+                id: 0,
+                source: NSRange(location: 10, length: 10),
+                state: firstState
+            ),
+            .init(
+                range: NSRange(location: 20, length: 5),
+                kind: .changed,
+                id: 1,
+                source: NSRange(location: 40, length: 10),
+                state: secondState
+            ),
         ])
     }
 
@@ -20,7 +34,7 @@ import Testing
     @Test func showingAllOpensEveryRunOrClosesThemWhenAllAreOpen() {
         #expect(ChangeReview.showingAll([], of: [0, 1]) == [0, 1])
         #expect(ChangeReview.showingAll([1], of: [0, 1]) == [0, 1])
-        #expect(ChangeReview.showingAll([0, 1], of: [0, 1]) == [])
+        #expect(ChangeReview.showingAll([0, 1], of: [0, 1]).isEmpty)
         #expect(ChangeReview.isShowingAll([0, 1], of: [0, 1]))
         #expect(!ChangeReview.isShowingAll([1], of: [0, 1]))
         // With no runs nothing is shown, so the menu offers to show them.
@@ -37,7 +51,7 @@ import Testing
         #expect(ChangeReview.atCaret(5, in: runs, place: \.range)?.id == 0)
         // Between runs: the next one after the caret.
         #expect(ChangeReview.atCaret(10, in: runs, place: \.range)?.id == 1)
-        #expect(ChangeReview.atCaret(0, in: .none, place: \.range) == nil)
+        #expect(ChangeReview.atCaret(0, in: .empty, place: \.range) == nil)
     }
 
     @Test func steppingGoesOnFromTheOpenRuns() {
@@ -47,7 +61,7 @@ import Testing
         #expect(ChangeReview.step(runs, open: [0, 1], caret: 0, forward: false)?.id == 1)
         // With none open, from the caret.
         #expect(ChangeReview.step(runs, open: [], caret: 10, forward: true)?.id == 1)
-        #expect(ChangeReview.step(.none, open: [], caret: 0, forward: true) == nil)
+        #expect(ChangeReview.step(.empty, open: [], caret: 0, forward: true) == nil)
     }
 
     @Test func afterKeepingTheNextUnexplainedRunOpens() {

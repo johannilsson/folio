@@ -6,7 +6,8 @@ import FolioKit
 /// `Palette` in FolioKit; the window gathers the items and does what a chosen row says (`onChoose`, `onLine`).
 /// The keyboard stays in the field: ↑ and ↓ choose a row, Return runs it, Esc or a click elsewhere closes.
 @MainActor
-final class PalettePanel: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate {
+final class PalettePanel: NSObject, NSSearchFieldDelegate, NSTableViewDataSource, NSTableViewDelegate, NSWindowDelegate
+{
     /// A borderless panel that can take the keyboard.
     private final class KeyPanel: NSPanel {
         override var canBecomeKey: Bool { true }
@@ -17,8 +18,12 @@ final class PalettePanel: NSObject, NSSearchFieldDelegate, NSTableViewDataSource
     private static let shownRows = 8
     private static let fieldArea: CGFloat = 44
 
-    private let panel = KeyPanel(contentRect: NSRect(x: 0, y: 0, width: PalettePanel.width, height: PalettePanel.fieldArea),
-                                 styleMask: [.borderless], backing: .buffered, defer: true)
+    private let panel = KeyPanel(
+        contentRect: NSRect(x: 0, y: 0, width: PalettePanel.width, height: PalettePanel.fieldArea),
+        styleMask: [.borderless],
+        backing: .buffered,
+        defer: true
+    )
     let field = NSSearchField()
     private let table = NSTableView()
     private let scroll = NSScrollView()
@@ -26,8 +31,8 @@ final class PalettePanel: NSObject, NSSearchFieldDelegate, NSTableViewDataSource
 
     private var items: [Palette.Item] = []
     private(set) var rows: [Palette.Row] = []
-    /// What a line query says instead of rows (`Palette.lineRow`), and the line it goes to.
-    private var line: (title: String, detail: String, goes: Bool, number: Int?)?
+    /// What a line query says instead of rows, and the line it goes to.
+    private var line: Palette.LineRow?
     private var lines = 1
 
     /// A row was chosen; the panel has closed.
@@ -37,7 +42,9 @@ final class PalettePanel: NSObject, NSSearchFieldDelegate, NSTableViewDataSource
 
     var isOpen: Bool { panel.isVisible }
     /// Whether the keyboard is in the field, for the self-test.
-    var fieldHasKeyboard: Bool { panel.isKeyWindow && field.currentEditor() != nil && panel.firstResponder === field.currentEditor() }
+    var fieldHasKeyboard: Bool {
+        panel.isKeyWindow && field.currentEditor() != nil && panel.firstResponder === field.currentEditor()
+    }
 
     override init() {
         super.init()
@@ -93,14 +100,19 @@ final class PalettePanel: NSObject, NSSearchFieldDelegate, NSTableViewDataSource
         self.items = items
         self.lines = lines
         let wide = min(Self.width, max(240, width - 40))
-        panel.setFrame(NSRect(x: top.x - wide / 2, y: top.y - Self.fieldArea, width: wide, height: Self.fieldArea), display: false)
+        panel.setFrame(
+            NSRect(x: top.x - wide / 2, y: top.y - Self.fieldArea, width: wide, height: Self.fieldArea),
+            display: false
+        )
         if panel.parent == nil { parent.addChildWindow(panel, ordered: .above) }
         field.stringValue = text
         refresh()
         panel.makeKeyAndOrderFront(nil)
         panel.makeFirstResponder(field)
         // The caret after what is typed, not all of it selected.
-        if let editor = field.currentEditor() { editor.selectedRange = NSRange(location: (text as NSString).length, length: 0) }
+        if let editor = field.currentEditor() {
+            editor.selectedRange = NSRange(location: (text as NSString).length, length: 0)
+        }
     }
 
     /// Closes the panel. `refocus`: the window it is over gets the keyboard back; not after a click in
@@ -167,9 +179,9 @@ final class PalettePanel: NSObject, NSSearchFieldDelegate, NSTableViewDataSource
 
     private func choose(_ index: Int) {
         if let line {
-            guard line.goes, let number = line.number else { return }
+            guard let target = line.target else { return }
             close()
-            onLine(number)
+            onLine(target)
             return
         }
         guard rows.indices.contains(index) else { return }
@@ -183,8 +195,7 @@ final class PalettePanel: NSObject, NSSearchFieldDelegate, NSTableViewDataSource
     private func refresh() {
         let text = field.stringValue
         if case .line(let number) = Palette.query(text) {
-            let said = Palette.lineRow(number, lines: lines)
-            line = (said.title, said.detail, said.goes, number)
+            line = Palette.lineRow(number, lines: lines)
             rows = []
         } else {
             line = nil
@@ -195,9 +206,13 @@ final class PalettePanel: NSObject, NSSearchFieldDelegate, NSTableViewDataSource
         layoutPanel()
         let count = rows.count
         let announcement = line?.title ?? (count == 0 ? "No results" : count == 1 ? "1 result" : "\(count) results")
-        NSAccessibility.post(element: field, notification: .announcementRequested, userInfo: [
-            .announcement: announcement, .priority: NSAccessibilityPriorityLevel.high.rawValue,
-        ])
+        NSAccessibility.post(
+            element: field,
+            notification: .announcementRequested,
+            userInfo: [
+                .announcement: announcement, .priority: NSAccessibilityPriorityLevel.high.rawValue,
+            ]
+        )
     }
 
     /// As tall as its rows, up to `shownRows`, growing down from the top it opened at.
@@ -210,7 +225,12 @@ final class PalettePanel: NSObject, NSSearchFieldDelegate, NSTableViewDataSource
         frame.origin.y = top - frame.height
         panel.setFrame(frame, display: true)
         let inset: CGFloat = 10
-        field.frame = NSRect(x: inset, y: frame.height - Self.fieldArea + 8, width: frame.width - 2 * inset, height: Self.fieldArea - 16)
+        field.frame = NSRect(
+            x: inset,
+            y: frame.height - Self.fieldArea + 8,
+            width: frame.width - 2 * inset,
+            height: Self.fieldArea - 16
+        )
         scroll.frame = NSRect(x: 4, y: 4, width: frame.width - 8, height: max(0, list - 4))
         scroll.isHidden = count == 0
         table.tableColumns.first?.width = scroll.contentSize.width
@@ -229,13 +249,23 @@ final class PalettePanel: NSObject, NSSearchFieldDelegate, NSTableViewDataSource
 
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         if let line {
-            return PaletteRowView(symbol: "arrow.right.to.line", title: NSAttributedString(string: line.title, attributes: Self.titleAttributes),
-                                  detail: line.detail, keys: line.goes ? "↩" : "", dimmed: !line.goes)
+            return PaletteRowView(
+                symbol: "arrow.right.to.line",
+                title: NSAttributedString(string: line.title, attributes: Self.titleAttributes),
+                detail: line.detail,
+                keys: line.target == nil ? "" : "↩",
+                dimmed: line.target == nil
+            )
         }
         guard rows.indices.contains(row) else {
             let typed = field.stringValue.trimmingCharacters(in: .whitespaces)
-            return PaletteRowView(symbol: "magnifyingglass", title: NSAttributedString(string: "Nothing matches “\(typed)”", attributes: Self.titleAttributes),
-                                  detail: "Fewer letters may find it", keys: "", dimmed: true)
+            return PaletteRowView(
+                symbol: "magnifyingglass",
+                title: NSAttributedString(string: "Nothing matches “\(typed)”", attributes: Self.titleAttributes),
+                detail: "Fewer letters may find it",
+                keys: "",
+                dimmed: true
+            )
         }
         let shown = rows[row]
         let symbol: String
@@ -244,11 +274,18 @@ final class PalettePanel: NSObject, NSSearchFieldDelegate, NSTableViewDataSource
         case .annotation: symbol = "text.bubble"
         case .command: symbol = "command"
         }
-        return PaletteRowView(symbol: symbol, title: Self.marked(shown.item.title, shown.marks), detail: shown.item.detail,
-                              keys: shown.item.keys, dimmed: false)
+        return PaletteRowView(
+            symbol: symbol,
+            title: Self.marked(shown.item.title, shown.marks),
+            detail: shown.item.detail,
+            keys: shown.item.keys,
+            dimmed: false
+        )
     }
 
-    private static let titleAttributes: [NSAttributedString.Key: Any] = [.font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor]
+    private static let titleAttributes: [NSAttributedString.Key: Any] = [
+        .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor,
+    ]
 
     /// The title with the letters typed in bold, so they are marked by weight and not by colour alone.
     private static func marked(_ title: String, _ marks: [Int]) -> NSAttributedString {
@@ -300,5 +337,6 @@ private final class PaletteRowView: NSTableCellView {
         setAccessibilityLabel([title.string, detail, keys].filter { !$0.isEmpty }.joined(separator: ", "))
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 }

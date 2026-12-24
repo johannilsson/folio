@@ -44,8 +44,11 @@ final class DiagramSettingsPane: NSViewController, NSTextFieldDelegate {
 
     /// The settings as the tab shows them.
     var shown: PlantUMLSettings {
-        PlantUMLSettings(mode: Self.modes[max(0, popup.indexOfSelectedItem)].0,
-                         command: commandField.stringValue, server: serverField.stringValue)
+        PlantUMLSettings(
+            mode: Self.modes[max(0, popup.indexOfSelectedItem)].0,
+            command: commandField.stringValue,
+            server: serverField.stringValue
+        )
     }
 
     /// The line under the settings, as it is shown.

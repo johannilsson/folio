@@ -2,7 +2,7 @@ import AppKit
 import FolioKit
 import Testing
 
-@Suite struct TextZoomTests {
+@Suite @MainActor struct TextZoomTests {
     @Test func theKeysStepThroughTheLevels() {
         #expect(TextZoom.bigger(1) == 1.1)
         #expect(TextZoom.smaller(1) == 0.9)
@@ -28,7 +28,8 @@ import Testing
     }
 
     @Test func aPinchPastTheEndDropsTheRest() {
-        let top = TextZoom.pinch(3, gathered: 1), bottom = TextZoom.pinch(0.5, gathered: -1)
+        let top = TextZoom.pinch(3, gathered: 1)
+        let bottom = TextZoom.pinch(0.5, gathered: -1)
         #expect(top.scale == 3 && top.left == 0)
         #expect(bottom.scale == 0.5 && bottom.left == 0)
     }
@@ -86,6 +87,9 @@ import Testing
         #expect(font?.pointSize == MarkdownHighlighter.regular.pointSize * 2)
         // Styled again, it is not scaled twice.
         MarkdownHighlighter.apply(to: storage, zoom: 2)
-        #expect((storage.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize == MarkdownHighlighter.regular.pointSize * 2)
+        #expect(
+            (storage.attribute(.font, at: 0, effectiveRange: nil) as? NSFont)?.pointSize == MarkdownHighlighter.regular
+                .pointSize * 2
+        )
     }
 }

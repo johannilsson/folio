@@ -35,8 +35,8 @@ final class Workspace {
     /// The tags that make a task item open (`Rust.SetInfo.tags`).
     private(set) var tags: [OpenTag] = OpenTag.defaults
 
-    /// A file's change event: "md:changed" or "folio:changed", and the id of the file.
-    var onEvent: ((_ type: String, _ id: String) -> Void)?
+    /// A file's change event, and the id of the file.
+    var onEvent: ((_ event: Document.Event, _ id: String) -> Void)?
     /// The set's list of files changed (added, removed or reordered).
     var onChange: (() -> Void)?
 
@@ -79,14 +79,14 @@ final class Workspace {
     }
 
     func startWatching() {
-        entries.forEach { $0.document.startWatching() }
+        for entry in entries { entry.document.startWatching() }
         guard manifest != nil else { return }
         timer = Timer.scheduledTimer(withTimeInterval: 0.5, repeats: true) { [weak self] _ in self?.pollManifest() }
         watchFolders()
     }
 
     func stopWatching() {
-        entries.forEach { $0.document.stopWatching() }
+        for entry in entries { entry.document.stopWatching() }
         timer?.invalidate()
         timer = nil
         watcher?.stop()
@@ -117,8 +117,17 @@ final class Workspace {
         var next: [Entry] = []
         for file in info.allFiles {
             if let kept = current[file.id], kept.document.file == file.path {
-                next.append(Entry(document: kept.document, name: file.name, group: file.group, inFolder: inFolder.contains(file.id),
-                                  root: file.root, branch: file.branch, worktree: file.worktree))
+                next.append(
+                    Entry(
+                        document: kept.document,
+                        name: file.name,
+                        group: file.group,
+                        inFolder: inFolder.contains(file.id),
+                        root: file.root,
+                        branch: file.branch,
+                        worktree: file.worktree
+                    )
+                )
             } else {
                 let entry = Self.entry(file, inFolder: inFolder.contains(file.id))
                 wire(entry)
@@ -144,7 +153,7 @@ final class Workspace {
         // the ones known; once in a while the folders are walked instead, which can take a while: so not on
         // the main thread, and not again before the last reading is in.
         ticks += 1
-        let walk = ticks % Self.walkEvery == 0
+        let walk = ticks.isMultiple(of: Self.walkEvery)
         let lists = knownLists
         polling = true
         let reading = version
@@ -188,27 +197,39 @@ final class Workspace {
 
     private func watchFolders() {
         watcher?.stop()
-        watcher = FolderWatcher(folders: Array(known.keys)) { [weak self] folder, events in self?.folderChanged(folder, events) }
+        watcher = FolderWatcher(folders: Array(known.keys)) { [weak self] folder, events in
+            self?.folderChanged(folder, events)
+        }
     }
 
     private var knownLists: [String: [String]] { known.mapValues { Array($0) } }
 
     /// The files of each of the set's folders, as the set was read.
     private static func known(_ info: Rust.SetInfo) -> [String: Set<String>] {
-        Dictionary(info.folders.map { ($0.path.path, Set($0.files.map(\.path.path))) }, uniquingKeysWith: { first, _ in first })
+        Dictionary(
+            info.folders.map { ($0.path.path, Set($0.files.map(\.path.path))) },
+            uniquingKeysWith: { first, _ in first }
+        )
     }
 
     private func wire(_ entry: Entry) {
         let document = entry.document
-        document.onEvent = { [weak self, weak document] type in
+        document.onEvent = { [weak self, weak document] event in
             guard let document else { return }
-            self?.onEvent?(type, document.id)
+            self?.onEvent?(event, document.id)
         }
     }
 
     private static func entry(_ file: Rust.SetFile, inFolder: Bool = false) -> Entry {
-        Entry(document: Document(file: file.path, sidecar: file.sidecar, id: file.id), name: file.name, group: file.group, inFolder: inFolder,
-              root: file.root, branch: file.branch, worktree: file.worktree)
+        Entry(
+            document: Document(file: file.path, sidecar: file.sidecar, id: file.id),
+            name: file.name,
+            group: file.group,
+            inFolder: inFolder,
+            root: file.root,
+            branch: file.branch,
+            worktree: file.worktree
+        )
     }
 
     /// What the window shows of an entry: when it changes, the sidebar is rebuilt.
