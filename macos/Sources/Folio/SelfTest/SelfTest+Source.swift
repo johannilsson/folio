@@ -282,6 +282,82 @@ extension SelfTest {
         (window.document as? NSDocument)?.close()
     }
 
+    /// Diagrams and images in the source are pictures in place of their lines until the caret goes into them.
+    func sourcePictureChecks() async {
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("folio-selftest-\(UUID().uuidString)").resolvingSymlinksInPath()
+        dirs.append(folder)
+        let jar = NSImage(size: NSSize(width: 240, height: 110), flipped: false) { rect in
+            NSColor(calibratedRed: 0.91, green: 0.89, blue: 0.84, alpha: 1).setFill()
+            rect.fill()
+            NSColor(calibratedRed: 0.63, green: 0.44, blue: 0.31, alpha: 1).setFill()
+            NSBezierPath(ovalIn: NSRect(x: 80, y: 10, width: 70, height: 80)).fill()
+            return true
+        }
+        let file = folder.appendingPathComponent("pictures.md")
+        let text =
+            "# Fermentation\n\nWild yeast starts the ferment.\n\n```mermaid\nflowchart LR\n  A[Grapes] --> B[Crush]\n  B --> C[Wine]\n```\n\n![Qvevri in the cellar](jar.png)\n\nThe skins stay in for weeks.\n"
+        guard (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil,
+            let png = jar.tiffRepresentation.flatMap({ NSBitmapImageRep(data: $0) })?.representation(
+                using: .png,
+                properties: [:]
+            ),
+            (try? png.write(to: folder.appendingPathComponent("jar.png"))) != nil,
+            (try? text.write(to: file, atomically: true, encoding: .utf8)) != nil,
+            let window = await app.openForSelfTest(file)
+        else {
+            report("a file with a diagram and an image opens for the source pictures", false)
+            return
+        }
+        window.setMode(.source)
+        let source = window.scrollHost.source
+        let view = source.textView
+        await check("a diagram and an image in the source are drawn in place of their lines") {
+            await self.until { window.sourceOn && view.swapped.count == 2 }
+        }
+        let string = view.string as NSString
+        let fence = string.range(of: "```mermaid")
+        let lines = string.range(of: "  A[Grapes]")
+        await check("the lines of a picture take no room: the first has the picture's, the others next to none") {
+            guard let layout = view.layoutManager, let swap = view.swapped.first else { return false }
+            let first = layout.lineFragmentRect(
+                forGlyphAt: layout.glyphIndexForCharacter(at: fence.location),
+                effectiveRange: nil
+            )
+            let second = layout.lineFragmentRect(
+                forGlyphAt: layout.glyphIndexForCharacter(at: lines.location),
+                effectiveRange: nil
+            )
+            return abs(first.height - swap.fit.slot) < 0.5 && second.height <= InlineRoom.collapsed
+        }
+        if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] {
+            await snapshot("\(base)-source-pictures.png", of: window)
+        }
+        window.window?.makeFirstResponder(view)
+        view.setSelectedRange(NSRange(location: lines.location + 3, length: 0))
+        await check("the caret in a diagram gives its lines back, and the image stays") {
+            await self.until { view.swapped.count == 1 && view.swapped.first?.diagram == false }
+                && {
+                    guard let layout = view.layoutManager else { return false }
+                    return layout.lineFragmentRect(
+                        forGlyphAt: layout.glyphIndexForCharacter(at: lines.location),
+                        effectiveRange: nil
+                    ).height > 8
+                }()
+        }
+        if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] {
+            await snapshot("\(base)-source-picture-open.png", of: window)
+        }
+        view.setSelectedRange(NSRange(location: 0, length: 0))
+        await check("the caret leaving puts the picture back") { await self.until { view.swapped.count == 2 } }
+        view.setSelectedRange(NSRange(location: string.range(of: "![Qvevri").location, length: 0))
+        await check("the caret on an image line gives its text back") {
+            await self.until { view.swapped.count == 1 && view.swapped.first?.diagram == true }
+        }
+        source.flushSave()
+        (window.document as? NSDocument)?.close()
+    }
+
     /// The annotation UI in the source: the marks on the text, ranges that follow the text as it is
     /// edited, clicks, ⌃J/⌃K, the Comment button and form, Undo in order, and the file changing underneath.
     func sourceAnnotationChecks() async {

@@ -101,6 +101,7 @@ final class SelfTest {
         if runs(.source) {
             await sourceEditingChecks()
             await changeMarkChecks()
+            await sourcePictureChecks()
         }
         if runs(.scrolling) {
             await wideTableChecks()

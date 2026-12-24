@@ -551,10 +551,33 @@ final class InlineRoom: NSObject, NSLayoutManagerDelegate {
     /// on past it (a suggestion's text that wraps), before the room for the cards. It counts as the line's.
     private(set) var drawn: [Int: CGFloat] = [:]
 
+    /// Lines of the file that are drawn as a picture (`SourcePictures`): the first line's fragment is as tall as the
+    /// picture's room, and the others have none, so the text is there but takes no room.
+    struct Swap: Hashable {
+        let range: NSRange
+        let height: CGFloat
+    }
+    private(set) var swapped: [Swap] = []
+    /// What the lines of a swapped block are left with, so that no line has a height of nothing.
+    static let collapsed: CGFloat = 1
+
     /// The text was replaced: what was kept is about characters that are gone.
     func reset() {
         room = [:]
         drawn = [:]
+        swapped = []
+    }
+
+    /// Leaves room for `new` pictures instead, and lays out again the blocks that changed. Returns whether anything did.
+    @MainActor
+    func setSwapped(_ new: [Swap], in textView: NSTextView) -> Bool {
+        guard new != swapped else { return false }
+        let length = (textView.string as NSString).length
+        for swap in Set(swapped).symmetricDifference(new) where swap.range.upperBound <= length {
+            textView.layoutManager?.invalidateLayout(forCharacterRange: swap.range, actualCharacterRange: nil)
+        }
+        swapped = new
+        return true
     }
 
     /// Leaves `new` instead, and lays out again the rows that changed. Returns whether anything did.
@@ -620,9 +643,16 @@ final class InlineRoom: NSObject, NSLayoutManagerDelegate {
         in textContainer: NSTextContainer,
         forGlyphRange glyphRange: NSRange
     ) -> Bool {
-        guard !room.isEmpty || !drawn.isEmpty, glyphRange.length > 0 else { return false }
+        guard !room.isEmpty || !drawn.isEmpty || !swapped.isEmpty, glyphRange.length > 0 else { return false }
         let characters = layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
         guard characters.length > 0 else { return false }
+        if let swap = swapped.first(where: { NSLocationInRange(characters.location, $0.range) }) {
+            let height = characters.location == swap.range.location ? swap.height : Self.collapsed
+            lineFragmentRect.pointee.size.height = height
+            lineFragmentUsedRect.pointee.size.height = min(lineFragmentUsedRect.pointee.size.height, height)
+            baselineOffset.pointee = min(baselineOffset.pointee, height)
+            return true
+        }
         let end = characters.upperBound - 1
         guard room[end] != nil || drawn[end] != nil else { return false }
         // Only the fragment grows: the used rect is what the marks' tint fills, and it stays on the text.
