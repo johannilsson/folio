@@ -94,7 +94,7 @@ final class ToastView: NSView {
         label.textColor = .labelColor
         undo.isBordered = false
         undo.font = .systemFont(ofSize: 13, weight: .semibold)
-        undo.contentTintColor = .controlAccentColor
+        undo.contentTintColor = AnnotationStyle.accent
         undo.target = self
         undo.action = #selector(undoClicked)
         undo.setAccessibilityIdentifier("toast-undo")

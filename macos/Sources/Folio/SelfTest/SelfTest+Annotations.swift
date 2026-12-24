@@ -239,6 +239,21 @@ extension SelfTest {
                 && (self.previewText as NSString).substring(with: range) == "no additives"
         }
 
+        // An accept that is refused (an agent left the `replacement` out) says why, and does not say it was accepted.
+        var incomplete = commentJSON("incomplete", before: "Natural wine is made with ", target: "no additives")
+        incomplete["kind"] = "replace"
+        replaceSidecar([incomplete])
+        _ = await until(seconds: 8) { self.pane.cards["incomplete"] != nil && self.pane.anchors["incomplete"] != nil }
+        let beforeAccept = disk()
+        press("accept", inCardOf: "incomplete")
+        await check("an accept that is refused is shown, and not as accepted") {
+            await self.until(seconds: 3) { self.controller.window?.attachedSheet != nil }
+                && self.pane.toastMessage != "Accepted replace" && self.disk() == beforeAccept
+                && self.controller.currentStore.annotation("incomplete")?.resolved == false
+        }
+        if let sheet = controller.window?.attachedSheet { controller.window?.endSheet(sheet) }
+        _ = await until { self.controller.window?.attachedSheet == nil }
+
         await commentFormChecks()
 
         replaceSidecar([])
@@ -431,6 +446,9 @@ extension SelfTest {
         await check("a reply and an edited comment are saved") {
             let ann = store.annotation(target)
             return ann?.replies?.map(\.body) == ["A reply"] && ann?.replies?.first?.author == "me" && ann?.comment == "Edited"
+        }
+        await check("a comment edited to nothing is refused and keeps its text") {
+            (try? store.editComment(target, to: "")) == nil && store.annotation(target)?.comment == "Edited"
         }
         await check("undo steps back through the edit and the reply") {
             store.undo() && store.annotation(target)?.comment == "From the reader"

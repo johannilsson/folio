@@ -6,11 +6,15 @@
 //! turned on Allow MCP Clients in the app (`allowed`): a client that was set up before still starts the
 //! server, but every tool answers that access is off.
 
-use crate::commands::annotate::{parse_kind, validate_fields};
+use crate::commands::annotate::{parse_kind, validate};
+use crate::commands::link::Form;
+use crate::commands::open::Subject;
+use crate::commands::{self, Run};
 use crate::edit::{self, Edit};
+use crate::file;
 use crate::live::{self, LiveError};
-use crate::set;
-use crate::sidecar::{anchor_raw_chars, fresh_id, render_plain_text, Annotation, AnnotationSource, Sidecar};
+use crate::set::{self, env_path};
+use crate::sidecar::{anchor_raw_chars, render_plain_text, Annotation, AnnotationSource, NewAnnotation, Sidecar};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -23,10 +27,16 @@ const DEFAULT_AUTHOR: &str = "claude";
 
 /// What the running app can be asked. A trait so the tools can be tested without one.
 pub trait App {
+    /// Asks the app to do `op` with `args`, and gives its answer.
+    ///
+    /// # Errors
+    ///
+    /// When the app is not running, or answers with an error.
     fn ask(&self, op: &str, args: Value) -> Result<Value, LiveError>;
 }
 
 /// The app that is running on this Mac, if any.
+#[derive(Debug)]
 pub struct RunningApp;
 
 impl App for RunningApp {
@@ -36,6 +46,7 @@ impl App for RunningApp {
 }
 
 /// Runs the server on stdin and stdout until the client closes them. The exit code.
+#[must_use]
 pub fn serve_stdio() -> i32 {
     // `open` should launch the app this server belongs to, not whichever copy is registered.
     if std::env::var_os("FOLIO_APP").is_none() {
@@ -61,6 +72,7 @@ fn own_app_bundle() -> Option<PathBuf> {
 
 /// Whether the person has let MCP clients in: off until they turn on Allow MCP Clients in the app, which
 /// writes `<config>/mcp.json`. Read for every tool call, so turning it on or off needs no restart of the client.
+#[must_use]
 pub fn allowed() -> bool {
     let Ok(dir) = set::config_dir() else { return false };
     std::fs::read_to_string(dir.join("mcp.json"))
@@ -70,10 +82,13 @@ pub fn allowed() -> bool {
 }
 
 /// Lets MCP clients in, or shuts them out again: the app's Allow MCP Clients.
+///
+/// # Errors
+///
+/// When the config folder cannot be located or written to.
 pub fn set_allowed(on: bool) -> anyhow::Result<()> {
-    let dir = set::config_dir()?;
-    std::fs::create_dir_all(&dir)?;
-    std::fs::write(dir.join("mcp.json"), serde_json::to_string_pretty(&json!({ "allowed": on }))? + "\n")?;
+    let settings = format!("{:#}\n", json!({ "allowed": on }));
+    file::replace(&set::config_dir()?.join("mcp.json"), &settings)?;
     Ok(())
 }
 
@@ -83,6 +98,10 @@ ask them to turn on Allow MCP Clients in the Folio app (on the Mac in Folio ▸ 
 in the toolbar). Nothing was read or written.";
 
 /// Serves one client. `allowed` says, at each tool call, whether the person lets MCP clients in.
+///
+/// # Errors
+///
+/// When the input cannot be read or the output cannot be written.
 pub fn serve(input: impl BufRead, mut output: impl Write, app: &dyn App, allowed: &dyn Fn() -> bool) -> std::io::Result<()> {
     for line in input.lines() {
         let line = line?;
@@ -91,7 +110,7 @@ pub fn serve(input: impl BufRead, mut output: impl Write, app: &dyn App, allowed
         }
         let reply = match serde_json::from_str::<Value>(&line) {
             Ok(message) => handle(&message, app, allowed),
-            Err(_) => Some(failure(Value::Null, -32700, "parse error")),
+            Err(_) => Some(failure(&Value::Null, -32700, "parse error")),
         };
         if let Some(reply) = reply {
             writeln!(output, "{reply}")?;
@@ -101,18 +120,18 @@ pub fn serve(input: impl BufRead, mut output: impl Write, app: &dyn App, allowed
     Ok(())
 }
 
-fn success(id: Value, result: Value) -> Value {
+fn success(id: &Value, result: &Value) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "result": result })
 }
 
-fn failure(id: Value, code: i32, message: &str) -> Value {
+fn failure(id: &Value, code: i32, message: &str) -> Value {
     json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
 }
 
 /// The response to one message, or None for a notification (and anything that is not a request).
 fn handle(message: &Value, app: &dyn App, allowed: &dyn Fn() -> bool) -> Option<Value> {
     let method = message.get("method")?.as_str()?;
-    let id = message.get("id")?.clone();
+    let id = message.get("id")?;
     let params = message.get("params").cloned().unwrap_or(Value::Null);
     Some(match method {
         "initialize" => {
@@ -120,7 +139,7 @@ fn handle(message: &Value, app: &dyn App, allowed: &dyn Fn() -> bool) -> Option<
             let version = PROTOCOL_VERSIONS.iter().find(|v| Some(**v) == asked).unwrap_or(&PROTOCOL_VERSIONS[0]);
             success(
                 id,
-                json!({
+                &json!({
                     "protocolVersion": version,
                     "capabilities": { "tools": {} },
                     "serverInfo": { "name": "folio", "version": env!("CARGO_PKG_VERSION") },
@@ -128,22 +147,24 @@ fn handle(message: &Value, app: &dyn App, allowed: &dyn Fn() -> bool) -> Option<
                 }),
             )
         }
-        "ping" => success(id, json!({})),
-        "tools/list" => success(id, json!({ "tools": tools() })),
+        "ping" => success(id, &json!({})),
+        "tools/list" => success(id, &json!({ "tools": tools() })),
         "tools/call" => {
-            let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
-            if !tools().as_array().is_some_and(|t| t.iter().any(|t| t["name"] == name)) {
+            let Some(name) = params.get("name").and_then(Value::as_str) else {
+                return Some(failure(id, -32602, "`name` is required (a string)"));
+            };
+            if !tools().iter().any(|tool| tool["name"] == name) {
                 return Some(failure(id, -32602, &format!("unknown tool: {name}")));
             }
             if !allowed() {
-                return Some(success(id, json!({ "content": [{ "type": "text", "text": NOT_ALLOWED }], "isError": true })));
+                return Some(success(id, &json!({ "content": [{ "type": "text", "text": NOT_ALLOWED }], "isError": true })));
             }
             let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
             let (text, is_error) = match call(name, &args, app) {
                 Ok(text) => (text, false),
                 Err(text) => (text, true),
             };
-            success(id, json!({ "content": [{ "type": "text", "text": text }], "isError": is_error }))
+            success(id, &json!({ "content": [{ "type": "text", "text": text }], "isError": is_error }))
         }
         _ => failure(id, -32601, &format!("method not found: {method}")),
     })
@@ -156,33 +177,43 @@ the Folio app. You never edit the markdown file itself. Call `render` first and 
 what the person works with: `list_annotations` shows them, `reply` answers one, and `focused_annotation` \
 is the one they have open right now.";
 
-fn tool(name: &str, description: &str, read_only: bool, properties: Value, required: &[&str]) -> Value {
+/// What a tool does to the person's files and app.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Effect {
+    /// It only reads.
+    Reads,
+    /// It writes a file, or changes what the app shows.
+    Changes,
+}
+
+fn tool(name: &str, description: &str, effect: Effect, properties: &Value, required: &[&str]) -> Value {
     json!({
         "name": name,
         "description": description,
         "inputSchema": { "type": "object", "properties": properties, "required": required },
-        "annotations": { "readOnlyHint": read_only, "destructiveHint": false, "openWorldHint": false },
+        "annotations": { "readOnlyHint": effect == Effect::Reads, "destructiveHint": false, "openWorldHint": false },
     })
 }
 
-fn tools() -> Value {
+#[expect(clippy::too_many_lines, reason = "one entry for each tool, with its description and arguments")]
+fn tools() -> Vec<Value> {
     let file = json!({ "type": "string", "description": "Absolute path of the markdown file." });
     let author = json!({ "type": "string", "description": "Who is writing; shown on the card. Defaults to \"claude\"." });
-    json!([
+    vec![
         tool(
             "render",
             "The plain text of a markdown file as Folio anchors annotations against it: no heading marks, emphasis, \
              list markers or link syntax. Read this before annotating and copy `context_before` and `target` from it.",
-            true,
-            json!({ "file": file }),
+            Effect::Reads,
+            &json!({ "file": file }),
             &["file"],
         ),
         tool(
             "list_annotations",
             "The annotations on a markdown file, with their replies. Each pending one says whether it still \
              `anchored` in the text. Resolved (accepted, rejected or dismissed) ones are left out unless asked for.",
-            true,
-            json!({ "file": file, "include_resolved": { "type": "boolean", "description": "Also list resolved annotations." } }),
+            Effect::Reads,
+            &json!({ "file": file, "include_resolved": { "type": "boolean", "description": "Also list resolved annotations." } }),
             &["file"],
         ),
         tool(
@@ -192,8 +223,8 @@ fn tools() -> Value {
              returned as `since` to see only what is new, for instance to find the person's comments and replies. \
              Without `since` it gives everything. `since` is inclusive, so a change can come twice: recognise it by \
              `change`, `id` and `reply_id`. A resolution does not say who resolved.",
-            true,
-            json!({
+            Effect::Reads,
+            &json!({
                 "file": file,
                 "since": { "type": "string", "description": "The `cursor` of the last call, or a time like 2026-01-01T10:00:00Z." },
                 "exclude_author": { "type": "string", "description": "Leave out new annotations and replies written by this author, \
@@ -209,8 +240,8 @@ fn tools() -> Value {
              context_before). `context_before` is the 30 to 60 characters of plain text just before the target and \
              `target` is the exact text, both as `render` shows them: no markdown syntax. All annotations are checked \
              against the document first; if any does not anchor, none is written and the error says which.",
-            false,
-            json!({
+            Effect::Changes,
+            &json!({
                 "file": file,
                 "author": author,
                 "annotations": {
@@ -235,8 +266,8 @@ fn tools() -> Value {
             "reply",
             "Reply on an annotation's thread, for instance to answer a comment the person wrote. Replies to resolved \
              annotations are not shown in Folio.",
-            false,
-            json!({
+            Effect::Changes,
+            &json!({
                 "file": file,
                 "author": author,
                 "id": { "type": "string", "description": "The annotation's id, from list_annotations." },
@@ -248,24 +279,24 @@ fn tools() -> Value {
             "verify",
             "Check that every pending annotation of a markdown file still anchors in the text. Run it after annotating, \
              and after the document has changed.",
-            true,
-            json!({ "file": file }),
+            Effect::Reads,
+            &json!({ "file": file }),
             &["file"],
         ),
         tool(
             "set_list",
             "Without a name, the names of the sets. With one, the files in that set. A set groups markdown files, from \
              any folders, to be reviewed together in one window.",
-            true,
-            json!({ "name": { "type": "string" } }),
+            Effect::Reads,
+            &json!({ "name": { "type": "string" } }),
             &[],
         ),
         tool(
             "set_add",
             "Add markdown files, and wiki folders, to a set, creating the set if needed. A folder's markdown files \
              are all in the set, and follow the folder as it changes.",
-            false,
-            json!({
+            Effect::Changes,
+            &json!({
                 "name": { "type": "string", "description": "Letters, digits, \"-\", \"_\" and \".\"." },
                 "files": { "type": "array", "items": { "type": "string" }, "description": "Absolute paths." },
                 "folders": { "type": "array", "items": { "type": "string" }, "description": "Absolute paths of folders of markdown, such as a wiki." },
@@ -275,8 +306,8 @@ fn tools() -> Value {
         tool(
             "set_remove",
             "Remove files from a set. The files themselves are not touched.",
-            false,
-            json!({
+            Effect::Changes,
+            &json!({
                 "name": { "type": "string" },
                 "files": { "type": "array", "items": { "type": "string" }, "description": "Absolute paths." },
             }),
@@ -287,8 +318,8 @@ fn tools() -> Value {
             "The open items (`- [ ] … #investigate`, `#waiting` or `#replied`) in the markdown files of a set, \
              including its wiki folders, and in any files named: file, line, tag, text, and the pull or merge \
              request or Folio link an item points at. Use it to see what is open or waiting.",
-            true,
-            json!({
+            Effect::Reads,
+            &json!({
                 "set": { "type": "string", "description": "A set's name." },
                 "files": { "type": "array", "items": { "type": "string" }, "description": "Absolute paths, besides the set." },
                 "tag": { "type": "string", "enum": ["investigate", "waiting", "replied"] },
@@ -300,8 +331,8 @@ fn tools() -> Value {
             "The wiki pages of a set that link to a file, to one of its passages or to one of its annotations, with \
              the heading or line each link is under. With `dead`, instead the links in the set's pages that cannot \
              be followed, with the reason (branch not checked out, file missing, annotation resolved, text edited away).",
-            true,
-            json!({
+            Effect::Reads,
+            &json!({
                 "set": { "type": "string", "description": "A set's name." },
                 "file": { "type": "string", "description": "Absolute path of the markdown file; not needed with `dead`." },
                 "dead": { "type": "boolean", "description": "List the links that cannot be followed instead." },
@@ -313,8 +344,8 @@ fn tools() -> Value {
             "Repair the links in a set's pages whose branch is gone when exactly one checkout in the set has the file: \
              the link names that branch instead. Other dead links (a moved file, edited-away text, two candidates) are \
              left for you to fix; find them with `refs` and `dead`. Pages are rewritten in place; use `dry_run` to see first.",
-            false,
-            json!({
+            Effect::Changes,
+            &json!({
                 "set": { "type": "string", "description": "A set's name." },
                 "dry_run": { "type": "boolean", "description": "Report what would change and write nothing." },
             }),
@@ -325,8 +356,8 @@ fn tools() -> Value {
             "The Folio link to an annotation (`id`), a passage (`passage`, with `before` when it appears more than once) \
              or, with neither, the document, for pasting into a wiki page or a note. With `markdown` a whole markdown \
              link. The link names repo, branch and path, so it finds the right copy of a file in a worktree.",
-            true,
-            json!({
+            Effect::Reads,
+            &json!({
                 "file": file,
                 "id": { "type": "string", "description": "An annotation's id, from list_annotations." },
                 "passage": { "type": "string", "description": "Rendered text in the document to link to." },
@@ -338,24 +369,24 @@ fn tools() -> Value {
         tool(
             "open",
             "Open a markdown file, or a set, in the Folio app, starting it if needed.",
-            false,
-            json!({ "file": file, "set": { "type": "string", "description": "Open this set instead of a file." } }),
+            Effect::Changes,
+            &json!({ "file": file, "set": { "type": "string", "description": "Open this set instead of a file." } }),
             &[],
         ),
         tool(
             "current_document",
             "The files the person has open in Folio, the one in front first: path, sidecar, set, whether it shows \
              the preview or the source, and how many annotations are pending.",
-            true,
-            json!({}),
+            Effect::Reads,
+            &json!({}),
             &[],
         ),
         tool(
             "focused_annotation",
             "The annotation the person has focused in the front Folio window (by clicking its card or its text, or \
              stepping to it), with its whole thread. Use it for requests like \"answer this one\" or \"fix this\".",
-            true,
-            json!({}),
+            Effect::Reads,
+            &json!({}),
             &[],
         ),
         tool(
@@ -363,18 +394,18 @@ fn tools() -> Value {
             "The text the person has selected in the front Folio window, as rendered text with the `context_before` \
              that `annotate` takes (pass them as `target` and `context_before`), and whether it anchors. Use it for \
              requests like \"this passage\" or \"comment on this\".",
-            true,
-            json!({}),
+            Effect::Reads,
+            &json!({}),
             &[],
         ),
         tool(
             "reveal",
             "Bring a file into view in Folio, opening it if needed, and focus one of its annotations.",
-            false,
-            json!({ "file": file, "id": { "type": "string", "description": "An annotation to focus." } }),
+            Effect::Changes,
+            &json!({ "file": file, "id": { "type": "string", "description": "An annotation to focus." } }),
             &["file"],
         ),
-    ])
+    ]
 }
 
 fn call(name: &str, args: &Value, app: &dyn App) -> Result<String, String> {
@@ -401,25 +432,53 @@ fn call(name: &str, args: &Value, app: &dyn App) -> Result<String, String> {
     }?;
     Ok(match result {
         Value::String(text) => text,
-        other => serde_json::to_string_pretty(&other).unwrap_or_default(),
+        other => format!("{other:#}"),
     })
 }
 
 // MARK: arguments
 
-fn string_arg<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
-    args.get(key).and_then(Value::as_str).ok_or_else(|| format!("`{key}` is required (a string)"))
+/// The argument `key`, None when it is left out (or null). One of another type than `read` takes is refused, saying
+/// `what` it must be: a `dry_run` of "yes" is not taken as no dry run.
+fn optional<'a, T>(args: &'a Value, key: &str, read: impl Fn(&'a Value) -> Option<T>, what: &str) -> Result<Option<T>, String> {
+    match args.get(key) {
+        None | Some(Value::Null) => Ok(None),
+        Some(value) => read(value).map(Some).ok_or_else(|| format!("`{key}` must be {what}")),
+    }
 }
 
-fn author_arg(args: &Value) -> String {
-    args.get("author").and_then(Value::as_str).filter(|a| !a.trim().is_empty()).unwrap_or(DEFAULT_AUTHOR).to_string()
+fn text_arg<'a>(args: &'a Value, key: &str) -> Result<Option<&'a str>, String> {
+    optional(args, key, Value::as_str, "a string")
+}
+
+fn string_arg<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
+    text_arg(args, key)?.ok_or_else(|| format!("`{key}` is required (a string)"))
+}
+
+/// A flag, off when it is left out.
+fn flag_arg(args: &Value, key: &str) -> Result<bool, String> {
+    Ok(optional(args, key, Value::as_bool, "true or false")? == Some(true))
+}
+
+fn list_arg<'a>(args: &'a Value, key: &str) -> Result<Option<&'a Vec<Value>>, String> {
+    optional(args, key, Value::as_array, "an array")
+}
+
+fn author_arg(args: &Value) -> Result<String, String> {
+    Ok(text_arg(args, "author")?.filter(|author| !author.trim().is_empty()).unwrap_or(DEFAULT_AUTHOR).to_string())
+}
+
+/// The person's home folder.
+fn home() -> Option<PathBuf> {
+    env_path("HOME").or_else(|| env_path("USERPROFILE"))
 }
 
 /// `raw` with a leading `~/` read as the home folder, as files and folders both take it.
 fn home_path(raw: &str) -> PathBuf {
-    match raw.strip_prefix("~/") {
-        Some(rest) => PathBuf::from(std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap_or_default()).join(rest),
-        None => PathBuf::from(raw),
+    match (raw.strip_prefix("~/"), home()) {
+        (Some(rest), Some(home)) => home.join(rest),
+        // Without a home folder a path in it is refused as not absolute.
+        _ => PathBuf::from(raw),
     }
 }
 
@@ -440,14 +499,20 @@ fn file_arg(args: &Value) -> Result<PathBuf, String> {
     path_value(string_arg(args, "file")?)
 }
 
+/// The markdown files in `files`, none when it is left out.
 fn files_arg(args: &Value) -> Result<Vec<PathBuf>, String> {
-    let files = args.get("files").and_then(Value::as_array).ok_or("`files` is required (an array of paths)")?;
+    let files = list_arg(args, "files")?.map_or(&[][..], Vec::as_slice);
     files.iter().map(|f| path_value(f.as_str().ok_or("`files` must hold strings")?)).collect()
 }
 
+/// The markdown files in `files`, which the tool needs.
+fn required_files_arg(args: &Value) -> Result<Vec<PathBuf>, String> {
+    list_arg(args, "files")?.ok_or("`files` is required (an array of paths)")?;
+    files_arg(args)
+}
+
 fn folders_arg(args: &Value) -> Result<Vec<PathBuf>, String> {
-    let Some(folders) = args.get("folders") else { return Ok(Vec::new()) };
-    let folders = folders.as_array().ok_or("`folders` must be an array of paths")?;
+    let folders = list_arg(args, "folders")?.map_or(&[][..], Vec::as_slice);
     folders
         .iter()
         .map(|f| {
@@ -465,15 +530,15 @@ fn folders_arg(args: &Value) -> Result<Vec<PathBuf>, String> {
 }
 
 fn read(file: &Path) -> Result<String, String> {
-    std::fs::read_to_string(file).map_err(|e| format!("cannot read {}: {e}", file.display()))
+    file::read(file).map_err(|e| e.to_string())
 }
 
 fn load_sidecar(folio: &Path) -> Result<Sidecar, String> {
-    if folio.exists() {
-        Sidecar::load(folio).map_err(|e| e.to_string())
-    } else {
-        Ok(Sidecar::empty())
-    }
+    Sidecar::load_or_empty(folio).map_err(|e| e.to_string())
+}
+
+fn annotation_json(annotation: &Annotation) -> Value {
+    serde_json::to_value(annotation).expect("an annotation is JSON")
 }
 
 fn text_list(paths: &[PathBuf]) -> Vec<String> {
@@ -490,13 +555,13 @@ fn list_annotations(args: &Value) -> Result<Value, String> {
     let file = file_arg(args)?;
     let content = read(&file)?;
     let folio = crate::location::folio_path(&file);
-    let all = args.get("include_resolved").and_then(Value::as_bool).unwrap_or(false);
+    let all = flag_arg(args, "include_resolved")?;
     let annotations: Vec<Value> = load_sidecar(&folio)?
         .annotations
         .iter()
         .filter(|a| all || !a.resolved)
         .map(|a| {
-            let mut value = serde_json::to_value(a).unwrap_or_default();
+            let mut value = annotation_json(a);
             if !a.resolved {
                 value["anchored"] = json!(a.anchor(&content).is_some());
             }
@@ -508,64 +573,58 @@ fn list_annotations(args: &Value) -> Result<Value, String> {
 
 fn annotations_since(args: &Value) -> Result<Value, String> {
     let file = file_arg(args)?;
-    // A mistyped path would otherwise report no changes, every time it is polled.
-    if !file.is_file() {
-        return Err(format!("cannot read {}", file.display()));
-    }
-    let folio = crate::location::folio_path(&file);
-    let optional = |key: &str| args.get(key).and_then(Value::as_str).filter(|s| !s.is_empty());
-    let report = crate::changes::report(&load_sidecar(&folio)?, optional("since"), optional("exclude_author"))?;
-    Ok(json!({ "sidecar": folio, "cursor": report.cursor, "changes": report.changes }))
+    let since = text_arg(args, "since")?.filter(|s| !s.is_empty());
+    let exclude_author = text_arg(args, "exclude_author")?.filter(|s| !s.is_empty());
+    let report = commands::changes::find(&file, since, exclude_author).map_err(|e| e.to_string())?;
+    Ok(json!({ "sidecar": crate::location::folio_path(&file), "cursor": report.cursor, "changes": report.changes }))
 }
 
 fn annotate(args: &Value) -> Result<Value, String> {
     let file = file_arg(args)?;
-    let items = args
-        .get("annotations")
-        .and_then(Value::as_array)
-        .filter(|a| !a.is_empty())
+    let items = list_arg(args, "annotations")?
+        .filter(|items| !items.is_empty())
         .ok_or("`annotations` is required (a list with at least one annotation)")?;
-    let author = author_arg(args);
+    let author = author_arg(args)?;
     let content = read(&file)?;
     let folio = crate::location::folio_path(&file);
     let mut sidecar = load_sidecar(&folio)?;
 
-    let optional = |item: &Value, key: &str| item.get(key).and_then(Value::as_str).map(str::to_string);
     let mut added = Vec::new();
     let mut problems = Vec::new();
     for (i, item) in items.iter().enumerate() {
-        let built = (|| -> Result<Annotation, String> {
-            let kind = parse_kind(item.get("kind").and_then(Value::as_str).unwrap_or_default()).map_err(|e| e.to_string())?;
-            let context_before = optional(item, "context_before").ok_or("`context_before` is required")?;
-            let (target, replacement, comment) = (optional(item, "target"), optional(item, "replacement"), optional(item, "comment"));
-            validate_fields(&kind, target.as_deref(), replacement.as_deref(), comment.as_deref())
-                .map_err(|e| e.to_string().replace("--", ""))?;
-            let id = fresh_id(|c| sidecar.annotations.iter().chain(&added).any(|a: &Annotation| a.id == c), "ann_");
-            let annotation =
-                Annotation::pending(id, kind, AnnotationSource::Agent, author.clone(), context_before, target, replacement, comment);
-            if annotation.anchor(&content).is_none() {
-                return Err("does not anchor: `context_before` + `target` is not in the document's text. \
-                            Copy both from `render`, without markdown syntax"
-                    .to_string());
-            }
-            Ok(annotation)
-        })();
-        match built {
-            Ok(annotation) => added.push(annotation),
+        match add_annotation(&mut sidecar, item, &author, &content) {
+            Ok(annotation) => added.push(json!({ "id": annotation.id, "kind": annotation.kind })),
             Err(problem) => problems.push(format!("annotations[{i}]: {problem}")),
         }
     }
+    // The sidecar is only changed in memory so far, so none of them is there when one is wrong.
     if !problems.is_empty() {
         return Err(format!("nothing was written.\n{}", problems.join("\n")));
     }
-
-    let summary: Vec<Value> = added.iter().map(|a| json!({ "id": a.id, "kind": a.kind })).collect();
-    sidecar.annotations.extend(added);
-    if let Some(parent) = folio.parent() {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
     sidecar.save(&folio).map_err(|e| e.to_string())?;
-    Ok(json!({ "sidecar": folio, "added": summary }))
+    Ok(json!({ "sidecar": folio, "added": added }))
+}
+
+/// Adds the annotation `item` describes to `sidecar`. It is an error when it does not anchor in `content`.
+fn add_annotation<'a>(sidecar: &'a mut Sidecar, item: &Value, author: &str, content: &str) -> Result<&'a Annotation, String> {
+    let text = |key| Ok::<_, String>(text_arg(item, key)?.map(str::to_string));
+    let new = NewAnnotation {
+        kind: parse_kind(string_arg(item, "kind")?).map_err(|e| e.to_string())?,
+        source: AnnotationSource::Agent,
+        author: author.to_string(),
+        context_before: string_arg(item, "context_before")?.to_string(),
+        target: text("target")?,
+        replacement: text("replacement")?,
+        comment: text("comment")?,
+    };
+    validate(&new).map_err(|e| e.to_string().replace("--", ""))?;
+    let annotation = sidecar.add(new);
+    if annotation.anchor(content).is_none() {
+        return Err("does not anchor: `context_before` + `target` is not in the document's text. \
+                    Copy both from `render`, without markdown syntax"
+            .to_string());
+    }
+    Ok(annotation)
 }
 
 fn reply(args: &Value) -> Result<Value, String> {
@@ -577,7 +636,7 @@ fn reply(args: &Value) -> Result<Value, String> {
     let edit = Edit::Reply {
         id: string_arg(args, "id")?.to_string(),
         body: string_arg(args, "body")?.to_string(),
-        author: author_arg(args),
+        author: author_arg(args)?,
         source: AnnotationSource::Agent,
     };
     // Applied to what is on disk now, so the person's own changes in the app are kept.
@@ -591,15 +650,14 @@ fn verify(args: &Value) -> Result<Value, String> {
     let content = read(&file)?;
     let folio = crate::location::folio_path(&file);
     let sidecar = load_sidecar(&folio)?;
-    let pending: Vec<&Annotation> = sidecar.annotations.iter().filter(|a| !a.resolved).collect();
-    let unanchored: Vec<&str> = pending.iter().filter(|a| a.anchor(&content).is_none()).map(|a| a.id.as_str()).collect();
-    Ok(json!({ "valid": unanchored.is_empty(), "pending": pending.len(), "unanchored": unanchored, "sidecar": folio }))
+    let unanchored: Vec<&str> = sidecar.unanchored(&content).iter().map(|a| a.id.as_str()).collect();
+    Ok(json!({ "valid": unanchored.is_empty(), "pending": sidecar.pending().count(), "unanchored": unanchored, "sidecar": folio }))
 }
 
 // MARK: sets
 
 fn set_list(args: &Value) -> Result<Value, String> {
-    match args.get("name").and_then(Value::as_str) {
+    match text_arg(args, "name")? {
         None => Ok(json!({ "sets": set::list_names().map_err(|e| e.to_string())? })),
         Some(name) => {
             let loaded = set::load(name).map_err(|e| e.to_string())?;
@@ -611,11 +669,8 @@ fn set_list(args: &Value) -> Result<Value, String> {
                     json!({ "path": entry.path, "name": described.name, "group": described.group, "sidecar": described.folio_path })
                 })
                 .collect();
-            let folders: Vec<Value> = loaded
-                .folders
-                .iter()
-                .map(|folder| json!({ "path": folder.path, "files": set::folder_files(folder).len() }))
-                .collect();
+            let folders: Vec<Value> =
+                loaded.folders.iter().map(|folder| json!({ "path": folder.path, "files": set::folder_files(folder).len() })).collect();
             Ok(json!({ "name": name, "files": files, "folders": folders }))
         }
     }
@@ -624,7 +679,7 @@ fn set_list(args: &Value) -> Result<Value, String> {
 fn set_add(args: &Value) -> Result<Value, String> {
     let name = string_arg(args, "name")?;
     let folders = folders_arg(args)?;
-    let files = if args.get("files").is_some() || folders.is_empty() { files_arg(args)? } else { Vec::new() };
+    let files = if folders.is_empty() { required_files_arg(args)? } else { files_arg(args)? };
     let mut result = json!({});
     if !files.is_empty() {
         let outcome = set::add_files(name, &files, None).map_err(|e| e.to_string())?;
@@ -640,59 +695,54 @@ fn set_add(args: &Value) -> Result<Value, String> {
 }
 
 fn set_remove(args: &Value) -> Result<Value, String> {
-    let removed = set::remove_files(string_arg(args, "name")?, &files_arg(args)?).map_err(|e| e.to_string())?;
+    let removed = set::remove_files(string_arg(args, "name")?, &required_files_arg(args)?).map_err(|e| e.to_string())?;
     Ok(json!({ "removed": text_list(&removed) }))
 }
 
 // MARK: open items, links
 
-fn set_arg(args: &Value) -> Result<&str, String> {
-    string_arg(args, "set")
-}
-
 fn items(args: &Value) -> Result<Value, String> {
-    let named = if args.get("files").is_some() { files_arg(args)? } else { Vec::new() };
-    let set_name = args.get("set").and_then(Value::as_str);
+    let named = files_arg(args)?;
+    let set_name = text_arg(args, "set")?;
     if named.is_empty() && set_name.is_none() {
         return Err("give a `set`, or `files`".to_string());
     }
-    let tag = args.get("tag").and_then(Value::as_str);
-    let found = crate::commands::items::find(&named, set_name, tag).map_err(|e| e.to_string())?;
+    let found = commands::items::find(&named, set_name, text_arg(args, "tag")?).map_err(|e| e.to_string())?;
     Ok(json!({ "items": found }))
 }
 
 fn refs(args: &Value) -> Result<Value, String> {
-    let set_name = set_arg(args)?;
-    if args.get("dead").and_then(Value::as_bool) == Some(true) {
-        let dead = crate::commands::refs::find_dead(set_name).map_err(|e| e.to_string())?;
+    let set_name = string_arg(args, "set")?;
+    if flag_arg(args, "dead")? {
+        let dead = commands::refs::find_dead(set_name).map_err(|e| e.to_string())?;
         return Ok(json!({ "dead": dead }));
     }
     let file = file_arg(args)?;
-    let found = crate::commands::refs::find(&file, set_name).map_err(|e| e.to_string())?;
+    let found = commands::refs::find(&file, set_name).map_err(|e| e.to_string())?;
     Ok(json!({ "references": found }))
 }
 
 fn relink(args: &Value) -> Result<Value, String> {
-    let dry_run = args.get("dry_run").and_then(Value::as_bool) == Some(true);
-    let changed = crate::commands::refs::repair(set_arg(args)?, dry_run).map_err(|e| e.to_string())?;
-    Ok(json!({ "dry_run": dry_run, "relinked": changed }))
+    let run = if flag_arg(args, "dry_run")? { Run::Dry } else { Run::Write };
+    let changed = commands::refs::repair(string_arg(args, "set")?, run).map_err(|e| e.to_string())?;
+    Ok(json!({ "dry_run": run == Run::Dry, "relinked": changed }))
 }
 
 fn link(args: &Value) -> Result<Value, String> {
     let file = file_arg(args)?;
-    let text = |key| args.get(key).and_then(Value::as_str);
-    let markdown = args.get("markdown").and_then(Value::as_bool) == Some(true);
-    let link = crate::commands::link::build(&file, text("id"), text("passage"), text("before"), markdown).map_err(|e| e.to_string())?;
+    let target = commands::link::target(text_arg(args, "id")?, text_arg(args, "passage")?, text_arg(args, "before")?);
+    let form = if flag_arg(args, "markdown")? { Form::Markdown } else { Form::Address };
+    let link = target.and_then(|target| commands::link::build(&file, &target, form)).map_err(|e| e.to_string())?;
     Ok(Value::String(link))
 }
 
 fn open(args: &Value) -> Result<Value, String> {
-    let set_name = args.get("set").and_then(Value::as_str);
-    let file = match args.get("file").and_then(Value::as_str) {
-        Some(raw) if set_name.is_none() => Some(path_value(raw)?),
-        _ => None,
+    let subject = match (text_arg(args, "set")?, text_arg(args, "file")?) {
+        (Some(name), _) => Subject::Set(name.to_string()),
+        (None, Some(raw)) => Subject::File(path_value(raw)?),
+        (None, None) => return Err("give a `file` or a `set`".to_string()),
     };
-    crate::commands::open::run(file.as_deref(), set_name).map_err(|e| e.to_string())?;
+    commands::open::run(&subject).map_err(|e| e.to_string())?;
     Ok(Value::String("Opened in Folio.".to_string()))
 }
 
@@ -705,14 +755,16 @@ fn ask(app: &dyn App, op: &str, args: Value) -> Result<Value, String> {
 /// The windows the app reports, the front one marked `"front": true`.
 fn windows(app: &dyn App) -> Result<Vec<Value>, String> {
     let state = ask(app, "state", json!({}))?;
-    Ok(state.get("windows").and_then(Value::as_array).cloned().unwrap_or_default())
+    state.get("windows").and_then(Value::as_array).cloned().ok_or_else(|| "Folio did not say which windows it has.".to_string())
+}
+
+/// The field `key` that the app gives for every window.
+fn window_text<'a>(window: &'a Value, key: &str) -> Result<&'a str, String> {
+    window[key].as_str().ok_or_else(|| format!("Folio did not say the `{key}` of its front window."))
 }
 
 fn front_window(app: &dyn App) -> Result<Value, String> {
-    windows(app)?
-        .into_iter()
-        .find(|w| w["front"] == true)
-        .ok_or_else(|| "No document is open in Folio.".to_string())
+    windows(app)?.into_iter().find(|w| w["front"] == true).ok_or_else(|| "No document is open in Folio.".to_string())
 }
 
 fn current_document(app: &dyn App) -> Result<Value, String> {
@@ -725,12 +777,12 @@ fn current_document(app: &dyn App) -> Result<Value, String> {
 
 fn focused_annotation(app: &dyn App) -> Result<Value, String> {
     let window = front_window(app)?;
-    let file = window["file"].as_str().unwrap_or_default();
+    let file = window_text(&window, "file")?;
     let Some(id) = window.get("focused").and_then(Value::as_str) else {
         return Ok(Value::String(format!("No annotation is focused in {file}.")));
     };
-    let folio = PathBuf::from(window["sidecar"].as_str().unwrap_or_default());
-    let found = load_sidecar(&folio)?.annotations.into_iter().find(|a| a.id == id);
+    let folio = Path::new(window_text(&window, "sidecar")?);
+    let found = load_sidecar(folio)?.annotations.into_iter().find(|a| a.id == id);
     match found {
         Some(annotation) => Ok(json!({ "file": file, "annotation": annotation })),
         None => Err(format!("annotation {id} is no longer in {}", folio.display())),
@@ -739,7 +791,7 @@ fn focused_annotation(app: &dyn App) -> Result<Value, String> {
 
 fn current_selection(app: &dyn App) -> Result<Value, String> {
     let window = front_window(app)?;
-    let file = window["file"].as_str().unwrap_or_default();
+    let file = window_text(&window, "file")?;
     let Some(selection) = window.get("selection").filter(|s| s.is_object()) else {
         return Ok(Value::String(format!("No text is selected in {file}.")));
     };
@@ -757,7 +809,7 @@ fn current_selection(app: &dyn App) -> Result<Value, String> {
 fn reveal(args: &Value, app: &dyn App) -> Result<Value, String> {
     let file = file_arg(args)?;
     let mut request = json!({ "file": file });
-    if let Some(id) = args.get("id").and_then(Value::as_str) {
+    if let Some(id) = text_arg(args, "id")? {
         request["id"] = json!(id);
     }
     ask(app, "reveal", request)?;
@@ -769,12 +821,15 @@ fn reveal(args: &Value, app: &dyn App) -> Result<Value, String> {
 /// A tool whose config Folio can write itself (the Add for Me button in the app's Settings ▸ Agents).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Client {
+    /// Claude desktop.
     ClaudeDesktop,
+    /// Codex, the CLI and the app.
     Codex,
 }
 
 impl Client {
     /// As the app names it to `folio_mcp_connect`.
+    #[must_use]
     pub fn from_id(id: &str) -> Option<Client> {
         match id {
             "claude" => Some(Client::ClaudeDesktop),
@@ -783,6 +838,8 @@ impl Client {
         }
     }
 
+    /// What the app calls it (`folio_mcp_connect`).
+    #[must_use]
     pub fn id(self) -> &'static str {
         match self {
             Client::ClaudeDesktop => "claude",
@@ -790,6 +847,11 @@ impl Client {
         }
     }
 
+    /// The config file it reads its MCP servers from.
+    ///
+    /// # Errors
+    ///
+    /// When the home folder is not known.
     pub fn config_path(self) -> anyhow::Result<PathBuf> {
         match self {
             Client::ClaudeDesktop => claude_config_path(),
@@ -797,6 +859,11 @@ impl Client {
         }
     }
 
+    /// Registers `exe --mcp` as the `folio` MCP server in `config`.
+    ///
+    /// # Errors
+    ///
+    /// As [`connect_claude`] and [`connect_codex`].
     pub fn connect(self, exe: &Path, config: &Path) -> anyhow::Result<Connected> {
         match self {
             Client::ClaudeDesktop => connect_claude(exe, config),
@@ -806,51 +873,71 @@ impl Client {
 }
 
 /// Claude desktop's config file.
+///
+/// # Errors
+///
+/// When `HOME` is not set.
 pub fn claude_config_path() -> anyhow::Result<PathBuf> {
-    if let Some(path) = std::env::var_os("FOLIO_CLAUDE_CONFIG").filter(|p| !p.is_empty()) {
-        return Ok(PathBuf::from(path));
+    if let Some(path) = env_path("FOLIO_CLAUDE_CONFIG") {
+        return Ok(path);
     }
     #[cfg(windows)]
-    if let Some(appdata) = std::env::var_os("APPDATA").filter(|p| !p.is_empty()) {
-        return Ok(PathBuf::from(appdata).join("Claude").join("claude_desktop_config.json"));
+    if let Some(appdata) = env_path("APPDATA") {
+        return Ok(appdata.join("Claude").join("claude_desktop_config.json"));
     }
-    let home = std::env::var_os("HOME").ok_or_else(|| anyhow::anyhow!("HOME is not set"))?;
-    Ok(PathBuf::from(home).join("Library/Application Support/Claude/claude_desktop_config.json"))
+    let home = env_path("HOME").ok_or_else(|| anyhow::anyhow!("HOME is not set"))?;
+    Ok(home.join("Library/Application Support/Claude/claude_desktop_config.json"))
 }
 
 /// Codex's config file (the CLI's and the app's): `$CODEX_HOME/config.toml`, by default in `~/.codex`.
+///
+/// # Errors
+///
+/// When neither `HOME` nor `USERPROFILE` is set.
 pub fn codex_config_path() -> anyhow::Result<PathBuf> {
-    if let Some(dir) = std::env::var_os("CODEX_HOME").filter(|p| !p.is_empty()) {
-        return Ok(PathBuf::from(dir).join("config.toml"));
+    if let Some(folder) = env_path("CODEX_HOME") {
+        return Ok(folder.join("config.toml"));
     }
-    let home = std::env::var_os("HOME")
-        .or_else(|| std::env::var_os("USERPROFILE"))
-        .ok_or_else(|| anyhow::anyhow!("HOME is not set"))?;
-    Ok(PathBuf::from(home).join(".codex").join("config.toml"))
+    let home = home().ok_or_else(|| anyhow::anyhow!("HOME is not set"))?;
+    Ok(home.join(".codex").join("config.toml"))
 }
 
 /// What connecting did to a config.
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Connected {
+    /// `folio` was not there, and is now.
     Added,
+    /// `folio` was there with another command, and has this one now.
     Updated,
+    /// `folio` was there as it should be.
     Unchanged,
+}
+
+impl Connected {
+    /// What the app calls it (`folio_mcp_connect`).
+    #[must_use]
+    pub fn id(self) -> &'static str {
+        match self {
+            Connected::Added => "added",
+            Connected::Updated => "updated",
+            Connected::Unchanged => "unchanged",
+        }
+    }
 }
 
 /// Registers `exe --mcp` as the `folio` MCP server in Claude desktop's config, keeping everything
 /// else in the file. Claude reads the file at startup, so it has to be restarted after.
+///
+/// # Errors
+///
+/// When Claude is not installed, or its config cannot be read, understood or written.
 pub fn connect_claude(exe: &Path, config: &Path) -> anyhow::Result<Connected> {
-    let dir = config.parent().unwrap_or(Path::new("."));
-    if !dir.is_dir() {
-        anyhow::bail!("Claude does not seem to be installed: {} does not exist", dir.display());
-    }
-    let text = read_config(config)?;
+    let text = read_config("Claude", config)?;
     let mut root: Value = if text.trim().is_empty() {
         json!({})
     } else {
-        serde_json::from_str(&text).map_err(|e| {
-            anyhow::anyhow!("{} is not valid JSON ({e}). Fix or remove it, then try again.", config.display())
-        })?
+        serde_json::from_str(&text)
+            .map_err(|e| anyhow::anyhow!("{} is not valid JSON ({e}). Fix or remove it, then try again.", config.display()))?
     };
     let servers = root
         .as_object_mut()
@@ -875,40 +962,39 @@ pub fn connect_claude(exe: &Path, config: &Path) -> anyhow::Result<Connected> {
     entry["command"] = command;
     entry["args"] = args;
 
-    replace_file(config, &(serde_json::to_string_pretty(&root)? + "\n"))?;
+    file::replace(config, &(serde_json::to_string_pretty(&root)? + "\n"))?;
     Ok(outcome)
 }
 
 /// Registers `exe --mcp` as the `folio` MCP server in Codex's config (`[mcp_servers.folio]`), keeping
 /// everything else in the file, comments and layout included. Codex reads it when it starts.
+///
+/// # Errors
+///
+/// When Codex is not installed, or its config cannot be read, understood or written.
+#[expect(clippy::missing_panics_doc, reason = "the entry was just made a table")]
 pub fn connect_codex(exe: &Path, config: &Path) -> anyhow::Result<Connected> {
     use toml_edit::{value, Array, DocumentMut, Item, Table};
 
-    let dir = config.parent().unwrap_or(Path::new("."));
-    if !dir.is_dir() {
-        anyhow::bail!("Codex does not seem to be installed: {} does not exist", dir.display());
-    }
-    let text = read_config(config)?;
-    let mut doc: DocumentMut = text.parse().map_err(|e| {
-        anyhow::anyhow!("{} is not valid TOML ({e}). Fix or remove it, then try again.", config.display())
-    })?;
+    let text = read_config("Codex", config)?;
+    let mut doc: DocumentMut =
+        text.parse().map_err(|e| anyhow::anyhow!("{} is not valid TOML ({e}). Fix or remove it, then try again.", config.display()))?;
     let servers = doc.entry("mcp_servers").or_insert_with(|| {
         let mut table = Table::new();
         table.set_implicit(true);
         Item::Table(table)
     });
-    let servers = servers
-        .as_table_like_mut()
-        .ok_or_else(|| anyhow::anyhow!("\"mcp_servers\" in {} is not a table", config.display()))?;
+    let servers = servers.as_table_like_mut().ok_or_else(|| anyhow::anyhow!("\"mcp_servers\" in {} is not a table", config.display()))?;
 
     let command = exe.to_string_lossy();
     let outcome = match servers.get("folio") {
         None => Connected::Added,
         Some(entry)
             if entry.get("command").and_then(Item::as_str) == Some(&*command)
-                && entry.get("args").and_then(Item::as_array).is_some_and(|a| {
-                    a.len() == 1 && a.get(0).and_then(|v| v.as_str()) == Some("--mcp")
-                }) =>
+                && entry
+                    .get("args")
+                    .and_then(Item::as_array)
+                    .is_some_and(|a| a.len() == 1 && a.get(0).and_then(|v| v.as_str()) == Some("--mcp")) =>
         {
             return Ok(Connected::Unchanged)
         }
@@ -923,13 +1009,16 @@ pub fn connect_codex(exe: &Path, config: &Path) -> anyhow::Result<Connected> {
     entry.insert("command", value(&*command));
     entry.insert("args", value(Array::from_iter(["--mcp"])));
 
-    replace_file(config, &doc.to_string())?;
+    file::replace(config, &doc.to_string())?;
     Ok(outcome)
 }
 
-/// The config's text: empty when there is none yet. One that is there but cannot be read (not UTF-8,
-/// no permission) is an error, so it is not written over as if it were empty.
-fn read_config(config: &Path) -> anyhow::Result<String> {
+/// The text of the config of `app`: empty when there is none yet. One that is there but cannot be read (not UTF-8,
+/// no permission) is an error, so it is not written over as if it were empty. Without its folder there is no `app`.
+fn read_config(app: &str, config: &Path) -> anyhow::Result<String> {
+    if let Some(folder) = config.parent().filter(|folder| !folder.is_dir()) {
+        anyhow::bail!("{app} does not seem to be installed: {} does not exist", folder.display());
+    }
     match std::fs::read_to_string(config) {
         Ok(text) => Ok(text),
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(String::new()),
@@ -937,26 +1026,16 @@ fn read_config(config: &Path) -> anyhow::Result<String> {
     }
 }
 
-/// Writes `text` to `path` through a temporary file beside it, so a failed write leaves the old file.
-fn replace_file(path: &Path, text: &str) -> anyhow::Result<()> {
-    let mut tmp = path.as_os_str().to_owned();
-    tmp.push(".tmp");
-    let tmp = PathBuf::from(tmp);
-    std::fs::write(&tmp, text)?;
-    std::fs::rename(&tmp, path).inspect_err(|_| {
-        let _ = std::fs::remove_file(&tmp);
-    })?;
-    Ok(())
-}
-
 // MARK: connecting other tools
 
 /// What to run or paste to register `exe --mcp` as the `folio` server in a tool.
 #[derive(Debug, PartialEq)]
 pub struct Snippet {
+    /// The tool it is for.
     pub name: &'static str,
     /// Where it goes.
     pub hint: &'static str,
+    /// What to run or paste.
     pub text: String,
     /// Set when Folio can also write it into the tool's config itself.
     pub client: Option<Client>,
@@ -969,13 +1048,14 @@ fn shell_word(text: &str) -> String {
 
 /// A string as TOML and JSON both write it: quoted, with quotes, backslashes and control characters escaped.
 fn quoted(text: &str) -> String {
-    serde_json::to_string(text).unwrap_or_default()
+    Value::from(text).to_string()
 }
 
+/// How to register `exe --mcp` in each tool Folio knows, and in any other.
+#[must_use]
 pub fn client_snippets(exe: &Path) -> Vec<Snippet> {
     let exe = exe.to_string_lossy();
-    let json = serde_json::to_string_pretty(&json!({ "mcpServers": { "folio": { "command": exe, "args": ["--mcp"] } } }))
-        .unwrap_or_default();
+    let json = json!({ "mcpServers": { "folio": { "command": exe, "args": ["--mcp"] } } });
     vec![
         Snippet {
             name: "Claude Code",
@@ -986,7 +1066,7 @@ pub fn client_snippets(exe: &Path) -> Vec<Snippet> {
         Snippet {
             name: "Claude Desktop",
             hint: "Goes in Claude's config, merged into its \"mcpServers\". Restart Claude after.",
-            text: format!("{json}\n"),
+            text: format!("{json:#}\n"),
             client: Some(Client::ClaudeDesktop),
         },
         Snippet {
@@ -1002,7 +1082,7 @@ pub fn client_snippets(exe: &Path) -> Vec<Snippet> {
         Snippet {
             name: "Other tools (JSON)",
             hint: "Cursor (~/.cursor/mcp.json), Gemini CLI, Windsurf and most others take this in their MCP settings.",
-            text: format!("{json}\n"),
+            text: format!("{json:#}\n"),
             client: None,
         },
         Snippet {
@@ -1017,7 +1097,9 @@ pub fn client_snippets(exe: &Path) -> Vec<Snippet> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{document, temp_dir, ConfigDir};
     use std::io::Cursor;
+    use std::sync::Mutex;
 
     struct NoApp;
     impl App for NoApp {
@@ -1029,64 +1111,59 @@ mod tests {
     /// An app with canned answers; it remembers what it was asked.
     struct FakeApp {
         windows: Value,
-        asked: std::sync::Mutex<Vec<(String, Value)>>,
+        asked: Mutex<Vec<Question>>,
+    }
+    #[derive(Debug, PartialEq)]
+    struct Question {
+        op: String,
+        args: Value,
     }
     impl App for FakeApp {
         fn ask(&self, op: &str, args: Value) -> Result<Value, LiveError> {
-            self.asked.lock().unwrap().push((op.to_string(), args));
+            self.asked.lock().unwrap().push(Question { op: op.to_string(), args });
             Ok(if op == "state" { json!({ "windows": self.windows }) } else { json!({}) })
         }
     }
 
-    fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "folio-mcp-{tag}-{}-{}",
-            std::process::id(),
-            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        dunce::canonicalize(dir).unwrap()
-    }
-
     /// An absolute path on this system: `/etc/hosts`, or `C:/etc/hosts` on Windows.
     fn absolute(path: &str) -> String {
-        if cfg!(windows) { format!("C:{path}") } else { path.to_string() }
-    }
-
-    /// A markdown file in a throwaway repo.
-    fn document(tag: &str, text: &str) -> PathBuf {
-        let dir = temp_dir(tag);
-        std::fs::create_dir_all(dir.join(".git")).unwrap();
-        let file = dir.join("doc.md");
-        std::fs::write(&file, text).unwrap();
-        file
+        if cfg!(windows) {
+            format!("C:{path}")
+        } else {
+            path.to_string()
+        }
     }
 
     const DOC: &str = "# Title\n\nThe quick **brown** fox jumps over the lazy dog.\n";
 
     /// Sends the messages and returns the responses.
     fn exchange(app: &dyn App, messages: &[Value]) -> Vec<Value> {
-        let input: String = messages.iter().map(|m| format!("{m}\n")).collect();
+        let input: String = messages.iter().map(ToString::to_string).collect::<Vec<_>>().join("\n");
         let mut output = Vec::new();
         serve(Cursor::new(input), &mut output, app, &|| true).unwrap();
         String::from_utf8(output).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect()
     }
 
-    fn tool_call(app: &dyn App, name: &str, args: Value) -> (bool, String) {
-        let reply = &exchange(app, &[json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name, "arguments": args } })])[0];
-        (reply["result"]["isError"] == true, reply["result"]["content"][0]["text"].as_str().unwrap().to_string())
+    /// What the tool answers: `Err` when it says that it failed.
+    fn tool_call(app: &dyn App, name: &str, args: Value) -> Result<String, String> {
+        let mut message = json!({ "jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": { "name": name } });
+        message["params"]["arguments"] = args;
+        let reply = &exchange(app, &[message])[0];
+        let text = reply["result"]["content"][0]["text"].as_str().unwrap().to_string();
+        if reply["result"]["isError"] == true {
+            Err(text)
+        } else {
+            Ok(text)
+        }
     }
 
     fn ok(app: &dyn App, name: &str, args: Value) -> Value {
-        let (is_error, text) = tool_call(app, name, args);
-        assert!(!is_error, "{name}: {text}");
+        let text = tool_call(app, name, args).unwrap_or_else(|text| panic!("{name}: {text}"));
         serde_json::from_str(&text).unwrap_or(Value::String(text))
     }
 
     fn err(app: &dyn App, name: &str, args: Value) -> String {
-        let (is_error, text) = tool_call(app, name, args);
-        assert!(is_error, "{name} should have failed: {text}");
-        text
+        tool_call(app, name, args).expect_err(name)
     }
 
     #[test]
@@ -1112,8 +1189,26 @@ mod tests {
         let names: Vec<&str> = replies[2]["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert_eq!(
             names,
-            ["render", "list_annotations", "annotations_since", "annotate", "reply", "verify", "set_list", "set_add", "set_remove", "items", "refs", "relink", "link",
-             "open", "current_document", "focused_annotation", "current_selection", "reveal"]
+            [
+                "render",
+                "list_annotations",
+                "annotations_since",
+                "annotate",
+                "reply",
+                "verify",
+                "set_list",
+                "set_add",
+                "set_remove",
+                "items",
+                "refs",
+                "relink",
+                "link",
+                "open",
+                "current_document",
+                "focused_annotation",
+                "current_selection",
+                "reveal"
+            ]
         );
         for tool in replies[2]["result"]["tools"].as_array().unwrap() {
             assert_eq!(tool["inputSchema"]["type"], "object");
@@ -1142,9 +1237,8 @@ mod tests {
 
     #[test]
     fn a_wiki_folder_in_a_set_open_items_links_and_references() {
-        let _guard = set::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
         let dir = temp_dir("wiki");
-        std::env::set_var("FOLIO_CONFIG_DIR", dir.join("cfg"));
+        let _config = ConfigDir::set(&dir.join("cfg"));
         std::fs::create_dir_all(dir.join(".git")).unwrap();
         std::fs::create_dir_all(dir.join("wiki")).unwrap();
         let spec = dir.join("spec.md");
@@ -1182,14 +1276,12 @@ mod tests {
 
         let planned = ok(&NoApp, "relink", json!({ "set": "w", "dry_run": true }));
         assert_eq!((planned["dry_run"].clone(), planned["relinked"].is_array()), (json!(true), true));
-        std::env::remove_var("FOLIO_CONFIG_DIR");
     }
 
     #[test]
     fn access_is_off_until_it_is_turned_on_and_can_be_turned_off_again() {
-        let _guard = set::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
         let config = temp_dir("allowed-config");
-        std::env::set_var("FOLIO_CONFIG_DIR", &config);
+        let _config = ConfigDir::set(&config);
         assert!(!allowed());
         set_allowed(true).unwrap();
         assert!(allowed());
@@ -1200,13 +1292,18 @@ mod tests {
         assert!(!allowed());
         std::fs::write(config.join("mcp.json"), "yes").unwrap();
         assert!(!allowed());
-        std::env::remove_var("FOLIO_CONFIG_DIR");
     }
 
     #[test]
     fn garbage_and_unknown_tools_are_errors_not_crashes() {
         let mut output = Vec::new();
-        serve(Cursor::new("not json\n\n{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"nope\"}}\n"), &mut output, &NoApp, &|| true).unwrap();
+        serve(
+            Cursor::new("not json\n\n{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"tools/call\",\"params\":{\"name\":\"nope\"}}\n"),
+            &mut output,
+            &NoApp,
+            &|| true,
+        )
+        .unwrap();
         let lines: Vec<Value> = String::from_utf8(output).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
         assert_eq!(lines[0]["error"]["code"], -32700);
         assert_eq!(lines[1]["id"], 7);
@@ -1222,6 +1319,26 @@ mod tests {
     }
 
     #[test]
+    fn an_argument_of_the_wrong_type_is_refused_and_null_is_none() {
+        let file = document("types", DOC);
+        // Taken as no dry run, this would write.
+        assert!(err(&NoApp, "relink", json!({ "set": "x", "dry_run": "yes" })).contains("`dry_run` must be true or false"));
+        assert!(err(&NoApp, "list_annotations", json!({ "file": file, "include_resolved": 1 })).contains("`include_resolved` must be"));
+        assert!(err(&NoApp, "render", json!({ "file": 7 })).contains("`file` must be a string"));
+        let item = json!({ "kind": "comment", "context_before": "The ", "target": 7, "comment": "x" });
+        assert!(err(&NoApp, "annotate", json!({ "file": file, "annotations": [item] })).contains("annotations[0]: `target` must be"));
+        ok(&NoApp, "list_annotations", json!({ "file": file, "include_resolved": null }));
+    }
+
+    #[test]
+    fn an_answer_from_the_app_without_what_a_tool_needs_is_an_error() {
+        let app = FakeApp { windows: Value::Null, asked: Mutex::default() };
+        assert!(err(&app, "current_document", json!({})).contains("did not say which windows"));
+        let app = FakeApp { windows: json!([{ "front": true, "focused": "ann_1" }]), asked: Mutex::default() };
+        assert!(err(&app, "focused_annotation", json!({})).contains("did not say the `file`"));
+    }
+
+    #[test]
     fn render_gives_the_text_annotations_anchor_against() {
         let file = document("render", DOC);
         let text = ok(&NoApp, "render", json!({ "file": file }));
@@ -1234,11 +1351,15 @@ mod tests {
         let file = document("since", DOC);
         // No sidecar yet: nothing, and a cursor to start from.
         let none = ok(&NoApp, "annotations_since", json!({ "file": file }));
-        assert!(none["changes"].as_array().unwrap().is_empty());
+        assert_eq!(none["changes"], json!([]));
         assert!(none["cursor"].as_str().unwrap().ends_with('Z'));
 
-        ok(&NoApp, "annotate", json!({ "file": file, "author": "reviewer", "annotations": [
-            { "kind": "comment", "context_before": "The quick brown ", "target": "fox", "comment": "why a fox?" }] }));
+        ok(
+            &NoApp,
+            "annotate",
+            json!({ "file": file, "author": "reviewer", "annotations": [
+            { "kind": "comment", "context_before": "The quick brown ", "target": "fox", "comment": "why a fox?" }] }),
+        );
         let id = ok(&NoApp, "list_annotations", json!({ "file": file }))["annotations"][0]["id"].as_str().unwrap().to_string();
         ok(&NoApp, "reply", json!({ "file": file, "author": "me", "id": id, "body": "because" }));
 
@@ -1257,7 +1378,7 @@ mod tests {
         // An empty filter is no filter, and a later `since` leaves older changes out.
         assert_eq!(ok(&NoApp, "annotations_since", json!({ "file": file, "exclude_author": "" }))["changes"].as_array().unwrap().len(), 2);
         let later = ok(&NoApp, "annotations_since", json!({ "file": file, "since": "2999-01-01T00:00:00Z" }));
-        assert!(later["changes"].as_array().unwrap().is_empty());
+        assert_eq!(later["changes"], json!([]));
     }
 
     #[test]
@@ -1283,14 +1404,18 @@ mod tests {
         let sidecar = Sidecar::load(&folio).unwrap();
         assert_eq!(sidecar.annotations.len(), 2);
         let first = &sidecar.annotations[0];
-        assert_eq!((first.author.as_str(), first.source.clone(), first.resolved), ("claude", AnnotationSource::Agent, false));
+        assert_eq!((first.author.as_str(), first.source, first.resolved), ("claude", AnnotationSource::Agent, false));
         assert_eq!(first.replacement.as_deref(), Some("cat"));
         assert_ne!(first.id, sidecar.annotations[1].id);
         // The markdown is never touched.
         assert_eq!(std::fs::read_to_string(&file).unwrap(), DOC);
 
         // A later call adds to the file rather than replacing it.
-        ok(&NoApp, "annotate", json!({ "file": file, "author": "reviewer", "annotations": [{ "kind": "highlight", "context_before": "The quick ", "target": "brown" }] }));
+        ok(
+            &NoApp,
+            "annotate",
+            json!({ "file": file, "author": "reviewer", "annotations": [{ "kind": "highlight", "context_before": "The quick ", "target": "brown" }] }),
+        );
         let sidecar = Sidecar::load(&folio).unwrap();
         assert_eq!(sidecar.annotations.len(), 3);
         assert_eq!(sidecar.annotations[2].author, "reviewer");
@@ -1321,10 +1446,14 @@ mod tests {
     #[test]
     fn list_annotations_hides_resolved_ones_and_flags_those_that_no_longer_anchor() {
         let file = document("list", DOC);
-        ok(&NoApp, "annotate", json!({ "file": file, "annotations": [
+        ok(
+            &NoApp,
+            "annotate",
+            json!({ "file": file, "annotations": [
             { "kind": "delete", "context_before": "The quick brown ", "target": "fox" },
             { "kind": "delete", "context_before": "jumps over the lazy ", "target": "dog" },
-        ] }));
+        ] }),
+        );
         let empty = ok(&NoApp, "list_annotations", json!({ "file": document("list-empty", DOC) }));
         assert_eq!(empty["annotations"], json!([]));
 
@@ -1355,14 +1484,21 @@ mod tests {
     fn a_reply_joins_the_thread_and_keeps_what_else_is_on_disk() {
         let file = document("reply", DOC);
         assert!(err(&NoApp, "reply", json!({ "file": file, "id": "x", "body": "hi" })).contains("no annotations yet"));
-        let added = ok(&NoApp, "annotate", json!({ "file": file, "annotations": [{ "kind": "comment", "context_before": "The quick brown ", "target": "fox", "comment": "why a fox?" }] }));
+        let added = ok(
+            &NoApp,
+            "annotate",
+            json!({ "file": file, "annotations": [{ "kind": "comment", "context_before": "The quick brown ", "target": "fox", "comment": "why a fox?" }] }),
+        );
         let id = added["added"][0]["id"].as_str().unwrap();
 
         let replied = ok(&NoApp, "reply", json!({ "file": file, "id": id, "body": "Because.", "author": "claude-2" }));
         assert!(replied["reply_id"].as_str().unwrap().starts_with("reply_"));
         let sidecar = Sidecar::load(&crate::location::folio_path(&file)).unwrap();
         let thread = &sidecar.annotations[0].replies;
-        assert_eq!((thread[0].body.as_str(), thread[0].author.as_str(), thread[0].source.clone()), ("Because.", "claude-2", AnnotationSource::Agent));
+        assert_eq!(
+            (thread[0].body.as_str(), thread[0].author.as_str(), thread[0].source),
+            ("Because.", "claude-2", AnnotationSource::Agent)
+        );
         assert!(err(&NoApp, "reply", json!({ "file": file, "id": "nope", "body": "x" })).contains("no annotation with id"));
         // An empty reply is refused and leaves the thread alone.
         assert!(err(&NoApp, "reply", json!({ "file": file, "id": id, "body": "  \n" })).contains("`body` is required"));
@@ -1371,9 +1507,8 @@ mod tests {
 
     #[test]
     fn sets_are_listed_added_to_and_removed_from() {
-        let _guard = set::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
         let config = temp_dir("sets-config");
-        std::env::set_var("FOLIO_CONFIG_DIR", &config);
+        let _config = ConfigDir::set(&config);
         let (a, b) = (document("set-a", DOC), document("set-b", DOC));
 
         assert_eq!(ok(&NoApp, "set_list", json!({})), json!({ "sets": [] }));
@@ -1384,24 +1519,22 @@ mod tests {
         assert_eq!(ok(&NoApp, "set_list", json!({})), json!({ "sets": ["review"] }));
         let files = ok(&NoApp, "set_list", json!({ "name": "review" }));
         assert_eq!(files["files"].as_array().unwrap().len(), 2);
-        assert_eq!(files["files"][0]["name"], "doc.md");
+        assert_eq!(files["files"][0]["name"], "a.md");
         assert_eq!(ok(&NoApp, "set_remove", json!({ "name": "review", "files": [a] }))["removed"].as_array().unwrap().len(), 1);
         assert_eq!(ok(&NoApp, "set_list", json!({ "name": "review" }))["files"].as_array().unwrap().len(), 1);
         assert!(err(&NoApp, "set_list", json!({ "name": "../evil" })).contains("invalid set name"));
         assert!(err(&NoApp, "set_add", json!({ "name": "review", "files": [absolute("/etc/hosts")] })).contains("not a markdown file"));
-
-        std::env::remove_var("FOLIO_CONFIG_DIR");
     }
 
     #[test]
     fn a_folder_may_start_with_the_home_folder_as_a_file_may() {
-        let home = std::env::var_os("HOME").or_else(|| std::env::var_os("USERPROFILE")).unwrap();
-        assert_eq!(folders_arg(&json!({ "folders": ["~/"] })).unwrap(), vec![PathBuf::from(&home).join("")]);
-        assert_eq!(path_value("~/doc.md").unwrap(), PathBuf::from(&home).join("doc.md"));
+        let home = home().unwrap();
+        assert_eq!(folders_arg(&json!({ "folders": ["~/"] })).unwrap(), vec![home.join("")]);
+        assert_eq!(path_value("~/doc.md").unwrap(), home.join("doc.md"));
         assert!(folders_arg(&json!({ "folders": ["notes"] })).unwrap_err().contains("absolute"));
     }
 
-    fn window(file: &Path, front: bool, focused: Value) -> Value {
+    fn window(file: &Path, front: bool, focused: &Value) -> Value {
         json!({
             "front": front,
             "file": file,
@@ -1415,14 +1548,15 @@ mod tests {
     #[test]
     fn the_tools_for_the_running_app_report_what_the_person_is_looking_at() {
         let file = document("live", DOC);
-        let added = ok(&NoApp, "annotate", json!({ "file": file, "annotations": [{ "kind": "comment", "context_before": "The quick brown ", "target": "fox", "comment": "why?" }] }));
+        let added = ok(
+            &NoApp,
+            "annotate",
+            json!({ "file": file, "annotations": [{ "kind": "comment", "context_before": "The quick brown ", "target": "fox", "comment": "why?" }] }),
+        );
         let id = added["added"][0]["id"].clone();
         let other = document("live-other", DOC);
 
-        let app = FakeApp {
-            windows: json!([window(&other, false, Value::Null), window(&file, true, id.clone())]),
-            asked: Default::default(),
-        };
+        let app = FakeApp { windows: json!([window(&other, false, &Value::Null), window(&file, true, &id)]), asked: Mutex::default() };
         let current = ok(&app, "current_document", json!({}));
         assert_eq!(current["windows"].as_array().unwrap().len(), 2);
         assert_eq!(current["windows"][1]["front"], true);
@@ -1436,43 +1570,50 @@ mod tests {
         assert_eq!(ok(&app, "focused_annotation", json!({}))["annotation"]["replies"][0]["body"], "Because.");
 
         ok(&app, "reveal", json!({ "file": file, "id": "ann_1" }));
-        assert_eq!(app.asked.lock().unwrap().last().unwrap(), &("reveal".to_string(), json!({ "file": file, "id": "ann_1" })));
+        assert_eq!(
+            app.asked.lock().unwrap().last().unwrap(),
+            &Question { op: "reveal".to_string(), args: json!({ "file": file, "id": "ann_1" }) }
+        );
 
         // Nothing focused is an answer, not an error.
-        let idle = FakeApp { windows: json!([window(&file, true, Value::Null)]), asked: Default::default() };
+        let idle = FakeApp { windows: json!([window(&file, true, &Value::Null)]), asked: Mutex::default() };
         assert!(ok(&idle, "focused_annotation", json!({})).as_str().unwrap().starts_with("No annotation is focused"));
-        let none = FakeApp { windows: json!([]), asked: Default::default() };
+        let none = FakeApp { windows: json!([]), asked: Mutex::default() };
         assert!(err(&none, "focused_annotation", json!({})).contains("No document is open"));
     }
 
     #[test]
     fn current_selection_gives_what_annotate_takes_and_says_when_nothing_is_selected() {
         let file = document("selection", DOC);
-        let mut with = window(&file, true, Value::Null);
+        let mut with = window(&file, true, &Value::Null);
         with["selection"] = json!({ "text": "fox", "context_before": "The quick brown ", "length": 3, "truncated": false });
-        let app = FakeApp { windows: json!([with]), asked: Default::default() };
+        let app = FakeApp { windows: json!([with]), asked: Mutex::default() };
         let got = ok(&app, "current_selection", json!({}));
         assert_eq!(got["selection"]["text"], "fox");
         assert_eq!(got["selection"]["anchored"], true);
         // What it returns is what `annotate` takes.
-        let added = ok(&NoApp, "annotate", json!({ "file": file, "annotations": [{ "kind": "comment", "context_before": got["selection"]["context_before"], "target": got["selection"]["text"], "comment": "x" }] }));
+        let added = ok(
+            &NoApp,
+            "annotate",
+            json!({ "file": file, "annotations": [{ "kind": "comment", "context_before": got["selection"]["context_before"], "target": got["selection"]["text"], "comment": "x" }] }),
+        );
         assert_eq!(added["added"].as_array().unwrap().len(), 1);
 
         // Across a block boundary the context is rendered text, with no separator between blocks.
         let fenced = document("selection-fenced", "```\nAlice -> Bob\n```\n\nThe last paragraph.\n");
         let rendered = render_plain_text(&read(&fenced).unwrap());
         let at = rendered.find("The last paragraph.").unwrap();
-        let mut across = window(&fenced, true, Value::Null);
+        let mut across = window(&fenced, true, &Value::Null);
         across["selection"] = json!({ "text": "The last paragraph.", "context_before": &rendered[..at], "length": 19, "truncated": false });
-        let app = FakeApp { windows: json!([across]), asked: Default::default() };
+        let app = FakeApp { windows: json!([across]), asked: Mutex::default() };
         assert_eq!(ok(&app, "current_selection", json!({}))["selection"]["anchored"], true);
 
-        let mut lost = window(&file, true, Value::Null);
+        let mut lost = window(&file, true, &Value::Null);
         lost["selection"] = json!({ "text": "no such words", "context_before": "", "length": 13, "truncated": false });
-        let app = FakeApp { windows: json!([lost]), asked: Default::default() };
+        let app = FakeApp { windows: json!([lost]), asked: Mutex::default() };
         assert_eq!(ok(&app, "current_selection", json!({}))["selection"]["anchored"], false);
 
-        let idle = FakeApp { windows: json!([window(&file, true, Value::Null)]), asked: Default::default() };
+        let idle = FakeApp { windows: json!([window(&file, true, &Value::Null)]), asked: Mutex::default() };
         assert!(ok(&idle, "current_selection", json!({})).as_str().unwrap().starts_with("No text is selected"));
     }
 
@@ -1486,9 +1627,7 @@ mod tests {
 
     #[test]
     fn open_reports_what_it_cannot_do_before_launching_anything() {
-        // Off a Mac there is no app to launch, which it says first; on one, what is missing.
-        let expected = if cfg!(target_os = "macos") { "provide a file" } else { "macOS app" };
-        assert!(err(&NoApp, "open", json!({})).contains(expected));
+        assert!(err(&NoApp, "open", json!({})).contains("give a `file` or a `set`"));
         assert!(err(&NoApp, "open", json!({ "file": "relative.md" })).contains("absolute"));
     }
 
@@ -1506,7 +1645,10 @@ mod tests {
         assert_eq!(json["mcpServers"]["folio"], json!({ "command": exe, "args": ["--mcp"] }));
 
         let codex = &snippets[2].text;
-        assert!(codex.starts_with("codex mcp add folio -- '/Users/me/My \"Apps\"/it'\\''s/Folio.app/Contents/MacOS/Folio' --mcp"), "{codex}");
+        assert!(
+            codex.starts_with("codex mcp add folio -- '/Users/me/My \"Apps\"/it'\\''s/Folio.app/Contents/MacOS/Folio' --mcp"),
+            "{codex}"
+        );
         // The TOML half parses as a basic string holding the same path.
         let command = codex.lines().find_map(|l| l.strip_prefix("command = ")).unwrap();
         assert_eq!(serde_json::from_str::<String>(command).unwrap(), exe.to_string_lossy());
@@ -1520,16 +1662,10 @@ mod tests {
 
     // MARK: connecting Claude
 
-    fn claude_dir(tag: &str) -> (PathBuf, PathBuf) {
-        let dir = temp_dir(tag);
-        let config = dir.join("claude_desktop_config.json");
-        (dir, config)
-    }
-
     #[test]
     fn connecting_creates_the_entry_and_keeps_everything_else() {
         let exe = Path::new("/Applications/Folio.app/Contents/MacOS/Folio");
-        let (_dir, config) = claude_dir("connect");
+        let config = temp_dir("connect").join("claude_desktop_config.json");
 
         assert_eq!(connect_claude(exe, &config).unwrap(), Connected::Added);
         let written: Value = serde_json::from_str(&std::fs::read_to_string(&config).unwrap()).unwrap();
@@ -1547,19 +1683,21 @@ mod tests {
         assert_eq!(written["theme"], "dark");
         assert_eq!(written["mcpServers"]["other"], json!({ "command": "x" }));
         assert_eq!(written["mcpServers"]["folio"], json!({ "command": exe, "args": ["--mcp"], "env": { "A": "1" } }));
-        assert!(text.find("theme").unwrap() < text.find("mcpServers").unwrap() && text.find("mcpServers").unwrap() < text.find("zeta").unwrap());
+        assert!(
+            text.find("theme").unwrap() < text.find("mcpServers").unwrap() && text.find("mcpServers").unwrap() < text.find("zeta").unwrap()
+        );
 
         // Doing it again changes nothing.
         let before = std::fs::read_to_string(&config).unwrap();
         assert_eq!(connect_claude(exe, &config).unwrap(), Connected::Unchanged);
         assert_eq!(std::fs::read_to_string(&config).unwrap(), before);
-        assert!(!config.with_extension("json.tmp").exists());
     }
 
     #[test]
     fn connecting_does_not_overwrite_a_config_it_cannot_read() {
         let exe = Path::new("/Applications/Folio.app/Contents/MacOS/Folio");
-        let (dir, config) = claude_dir("connect-bad");
+        let dir = temp_dir("connect-bad");
+        let config = dir.join("claude_desktop_config.json");
         std::fs::write(&config, "{ not json").unwrap();
         let message = connect_claude(exe, &config).unwrap_err().to_string();
         assert!(message.contains("not valid JSON"), "{message}");
@@ -1615,7 +1753,6 @@ mod tests {
         // Doing it again changes nothing.
         assert_eq!(connect_codex(exe, &config).unwrap(), Connected::Unchanged);
         assert_eq!(std::fs::read_to_string(&config).unwrap(), text);
-        assert!(!config.with_extension("toml.tmp").exists());
     }
 
     #[test]

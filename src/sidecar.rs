@@ -1,55 +1,107 @@
+//! The sidecar: annotations and their replies, reading and writing them, and anchoring them in the markdown.
+
+use crate::file;
 use serde::{Deserialize, Serialize};
+use std::hash::{BuildHasher, Hasher, RandomState};
+use std::ops::Range;
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
-#[serde(rename_all = "lowercase")]
-pub enum AnnotationKind {
-    Replace,
-    Delete,
-    Insert,
-    Comment,
-    Highlight,
+/// The names of an enum whose variants are written as one word: in the sidecar (as `serde` writes them), in the
+/// CLI's options and in what is printed.
+macro_rules! names {
+    ($type:ident { $($variant:ident => $name:literal),+ $(,)? }) => {
+        impl $type {
+            /// Every name.
+            pub const NAMES: &[&str] = &[$($name),+];
+
+            /// The name, as the sidecar has it.
+            #[must_use]
+            pub fn name(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $name),+
+                }
+            }
+
+            /// The one called `name`.
+            #[must_use]
+            pub fn from_name(name: &str) -> Option<Self> {
+                match name {
+                    $($name => Some(Self::$variant),)+
+                    _ => None,
+                }
+            }
+        }
+
+        impl std::fmt::Display for $type {
+            fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str(self.name())
+            }
+        }
+    };
 }
 
-#[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
+/// What an annotation asks for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AnnotationKind {
+    /// Put `replacement` in place of `target`.
+    Replace,
+    /// Take `target` out.
+    Delete,
+    /// Put `replacement` in after `context_before`.
+    Insert,
+    /// A remark. Nothing changes in the markdown.
+    Comment,
+    /// A mark on `target`. Nothing changes in the markdown.
+    Highlight,
+    /// The reader looked at a change in the file since its last commit and kept it. Written by the app, already
+    /// resolved: `target` is the changed text (none for text taken out: the point is after `context_before`).
+    Reviewed,
+}
+
+/// Where an annotation or a reply was written.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum AnnotationSource {
+    /// By the person, in the app or the CLI.
     Local,
+    /// By an agent.
     Agent,
+    /// On GitHub.
     Github,
+    /// On GitLab.
     Gitlab,
 }
 
-impl std::fmt::Display for AnnotationSource {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Local => write!(f, "local"),
-            Self::Agent => write!(f, "agent"),
-            Self::Github => write!(f, "github"),
-            Self::Gitlab => write!(f, "gitlab"),
-        }
-    }
-}
+names!(AnnotationKind {
+    Replace => "replace",
+    Delete => "delete",
+    Insert => "insert",
+    Comment => "comment",
+    Highlight => "highlight",
+    Reviewed => "reviewed",
+});
 
-impl std::fmt::Display for AnnotationKind {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Replace => write!(f, "replace"),
-            Self::Delete => write!(f, "delete"),
-            Self::Insert => write!(f, "insert"),
-            Self::Comment => write!(f, "comment"),
-            Self::Highlight => write!(f, "highlight"),
-        }
-    }
-}
+names!(AnnotationSource {
+    Local => "local",
+    Agent => "agent",
+    Github => "github",
+    Gitlab => "gitlab",
+});
 
+/// A reply on an annotation's thread.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ThreadReply {
+    /// Unique in the thread.
     pub id: String,
+    /// The name shown for who wrote it.
     pub author: String,
+    /// Where it was written.
     pub source: AnnotationSource,
+    /// What it says.
     pub body: String,
+    /// When, as an ISO 8601 UTC time.
     pub created: String,
 }
 
@@ -57,74 +109,101 @@ pub struct ThreadReply {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ResolvedAs {
+    /// A suggestion was applied to the markdown, or a highlight accepted.
     Accepted,
+    /// A suggestion or a highlight was turned down.
     Rejected,
+    /// Resolved without saying how.
     Resolved,
+    /// A comment was dealt with.
     Dismissed,
 }
 
+/// What the reader decided about an annotation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Decision {
+    /// Take it.
+    Accept,
+    /// Turn it down.
+    Reject,
+}
+
 impl ResolvedAs {
-    /// The outcome of accepting or rejecting an annotation: a comment is dismissed
-    /// either way; a suggestion or highlight is accepted or rejected.
-    pub fn outcome(kind: &AnnotationKind, accept: bool) -> Self {
-        match (kind, accept) {
+    /// The outcome of a decision on an annotation: a comment is dismissed either way; a suggestion or highlight is
+    /// accepted or rejected.
+    #[must_use]
+    pub fn outcome(kind: AnnotationKind, decision: Decision) -> Self {
+        match (kind, decision) {
             (AnnotationKind::Comment, _) => Self::Dismissed,
-            (_, true) => Self::Accepted,
-            (_, false) => Self::Rejected,
+            (_, Decision::Accept) => Self::Accepted,
+            (_, Decision::Reject) => Self::Rejected,
         }
     }
 }
 
+/// A suggestion, comment or highlight on the markdown, and its thread. The fields are those of the file, which people
+/// and agents also write by hand, so it holds whatever combination of them it was given.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Annotation {
+    /// Unique in the sidecar.
     pub id: String,
+    /// What it asks for.
     pub kind: AnnotationKind,
+    /// Where it was written.
     pub source: AnnotationSource,
+    /// The name shown for who wrote it.
     pub author: String,
+    /// The rendered text just before its place, which finds it.
     pub context_before: String,
+    /// The rendered text it is about. None for an insert, and for a comment on a place.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target: Option<String>,
+    /// The new text of a replace or an insert.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub replacement: Option<String>,
+    /// What a comment says, or why a suggestion is made.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comment: Option<String>,
+    /// When, as an ISO 8601 UTC time.
     pub created: String,
+    /// Whether it has been dealt with. It stays in the sidecar either way.
     pub resolved: bool,
+    /// How it was resolved.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolved_as: Option<ResolvedAs>,
+    /// When it was resolved, as an ISO 8601 UTC time.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resolved_at: Option<String>,
+    /// Oldest first.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub replies: Vec<ThreadReply>,
 }
 
+/// What a new annotation is given. The id and the time are assigned when it is added (`Sidecar::add`).
+#[derive(Debug, Clone)]
+pub struct NewAnnotation {
+    /// What it asks for.
+    pub kind: AnnotationKind,
+    /// Where it was written.
+    pub source: AnnotationSource,
+    /// The name shown for who wrote it.
+    pub author: String,
+    /// The rendered text just before its place.
+    pub context_before: String,
+    /// The rendered text it is about.
+    pub target: Option<String>,
+    /// The new text of a replace or an insert.
+    pub replacement: Option<String>,
+    /// What a comment says, or why a suggestion is made.
+    pub comment: Option<String>,
+}
+
 impl Annotation {
-    /// A new, unresolved annotation with no replies, created now.
-    pub fn pending(
-        id: String,
-        kind: AnnotationKind,
-        source: AnnotationSource,
-        author: String,
-        context_before: String,
-        target: Option<String>,
-        replacement: Option<String>,
-        comment: Option<String>,
-    ) -> Self {
-        Annotation {
-            id,
-            kind,
-            source,
-            author,
-            context_before,
-            target,
-            replacement,
-            comment,
-            created: now_iso8601(),
-            resolved: false,
-            resolved_as: None,
-            resolved_at: None,
-            replies: vec![],
-        }
+    /// Marks it resolved by `decision`, at the time `at`.
+    pub fn resolve(&mut self, decision: Decision, at: String) {
+        self.resolved = true;
+        self.resolved_as = Some(ResolvedAs::outcome(self.kind, decision));
+        self.resolved_at = Some(at);
     }
 
     /// Returns `(raw_start, raw_end)` byte offsets of `target` within `doc`.
@@ -136,6 +215,7 @@ impl Annotation {
     ///    then map the found position back to raw byte offsets.
     ///
     /// For `insert`/`comment` (no target) both values are the same insertion point.
+    #[must_use]
     pub fn anchor(&self, doc: &str) -> Option<(usize, usize)> {
         anchor_raw_bytes(doc, &self.context_before, self.target.as_deref())
     }
@@ -146,10 +226,7 @@ impl Annotation {
 /// `anchor_raw_chars` (browser raw-mode anchoring) so both work off the same
 /// proven 4-pass matcher without requiring a full `Annotation` in hand.
 fn anchor_raw_bytes(doc: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
-    anchor_raw_bytes_once(doc, context_before, target).or_else(|| {
-        let (ctx, tgt) = without_hard_break_spaces(context_before, target)?;
-        anchor_raw_bytes_once(doc, &ctx, tgt.as_deref())
-    })
+    or_without_hard_breaks(context_before, target, |context, target| anchor_raw_bytes_once(doc, context, target))
 }
 
 fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
@@ -158,140 +235,88 @@ fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) 
     // rendered output (e.g. &).
     let ctx_decoded = decode_html_entities(context_before);
     let tgt_decoded = target.map(decode_html_entities);
-    let has_entities =
-        ctx_decoded != context_before || tgt_decoded.as_deref() != target;
+    let has_entities = ctx_decoded != context_before || tgt_decoded.as_deref() != target;
 
+    // --- Passes 1 & 2: raw search ---
+    // Skip when the annotation contained HTML entities: the decoded text may
+    // produce partial-entity matches against the raw bytes (e.g. "&" matching
+    // the "&" inside "&amp;"), so fall straight to the stripped pass instead.
+    if !has_entities {
         let doc_lower = fold_case(doc);
         let ctx = fold_case(&ctx_decoded);
-
-        // --- Passes 1 & 2: raw search ---
-        // Skip when the annotation contained HTML entities: the decoded text may
-        // produce partial-entity matches against the raw bytes (e.g. "&" matching
-        // the "&" inside "&amp;"), so fall straight to the stripped pass instead.
-        if !has_entities {
-            match &tgt_decoded {
-                Some(target) => {
-                    let tgt = fold_case(target);
-                    let exact = format!("{}{}", ctx, tgt);
-                    if let Some(pos) = doc_lower.find(&exact) {
-                        let start = pos + ctx_decoded.len();
-                        let end = start + target.len();
-                        if !ends_at_partial_entity(&doc_lower, end) {
-                            return Some((start, end));
-                        }
-                    }
-                    let spaced = format!("{} {}", ctx, tgt);
-                    if let Some(pos) = doc_lower.find(&spaced) {
-                        let start = pos + ctx_decoded.len() + 1;
-                        let end = start + target.len();
-                        if !ends_at_partial_entity(&doc_lower, end) {
-                            return Some((start, end));
-                        }
-                    }
-                }
-                None => {
-                    if let Some(pos) = doc_lower.find(&ctx) {
-                        let offset = pos + ctx_decoded.len();
-                        return Some((offset, offset));
+        if let Some(target) = &tgt_decoded {
+            let tgt = fold_case(target);
+            for separator in SEPARATORS {
+                if let Some(pos) = doc_lower.find(&format!("{ctx}{separator}{tgt}")) {
+                    let start = pos + ctx.len() + separator.len();
+                    let end = start + tgt.len();
+                    if !ends_at_partial_entity(&doc_lower, end) {
+                        return Some((start, end));
                     }
                 }
             }
-        }
-
-        // --- Pass 3: stripped search ---
-        // strip_markdown decodes HTML entities. raw_spans[i] holds the raw byte
-        // width of each stripped char (entity_len bytes for entities, char.len_utf8()
-        // otherwise), so raw_end_from gives the correct byte boundary even when a
-        // decoded entity is the last char of the matched range.
-        let (stripped, pos_map, raw_spans) = strip_markdown(doc);
-        let stripped_lower = fold_case(&stripped);
-
-        // context_before/target may themselves contain markdown syntax (e.g. an
-        // agent copied a raw table row, pipes and all, into context_before) that
-        // won't appear verbatim in the already-stripped document — strip them the
-        // same way before searching, mirroring what anchor_chars (the browser's
-        // rendered-text resolver) already does. Stripping plain text is a no-op,
-        // so this only ever adds matches, never removes ones passes 1/2 found.
-        let ctx_stripped_lower = fold_case(&strip_markdown(&ctx_decoded).0);
-        let ctx_chars = ctx_stripped_lower.chars().count();
-
-        // Convert a byte offset in stripped_lower to a char index.
-        let byte_to_char = |b: usize| stripped_lower[..b].chars().count();
-
-        // Given char index `end_ci` (exclusive end), compute the raw byte end.
-        let raw_end_from = |end_ci: usize| -> usize {
-            if end_ci == 0 {
-                return 0;
-            }
-            pos_map[end_ci - 1] + raw_spans[end_ci - 1]
-        };
-
-        match &tgt_decoded {
-            Some(target) => {
-                let tgt_stripped_lower = fold_case(&strip_markdown(target).0);
-                let tgt_chars = tgt_stripped_lower.chars().count();
-
-                // Pass 3: exact search in stripped text
-                let exact = format!("{}{}", ctx_stripped_lower, tgt_stripped_lower);
-                let found = stripped_lower.find(&exact).map(|b| (byte_to_char(b), 0usize))
-                    .or_else(|| {
-                        let spaced = format!("{} {}", ctx_stripped_lower, tgt_stripped_lower);
-                        stripped_lower.find(&spaced).map(|b| (byte_to_char(b), 1usize))
-                    });
-                if let Some((match_ci, space)) = found {
-                    let from_ci = match_ci + ctx_chars + space;
-                    let to_ci = from_ci + tgt_chars;
-                    let raw_start = if from_ci < pos_map.len() {
-                        pos_map[from_ci]
-                    } else {
-                        raw_end_from(from_ci)
-                    };
-                    // A target that is only markup strips to nothing: an empty range, not a reversed one.
-                    return Some((raw_start, raw_end_from(to_ci).max(raw_start)));
-                }
-
-                // Pass 4: normalized fuzzy — strip stray markers and collapse whitespace,
-                // then search again with a warning when this fallback is used.
-                // Also strip a stray leading/trailing table pipe: context_before
-                // can end mid-row (e.g. "...text |") without the row's own "|"
-                // prefix, so strip_markdown never recognizes it as table syntax
-                // and leaves the pipe (and its padding space) in place.
-                let norm_ctx = normalize_for_fuzzy(strip_trailing_table_pipe(&ctx_stripped_lower));
-                let norm_tgt = normalize_for_fuzzy(strip_leading_table_pipe(&tgt_stripped_lower));
-                let norm_ctx_chars = norm_ctx.chars().count();
-                let norm_tgt_chars = norm_tgt.chars().count();
-                let (norm_stripped, norm_map) = normalize_with_map(&stripped_lower);
-                let norm_search = format!("{}{}", norm_ctx, norm_tgt);
-                if let Some(norm_byte) = norm_stripped.find(&norm_search) {
-                    let norm_from = norm_stripped[..norm_byte].chars().count() + norm_ctx_chars;
-                    let norm_to = norm_from + norm_tgt_chars;
-                    if let Some(&stripped_from) = norm_map.get(norm_from) {
-                        if stripped_from < pos_map.len() {
-                            let stripped_to = norm_map
-                                .get(norm_to)
-                                .copied()
-                                .unwrap_or_else(|| stripped.chars().count());
-                            let raw_start = pos_map[stripped_from];
-                            let raw_end = raw_end_from(stripped_to);
-                            eprintln!(
-                                "warning: strict anchor failed, matched via normalization at offset {}",
-                                raw_start
-                            );
-                            return Some((raw_start, raw_end.max(raw_start)));
-                        }
-                    }
-                }
-                None
-            }
-            None => {
-                stripped_lower.find(&ctx_stripped_lower).map(|b| {
-                    let end_ci = byte_to_char(b) + ctx_chars;
-                    let raw = raw_end_from(end_ci);
-                    (raw, raw)
-                })
-            }
+        } else if let Some(pos) = doc_lower.find(&ctx) {
+            let offset = pos + ctx.len();
+            return Some((offset, offset));
         }
     }
+
+    // --- Pass 3: stripped search ---
+    let stripped = strip_markdown(doc);
+    let stripped_lower = fold_case(&stripped.text);
+
+    // context_before/target may themselves contain markdown syntax (e.g. an
+    // agent copied a raw table row, pipes and all, into context_before) that
+    // won't appear verbatim in the already-stripped document — strip them the
+    // same way before searching, mirroring what anchor_chars (the browser's
+    // rendered-text resolver) already does. Stripping plain text is a no-op,
+    // so this only ever adds matches, never removes ones passes 1/2 found.
+    let ctx = fold_case(&strip_markdown(&ctx_decoded).text);
+
+    let Some(target) = &tgt_decoded else {
+        let at = stripped_lower.find(&ctx)?;
+        let offset = stripped.source_end(char_count(&stripped_lower[..at]) + char_count(&ctx));
+        return Some((offset, offset));
+    };
+    let tgt = fold_case(&strip_markdown(target).text);
+    if let Some((from, to)) = find_after(&stripped_lower, &ctx, &tgt) {
+        let start = stripped.source_start(from);
+        // A target that is only markup strips to nothing: an empty range, not a reversed one.
+        return Some((start, stripped.source_end(to).max(start)));
+    }
+
+    // Pass 4: normalized fuzzy — strip stray markers and collapse whitespace,
+    // then search again with a warning when this fallback is used.
+    // Also strip a stray leading/trailing table pipe: context_before
+    // can end mid-row (e.g. "...text |") without the row's own "|"
+    // prefix, so strip_markdown never recognizes it as table syntax
+    // and leaves the pipe (and its padding space) in place.
+    let norm_ctx = Normalized::of(strip_trailing_table_pipe(&ctx)).text;
+    let norm_tgt = Normalized::of(strip_leading_table_pipe(&tgt)).text;
+    let normalized = Normalized::of(&stripped_lower);
+    let at = normalized.text.find(&format!("{norm_ctx}{norm_tgt}"))?;
+    let norm_from = char_count(&normalized.text[..at]) + char_count(&norm_ctx);
+    let (from, to) = normalized.original_range(norm_from, norm_from + char_count(&norm_tgt))?;
+    let start = stripped.source_start(from);
+    eprintln!("warning: strict anchor failed, matched via normalization at offset {start}");
+    Some((start, stripped.source_end(to).max(start)))
+}
+
+/// What may stand between the context and the target: nothing, or a space that neither of them has.
+const SEPARATORS: [&str; 2] = ["", " "];
+
+/// Where `target` is in `text`, right after `context` or a space from it, as a range of characters.
+fn find_after(text: &str, context: &str, target: &str) -> Option<(usize, usize)> {
+    SEPARATORS.into_iter().find_map(|separator| {
+        let at = text.find(&format!("{context}{separator}{target}"))?;
+        let from = char_count(&text[..at]) + char_count(context) + separator.len();
+        Some((from, from + char_count(target)))
+    })
+}
+
+fn char_count(text: &str) -> usize {
+    text.chars().count()
+}
 
 /// Lowercases `s` for case-insensitive anchoring without moving any offset: a character
 /// whose lowercase is another length (`İ` is two characters, the Kelvin sign `K` is one byte
@@ -313,6 +338,7 @@ fn fold_case(s: &str) -> String {
 /// string offsets are per-code-unit, not per-byte) into the raw, unstripped
 /// `doc` — i.e. offsets that cover the literal source text including `**`,
 /// `#`, list markers, table pipes, etc.
+#[must_use]
 pub fn anchor_raw_chars(doc: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
     let (byte_from, byte_to) = anchor_raw_bytes(doc, context_before, target)?;
     let char_from = doc[..byte_from].chars().count();
@@ -322,18 +348,32 @@ pub fn anchor_raw_chars(doc: &str, context_before: &str, target: Option<&str>) -
 
 /// `anchor_raw_chars` with UTF-16 offsets, which is how the macOS source editor (an
 /// `NSString`) counts: a character outside the BMP is two units there and one char here.
+#[must_use]
 pub fn anchor_raw_utf16(doc: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
-    let (from, to) = anchor_raw_chars(doc, context_before, target)?;
-    let utf16 = |ci: usize| doc.chars().take(ci).map(char::len_utf16).sum();
-    Some((utf16(from), utf16(to)))
+    anchor_raw_chars(doc, context_before, target).map(|range| utf16_range(doc, range))
+}
+
+/// A range of characters in `text`, as UTF-16 offsets.
+fn utf16_range(text: &str, (from, to): (usize, usize)) -> (usize, usize) {
+    let utf16 = |index: usize| text.chars().take(index).map(char::len_utf16).sum();
+    (utf16(from), utf16(to))
+}
+
+/// The words a selection is anchored by, as rendered text.
+#[derive(Debug, PartialEq, Eq, Serialize)]
+pub struct RenderedSelection {
+    /// The selected text.
+    pub target: String,
+    /// Up to 30 characters before it.
+    pub context_before: String,
 }
 
 /// The words a selection of the raw markdown `doc` is anchored by, as rendered text (what
-/// the preview and `folio render` show, which is what agents copy their contexts from):
-/// `(target, context_before)`, the selected text and up to 30 characters before it, without
-/// markdown syntax. `from` and `to` are UTF-16 offsets into `doc`. `None` when none of the
+/// the preview and `folio render` show, which is what agents copy their contexts from),
+/// without markdown syntax. `from` and `to` are UTF-16 offsets into `doc`. `None` when none of the
 /// selection is rendered text (only markup, or code in a fenced block).
-pub fn rendered_selection(doc: &str, from: usize, to: usize) -> Option<(String, String)> {
+#[must_use]
+pub fn rendered_selection(doc: &str, from: usize, to: usize) -> Option<RenderedSelection> {
     let byte_at = |utf16: usize| {
         let mut units = 0;
         for (byte, c) in doc.char_indices() {
@@ -345,462 +385,329 @@ pub fn rendered_selection(doc: &str, from: usize, to: usize) -> Option<(String, 
         doc.len()
     };
     let (from_byte, to_byte) = (byte_at(from), byte_at(to));
-    let (stripped, pos_map, _) = strip_markdown(doc);
-    let chars: Vec<char> = stripped.chars().collect();
-    let first = pos_map.partition_point(|&p| p < from_byte);
-    let last = pos_map.partition_point(|&p| p < to_byte);
+    let stripped = strip_markdown(doc);
+    let chars: Vec<char> = stripped.text.chars().collect();
+    let first = stripped.sources.partition_point(|source| source.start < from_byte);
+    let last = stripped.sources.partition_point(|source| source.start < to_byte);
     if first >= last {
         return None;
     }
-    let target = chars[first..last].iter().collect();
-    let context = chars[first.saturating_sub(30)..first].iter().collect();
-    Some((target, context))
+    Some(RenderedSelection {
+        target: chars[first..last].iter().collect(),
+        context_before: chars[first.saturating_sub(30)..first].iter().collect(),
+    })
 }
 
-/// Strip inline and block-level markdown markers from `doc`, returning:
-/// - the plain-text content as a `String`
-/// - a `pos_map` where `pos_map[i]` is the raw byte offset of the i-th char
-/// - a `raw_spans` where `raw_spans[i]` is the raw byte width of the i-th char
-///   (1 for regular ASCII, >1 for multi-byte Unicode or decoded HTML entities)
+/// Markdown without its markers, and where in the markdown each character came from.
+#[derive(Default)]
+struct Stripped {
+    text: String,
+    /// One for each character of `text`.
+    sources: Vec<Source>,
+}
+
+/// The bytes a rendered character was written as: its own, or those of the HTML entity it decodes.
+#[derive(Clone, Copy)]
+struct Source {
+    start: usize,
+    len: usize,
+}
+
+impl Stripped {
+    fn push(&mut self, ch: char, source: Source) {
+        self.text.push(ch);
+        self.sources.push(source);
+    }
+
+    /// Adds characters of the markdown as they are.
+    fn push_literal(&mut self, chars: &[(usize, char)]) {
+        for &(start, ch) in chars {
+            self.push(ch, Source { start, len: ch.len_utf8() });
+        }
+    }
+
+    /// Adds the text of the inline markdown at `bytes` in `doc`.
+    fn push_inline(&mut self, doc: &str, bytes: Range<usize>) {
+        let inner = strip_from(&doc[bytes.clone()], Position::MidLine);
+        self.text.push_str(&inner.text);
+        self.sources.extend(inner.sources.iter().map(|source| Source { start: bytes.start + source.start, len: source.len }));
+    }
+
+    /// Where the character at `index` starts in the markdown; past the last one, where that ends.
+    fn source_start(&self, index: usize) -> usize {
+        self.sources.get(index).map_or_else(|| self.source_end(index), |source| source.start)
+    }
+
+    /// Where the characters before `index` end in the markdown.
+    fn source_end(&self, index: usize) -> usize {
+        index.checked_sub(1).map_or(0, |last| self.sources[last].start + self.sources[last].len)
+    }
+}
+
+/// Strip inline and block-level markdown markers from `doc`.
 ///
 /// Block boundaries (newlines) are dropped; text is concatenated with no separator.
-fn strip_markdown(doc: &str) -> (String, Vec<usize>, Vec<usize>) {
+fn strip_markdown(doc: &str) -> Stripped {
     if !doc.contains("\r\n") {
-        return strip_markdown_impl(doc, true);
+        return strip_from(doc, Position::LineStart);
     }
     // Windows line endings: the line rules look for "\n" only, so strip each "\r\n" to "\n" and
     // map the offsets back into `doc`. The k-th "\r" removed leaves its "\n" at `p - k`, and every
     // offset from there on moves one byte further for it.
     let removed: Vec<usize> = doc.match_indices("\r\n").enumerate().map(|(k, (p, _))| p - k).collect();
-    let (stripped, pos_map, raw_spans) = strip_markdown_impl(&doc.replace("\r\n", "\n"), true);
-    let pos_map = pos_map.into_iter().map(|p| p + removed.partition_point(|&r| r <= p)).collect();
-    (stripped, pos_map, raw_spans)
+    let mut stripped = strip_from(&doc.replace("\r\n", "\n"), Position::LineStart);
+    for source in &mut stripped.sources {
+        source.start += removed.partition_point(|&r| r <= source.start);
+    }
+    stripped
 }
 
-fn strip_markdown_impl(doc: &str, at_block_start: bool) -> (String, Vec<usize>, Vec<usize>) {
-    let mut stripped = String::new();
-    let mut pos_map: Vec<usize> = Vec::new();
-    let mut raw_spans: Vec<usize> = Vec::new();
+/// Where in a line the text to strip goes on: block markers (`#`, `- `, a fence) count only at its start.
+#[derive(Clone, Copy, PartialEq)]
+enum Position {
+    LineStart,
+    MidLine,
+}
 
+fn char_at(chars: &[(usize, char)], index: usize) -> Option<char> {
+    chars.get(index).map(|&(_, c)| c)
+}
+
+/// The index of the first character from `from` on that is not `wanted`.
+fn skip_while(chars: &[(usize, char)], from: usize, wanted: impl Fn(char) -> bool) -> usize {
+    from + chars[from..].iter().take_while(|&&(_, c)| wanted(c)).count()
+}
+
+/// The index of the newline that ends the line `from` is on, or of the end of the text.
+fn line_end(chars: &[(usize, char)], from: usize) -> usize {
+    skip_while(chars, from, |c| c != '\n')
+}
+
+/// The next run of exactly `len` `marker`s on the line, from `from` on: what closes the one that opened.
+fn closing_run(chars: &[(usize, char)], from: usize, marker: char, len: usize) -> Option<Range<usize>> {
+    let end = line_end(chars, from);
+    let mut at = from;
+    while at < end {
+        let run = at..skip_while(chars, at, |c| c == marker);
+        if run.len() == len {
+            return Some(run);
+        }
+        // Another length is content.
+        at = run.end.max(at + 1);
+    }
+    None
+}
+
+/// The end of the fenced block (```` ``` ```` or `~~~`) that opens at `from`, or None when no fence does.
+/// One that is never closed goes on to the end of the text.
+fn fenced_block_end(chars: &[(usize, char)], from: usize) -> Option<usize> {
+    let marker = char_at(chars, from).filter(|c| matches!(c, '`' | '~'))?;
+    let info = skip_while(chars, from, |c| c == marker);
+    let len = info - from;
+    if len < 3 {
+        return None;
+    }
+    let mut end = line_end(chars, info);
+    while end < chars.len() {
+        // The closing fence may be indented, as the opening one may (a block in a list item).
+        let fence = skip_while(chars, end + 1, |c| matches!(c, ' ' | '\t'));
+        let after = skip_while(chars, fence, |c| c == marker);
+        end = line_end(chars, after);
+        if after - fence >= len {
+            break;
+        }
+    }
+    Some(end)
+}
+
+/// A markdown link: the characters of its text, and where it ends.
+struct Link {
+    text: Range<usize>,
+    end: usize,
+}
+
+/// The `[text](url)` whose `[` is at `open`, all on one line.
+fn link_at(chars: &[(usize, char)], open: usize) -> Option<Link> {
+    let close = skip_while(chars, open + 1, |c| !matches!(c, ']' | '\n'));
+    if char_at(chars, close) != Some(']') || char_at(chars, close + 1) != Some('(') {
+        return None;
+    }
+    let url_end = skip_while(chars, close + 2, |c| !matches!(c, ')' | '\n'));
+    (char_at(chars, url_end) == Some(')')).then(|| Link { text: open + 1..close, end: url_end + 1 })
+}
+
+#[expect(clippy::too_many_lines, reason = "one pass over the text, whose branches share its position and its output")]
+fn strip_from(doc: &str, position: Position) -> Stripped {
+    let mut out = Stripped::default();
     let chars: Vec<(usize, char)> = doc.char_indices().collect();
-    let n = chars.len();
+    let bytes = |range: Range<usize>| {
+        let byte = |index: usize| chars.get(index).map_or(doc.len(), |&(byte, _)| byte);
+        byte(range.start)..byte(range.end)
+    };
+    let mut position = position;
     let mut i = 0;
-    let mut at_line_start = at_block_start;
 
-    while i < n {
-        let (bp, ch) = chars[i];
+    while i < chars.len() {
+        let (start, ch) = chars[i];
+        let next = char_at(&chars, i + 1);
 
         if ch == '\n' {
             // A hard break ("  \n") is a node in the preview, with no text, so
             // its two spaces are not part of the rendered text.
-            if stripped.ends_with("  ") {
-                while stripped.ends_with(' ') {
-                    stripped.pop();
-                    pos_map.pop();
-                    raw_spans.pop();
-                }
+            if out.text.ends_with("  ") {
+                out.text.truncate(out.text.trim_end_matches(' ').len());
+                out.sources.truncate(char_count(&out.text));
             }
-            at_line_start = true;
+            position = Position::LineStart;
             i += 1;
             continue;
         }
 
         // --- Line-start: skip indentation and block markers ---
-        if at_line_start {
+        if position == Position::LineStart {
             if ch == ' ' || ch == '\t' {
                 i += 1;
                 continue;
             }
-            at_line_start = false;
+            position = Position::MidLine;
 
             // Heading: "# ", "## ", etc.
             if ch == '#' {
-                while i < n && chars[i].1 == '#' {
-                    i += 1;
-                }
-                if i < n && chars[i].1 == ' ' {
+                i = skip_while(&chars, i, |c| c == '#');
+                if char_at(&chars, i) == Some(' ') {
                     i += 1;
                 }
                 continue;
             }
+            let line = &chars[i..line_end(&chars, i)];
             // Horizontal rule: "---", "***", "___" or spaced "- - -" etc.
             // Checked before list markers so "- - -" is caught here rather than as "- " + stray chars.
-            if matches!(ch, '-' | '*' | '_') {
-                let line_end = {
-                    let mut j = i;
-                    while j < n && chars[j].1 != '\n' {
-                        j += 1;
-                    }
-                    j
-                };
-                let is_hr = {
-                    let mut cnt = 0usize;
-                    let mut only_hr = true;
-                    for &(_, c) in &chars[i..line_end] {
-                        if c == ch {
-                            cnt += 1;
-                        } else if c != ' ' {
-                            only_hr = false;
-                            break;
-                        }
-                    }
-                    only_hr && cnt >= 3
-                };
-                if is_hr {
-                    i = line_end;
-                    continue;
-                }
-                // Not a horizontal rule — fall through to list-marker / inline checks.
-            }
-            // Unordered list: "- ", "+ "  (and "* " handled below)
-            if matches!(ch, '-' | '+') && i + 1 < n && chars[i + 1].1 == ' ' {
-                i += 2;
+            if matches!(ch, '-' | '*' | '_')
+                && line.iter().all(|&(_, c)| c == ch || c == ' ')
+                && line.iter().filter(|&&(_, c)| c == ch).count() >= 3
+            {
+                i += line.len();
                 continue;
             }
-            // "* " as list marker (when at line start)
-            if ch == '*' && i + 1 < n && chars[i + 1].1 == ' ' {
+            // Unordered list: "- ", "+ ", "* ". Blockquote: "> ".
+            if matches!(ch, '-' | '+' | '*' | '>') && next == Some(' ') {
                 i += 2;
                 continue;
             }
             // Ordered list: "1. ", "10. " etc.
             if ch.is_ascii_digit() {
-                let save = i;
-                while i < n && chars[i].1.is_ascii_digit() {
-                    i += 1;
-                }
-                if i < n && chars[i].1 == '.' && i + 1 < n && chars[i + 1].1 == ' ' {
-                    i += 2;
+                let dot = skip_while(&chars, i, |c| c.is_ascii_digit());
+                if char_at(&chars, dot) == Some('.') && char_at(&chars, dot + 1) == Some(' ') {
+                    i = dot + 2;
                     continue;
                 }
-                i = save; // not an ordered list item
-            }
-            // Blockquote: "> "
-            if ch == '>' && i + 1 < n && chars[i + 1].1 == ' ' {
-                i += 2;
-                continue;
             }
             // Table row: "| cell | cell |"
             // Alignment rows (|---|---|) are skipped; data rows emit trimmed cell text only.
             if ch == '|' {
-                let line_end = {
-                    let mut j = i;
-                    while j < n && chars[j].1 != '\n' {
-                        j += 1;
+                let row: String = line.iter().map(|&(_, c)| c).collect();
+                let is_alignment = row.split('|').all(|cell| cell.trim().chars().all(|c| matches!(c, '-' | ':')));
+                if !is_alignment {
+                    for cell in line[1..].split(|&(_, c)| c == '|') {
+                        let is_text = |&&(_, c): &&(usize, char)| c != ' ';
+                        if let (Some(&(first, _)), Some(&(last, c))) = (cell.iter().find(is_text), cell.iter().rfind(is_text)) {
+                            out.push_inline(doc, first..last + c.len_utf8());
+                        }
                     }
-                    j
-                };
-                let is_alignment = {
-                    let line_str: String =
-                        chars[i..line_end].iter().map(|&(_, c)| c).collect();
-                    let inner = line_str.trim_start_matches('|').trim_end_matches('|');
-                    inner.split('|').filter(|c| !c.trim().is_empty()).all(|cell| {
-                        let t = cell.trim();
-                        !t.is_empty() && t.chars().all(|c| matches!(c, '-' | ':'))
-                    })
-                };
-                if is_alignment {
-                    i = line_end;
-                    continue;
                 }
-                // Data row: iterate cells, strip inline markdown from each trimmed cell.
-                let mut cell_start = i + 1; // skip the leading '|'
-                while cell_start <= line_end {
-                    let cell_end = {
-                        let mut j = cell_start;
-                        while j < line_end && chars[j].1 != '|' {
-                            j += 1;
-                        }
-                        j
-                    };
-                    if cell_end > cell_start {
-                        let mut ts = cell_start;
-                        while ts < cell_end && chars[ts].1 == ' ' {
-                            ts += 1;
-                        }
-                        let mut te = cell_end;
-                        while te > ts && chars[te - 1].1 == ' ' {
-                            te -= 1;
-                        }
-                        if te > ts {
-                            let bstart = chars[ts].0;
-                            let bend = if te < n { chars[te].0 } else { doc.len() };
-                            let (is, ip, ir) =
-                                strip_markdown_impl(&doc[bstart..bend], false);
-                            stripped.push_str(&is);
-                            for off in ip {
-                                pos_map.push(bstart + off);
-                            }
-                            raw_spans.extend(ir);
-                        }
-                    }
-                    if cell_end >= line_end {
-                        break;
-                    }
-                    cell_start = cell_end + 1;
-                }
-                i = line_end;
+                i += line.len();
                 continue;
             }
-            // Fenced code block: ```lang\n...\n``` or ~~~lang\n...\n~~~
-            // Skip the entire block so diagram source (mermaid, plantuml, etc.)
+            // Fenced code block: skipped whole, so diagram source (mermaid, plantuml, etc.)
             // is not included in the stripped text and does not shift offsets.
-            if ch == '`' || ch == '~' {
-                let fence_char = ch;
-                let mut j = i;
-                let mut fence_len = 0usize;
-                while j < n && chars[j].1 == fence_char {
-                    fence_len += 1;
-                    j += 1;
-                }
-                if fence_len >= 3 {
-                    // skip info string / language tag on opening line
-                    while j < n && chars[j].1 != '\n' {
-                        j += 1;
-                    }
-                    // find matching closing fence
-                    'fence: while j < n {
-                        j += 1; // step past '\n'
-                        // The closing fence may be indented, as the opening one may (a block in a list item).
-                        while j < n && matches!(chars[j].1, ' ' | '\t') {
-                            j += 1;
-                        }
-                        let mut close_len = 0usize;
-                        while j < n && chars[j].1 == fence_char {
-                            close_len += 1;
-                            j += 1;
-                        }
-                        if close_len >= fence_len {
-                            // skip trailing content on closing fence line
-                            while j < n && chars[j].1 != '\n' {
-                                j += 1;
-                            }
-                            break 'fence;
-                        }
-                        // not a closing fence — skip rest of line
-                        while j < n && chars[j].1 != '\n' {
-                            j += 1;
-                        }
-                    }
-                    i = j;
-                    continue;
-                }
-                // fewer than 3 fence chars — fall through to inline code handler
+            if let Some(end) = fenced_block_end(&chars, i) {
+                i = end;
+                continue;
             }
         }
 
         // --- Inline code: `text` or ``text`` ---
         if ch == '`' {
-            let tick_start = i;
-            let mut ticks = 0;
-            while i < n && chars[i].1 == '`' {
-                ticks += 1;
-                i += 1;
-            }
-            let content_start = i;
-            let mut j = i;
-            let mut closed = false;
-            'code: while j < n && chars[j].1 != '\n' {
-                if chars[j].1 == '`' {
-                    let cs = j;
-                    let mut ct = 0;
-                    while j < n && chars[j].1 == '`' {
-                        ct += 1;
-                        j += 1;
-                    }
-                    if ct == ticks {
-                        for &(bp, ch) in &chars[content_start..cs] {
-                            stripped.push(ch);
-                            pos_map.push(bp);
-                            raw_spans.push(ch.len_utf8());
-                        }
-                        i = j;
-                        closed = true;
-                        break 'code;
-                    }
-                } else {
-                    j += 1;
-                }
-            }
-            if !closed {
-                for &(bp, ch) in &chars[tick_start..j.min(n)] {
-                    stripped.push(ch);
-                    pos_map.push(bp);
-                    raw_spans.push(ch.len_utf8());
-                }
-                i = j.min(n);
+            let content = skip_while(&chars, i, |c| c == '`');
+            if let Some(close) = closing_run(&chars, content, '`', content - i) {
+                out.push_literal(&chars[content..close.start]);
+                i = close.end;
+            } else {
+                let end = line_end(&chars, content);
+                out.push_literal(&chars[i..end]);
+                i = end;
             }
             continue;
         }
 
         // --- Bold / italic: *, **, ***, _, __, ___ ---
         if ch == '*' || ch == '_' {
-            let marker = ch;
-            let open_start = i;
-            let mut mlen = 0;
-            while i < n && chars[i].1 == marker {
-                mlen += 1;
-                i += 1;
-            }
-            if mlen <= 3 {
-                let content_start = i;
-                let mut j = i;
-                let mut closed = false;
-                while j < n && chars[j].1 != '\n' {
-                    if chars[j].1 == marker {
-                        let cs = j;
-                        let mut cl = 0;
-                        while j < n && chars[j].1 == marker {
-                            cl += 1;
-                            j += 1;
-                        }
-                        if cl == mlen {
-                            let inner_byte_start = chars[content_start].0;
-                            let inner_byte_end = chars[cs].0;
-                            let (inner_stripped, inner_pos_map, inner_raw_spans) =
-                                strip_markdown_impl(&doc[inner_byte_start..inner_byte_end], false);
-                            stripped.push_str(&inner_stripped);
-                            for offset in inner_pos_map {
-                                pos_map.push(inner_byte_start + offset);
-                            }
-                            raw_spans.extend(inner_raw_spans);
-                            i = j;
-                            closed = true;
-                            break;
-                        }
-                        // Wrong close length; those chars are content — continue scanning
-                    } else {
-                        j += 1;
-                    }
-                }
-                if !closed {
-                    for &(bp, ch) in &chars[open_start..j.min(n)] {
-                        stripped.push(ch);
-                        pos_map.push(bp);
-                        raw_spans.push(ch.len_utf8());
-                    }
-                    i = j.min(n);
-                }
-                continue;
-            }
-            // mlen > 3: not a formatting marker — emit as literal
-            for &(bp, ch) in &chars[open_start..i] {
-                stripped.push(ch);
-                pos_map.push(bp);
-                raw_spans.push(ch.len_utf8());
+            let content = skip_while(&chars, i, |c| c == ch);
+            let len = content - i;
+            if len > 3 {
+                // Not a formatting marker — emit as literal
+                out.push_literal(&chars[i..content]);
+                i = content;
+            } else if let Some(close) = closing_run(&chars, content, ch, len) {
+                out.push_inline(doc, bytes(content..close.start));
+                i = close.end;
+            } else {
+                let end = line_end(&chars, content);
+                out.push_literal(&chars[i..end]);
+                i = end;
             }
             continue;
         }
 
         // --- Strikethrough: ~~text~~ ---
-        if ch == '~' && i + 1 < n && chars[i + 1].1 == '~' {
-            let open_start = i;
-            i += 2;
-            let content_start = i;
-            let mut j = i;
-            let mut closed = false;
-            while j + 1 < n && chars[j].1 != '\n' {
-                if chars[j].1 == '~' && chars[j + 1].1 == '~' {
-                    let inner_byte_start = chars[content_start].0;
-                    let inner_byte_end = chars[j].0;
-                    let (inner_stripped, inner_pos_map, inner_raw_spans) =
-                        strip_markdown_impl(&doc[inner_byte_start..inner_byte_end], false);
-                    stripped.push_str(&inner_stripped);
-                    for offset in inner_pos_map {
-                        pos_map.push(inner_byte_start + offset);
-                    }
-                    raw_spans.extend(inner_raw_spans);
-                    i = j + 2;
-                    closed = true;
-                    break;
-                }
-                j += 1;
-            }
-            if !closed {
-                for &(bp, ch) in &chars[open_start..j.min(n)] {
-                    stripped.push(ch);
-                    pos_map.push(bp);
-                    raw_spans.push(ch.len_utf8());
-                }
-                i = j.min(n);
+        if ch == '~' && next == Some('~') {
+            let content = i + 2;
+            let end = line_end(&chars, content);
+            let close = (content..end).find(|&at| chars[at].1 == '~' && char_at(&chars, at + 1) == Some('~'));
+            if let Some(close) = close {
+                out.push_inline(doc, bytes(content..close));
+                i = close + 2;
+            } else {
+                out.push_literal(&chars[i..end]);
+                i = end;
             }
             continue;
         }
 
         // --- Image: ![alt](url) → emit only the alt text (same as a regular link) ---
-        if ch == '!' && i + 1 < n && chars[i + 1].1 == '[' {
-            let mut j = i + 2;
-            while j < n && chars[j].1 != ']' && chars[j].1 != '\n' {
-                j += 1;
-            }
-            if j < n && chars[j].1 == ']' && j + 1 < n && chars[j + 1].1 == '(' {
-                let mut k = j + 2;
-                while k < n && chars[k].1 != ')' && chars[k].1 != '\n' {
-                    k += 1;
-                }
-                if k < n && chars[k].1 == ')' {
-                    i += 1; // skip '!'; next iteration processes '[alt](url)' as a regular link
-                    continue;
-                }
-            }
-            // Not a valid image pattern — fall through and emit '!' literally.
+        if ch == '!' && next == Some('[') && link_at(&chars, i + 1).is_some() {
+            i += 1; // skip '!'; next iteration processes '[alt](url)' as a regular link
+            continue;
         }
 
         // --- Markdown link: [text](url) → emit only the link text ---
         if ch == '[' {
-            // Scan forward for the closing ']', stopping at newline.
-            let mut j = i + 1;
-            while j < n && chars[j].1 != ']' && chars[j].1 != '\n' {
-                j += 1;
-            }
-            if j < n && chars[j].1 == ']' && j + 1 < n && chars[j + 1].1 == '(' {
-                // Scan for the closing ')', stopping at newline.
-                let mut k = j + 2;
-                while k < n && chars[k].1 != ')' && chars[k].1 != '\n' {
-                    k += 1;
-                }
-                if k < n && chars[k].1 == ')' {
-                    // Valid [text](url): recursively strip the link text.
-                    if i + 1 < j {
-                        let text_byte_start = chars[i + 1].0;
-                        let text_byte_end = chars[j].0;
-                        let (inner_stripped, inner_pos_map, inner_raw_spans) =
-                            strip_markdown_impl(&doc[text_byte_start..text_byte_end], false);
-                        stripped.push_str(&inner_stripped);
-                        for offset in inner_pos_map {
-                            pos_map.push(text_byte_start + offset);
-                        }
-                        raw_spans.extend(inner_raw_spans);
-                    }
-                    i = k + 1;
-                    continue;
-                }
+            if let Some(link) = link_at(&chars, i) {
+                out.push_inline(doc, bytes(link.text));
+                i = link.end;
+                continue;
             }
             // Not a valid link pattern: fall through and emit '[' literally.
         }
 
         // --- HTML entity: &amp; &lt; &gt; &quot; &apos; ---
-        // Decode so that pos_map[i+1] points past the full entity bytes, not just
-        // the single '&' byte. This keeps raw_end_from() correct for accept patches.
+        // Decode so that the source of the character is the full entity, not just
+        // the single '&' byte. This keeps source_end() correct for accept patches.
         if ch == '&' {
-            if let Some((decoded, entity_len)) = decode_html_entity(&chars[i..]) {
-                // Compute the entity's raw byte span: all entity chars are ASCII so
-                // entity_len chars == entity_len bytes.
-                stripped.push(decoded);
-                pos_map.push(bp);
-                raw_spans.push(entity_len);
-                i += entity_len;
+            if let Some(entity) = decode_html_entity(&chars[i..]) {
+                // All entity chars are ASCII, so as many chars as bytes.
+                out.push(entity.decoded, Source { start, len: entity.len });
+                i += entity.len;
                 continue;
             }
         }
 
         // --- Regular character ---
-        stripped.push(ch);
-        pos_map.push(bp);
-        raw_spans.push(ch.len_utf8());
+        out.push_literal(&chars[i..=i]);
         i += 1;
     }
 
-    (stripped, pos_map, raw_spans)
+    out
 }
 
 /// Returns true if a raw match ending at `raw_end` in `doc` ended at the `&`
@@ -824,8 +731,14 @@ fn ends_at_partial_entity(doc: &str, raw_end: usize) -> bool {
         || after.starts_with("#34;")
 }
 
-/// If `chars` starts with a named HTML entity, return `(decoded_char, entity_char_count)`.
-fn decode_html_entity(chars: &[(usize, char)]) -> Option<(char, usize)> {
+/// A named HTML entity: the character it stands for, and how many it is written with.
+struct Entity {
+    decoded: char,
+    len: usize,
+}
+
+/// The HTML entity `chars` starts with, if any.
+fn decode_html_entity(chars: &[(usize, char)]) -> Option<Entity> {
     if chars.first().map(|(_, c)| *c) != Some('&') {
         return None;
     }
@@ -842,7 +755,7 @@ fn decode_html_entity(chars: &[(usize, char)]) -> Option<(char, usize)> {
                 "&nbsp;" => '\u{00A0}',
                 _ => return None,
             };
-            return Some((decoded, idx + 1));
+            return Some(Entity { decoded, len: idx + 1 });
         }
         if idx >= 9 {
             break;
@@ -860,9 +773,9 @@ fn decode_html_entities(s: &str) -> String {
     while i < n {
         let (_, ch) = chars[i];
         if ch == '&' {
-            if let Some((decoded, entity_len)) = decode_html_entity(&chars[i..]) {
-                out.push(decoded);
-                i += entity_len;
+            if let Some(entity) = decode_html_entity(&chars[i..]) {
+                out.push(entity.decoded);
+                i += entity.len;
                 continue;
             }
         }
@@ -873,8 +786,9 @@ fn decode_html_entities(s: &str) -> String {
 }
 
 /// Returns the plain-text representation of `doc` as seen by the anchoring engine.
+#[must_use]
 pub fn render_plain_text(doc: &str) -> String {
-    strip_markdown(doc).0
+    strip_markdown(doc).text
 }
 
 /// Search `doc` for an annotation identified by `context_before` + `target`,
@@ -886,35 +800,31 @@ pub fn render_plain_text(doc: &str) -> String {
 /// character sequence that `buildCharPos` constructs in the frontend.
 ///
 /// Returns `None` if no match is found.
-pub fn anchor_chars(
-    doc: &str,
-    context_before: &str,
-    target: Option<&str>,
-) -> Option<(usize, usize)> {
-    anchor_in_rendered(&strip_markdown(doc).0, context_before, target)
+#[must_use]
+pub fn anchor_chars(doc: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
+    anchor_in_rendered(&strip_markdown(doc).text, context_before, target)
 }
 
 /// Like `anchor_chars`, but searches `text`, the preview's own rendered text, and
 /// returns UTF-16 offsets into it (JS string indices). The preview sends its text
 /// so the offsets line up with its positions whatever markdown it renders
 /// differently from `strip_markdown`.
+#[must_use]
 pub fn anchor_text(text: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
-    let (from, to) = anchor_in_rendered(text, context_before, target)?;
-    let utf16 = |ci: usize| text.chars().take(ci).map(char::len_utf16).sum();
-    Some((utf16(from), utf16(to)))
+    anchor_in_rendered(text, context_before, target).map(|range| utf16_range(text, range))
 }
 
 fn anchor_in_rendered(text: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
-    anchor_chars_once(text, context_before, target).or_else(|| {
-        let (ctx, tgt) = without_hard_break_spaces(context_before, target)?;
-        anchor_chars_once(text, &ctx, tgt.as_deref())
-    })
+    or_without_hard_breaks(context_before, target, |context, target| anchor_chars_once(text, context, target))
 }
 
-/// Anchors saved before hard breaks lost their two spaces in the rendered text
-/// still carry them. Returns the fields with runs of 2+ spaces removed, or
-/// `None` when there are none, so callers retry only when it can help.
-fn without_hard_break_spaces(context_before: &str, target: Option<&str>) -> Option<(String, Option<String>)> {
+/// What `find` finds for the fields, or else for them without runs of 2+ spaces: anchors saved before hard breaks lost
+/// their two spaces in the rendered text still carry them.
+fn or_without_hard_breaks(
+    context_before: &str,
+    target: Option<&str>,
+    find: impl Fn(&str, Option<&str>) -> Option<(usize, usize)>,
+) -> Option<(usize, usize)> {
     let strip = |s: &str| {
         let mut out = String::new();
         let mut spaces = 0;
@@ -934,103 +844,46 @@ fn without_hard_break_spaces(context_before: &str, target: Option<&str>) -> Opti
         }
         out
     };
-    let ctx = strip(context_before);
-    let tgt = target.map(strip);
-    (ctx != context_before || tgt.as_deref() != target).then_some((ctx, tgt))
+    find(context_before, target).or_else(|| {
+        let (context, stripped_target) = (strip(context_before), target.map(strip));
+        // Retry only when it can help.
+        let changed = context != context_before || stripped_target.as_deref() != target;
+        changed.then(|| find(&context, stripped_target.as_deref())).flatten()
+    })
 }
 
-fn anchor_chars_once(
-    stripped_doc: &str,
-    context_before: &str,
-    target: Option<&str>,
-) -> Option<(usize, usize)> {
-    let (ctx_stripped, _, _) = strip_markdown(context_before);
-    let ctx = fold_case(&ctx_stripped);
-    let ctx_chars = ctx.chars().count();
-
-    let tgt_stripped = target.map(|t| strip_markdown(t).0);
-
+fn anchor_chars_once(stripped_doc: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
     let stripped_lower = fold_case(stripped_doc);
+    let ctx = fold_case(&strip_markdown(context_before).text);
 
-    let byte_to_char = |b: usize| stripped_lower[..b].chars().count();
-
-    match tgt_stripped.as_deref() {
-        Some(tgt_str) => {
-            let tgt = fold_case(tgt_str);
-            let tgt_chars = tgt.chars().count();
-
-            // Exact then spaced search in stripped text
-            let found = stripped_lower
-                .find(&format!("{}{}", ctx, tgt))
-                .map(|b| (byte_to_char(b), 0usize))
-                .or_else(|| {
-                    stripped_lower
-                        .find(&format!("{} {}", ctx, tgt))
-                        .map(|b| (byte_to_char(b), 1usize))
-                });
-
-            if let Some((match_ci, space)) = found {
-                let from_ci = match_ci + ctx_chars + space;
-                let to_ci = from_ci + tgt_chars;
-                return Some((from_ci, to_ci));
-            }
-
-            // Fuzzy: strip stray markers, collapse whitespace, try both separators
-            let norm_ctx = normalize_for_fuzzy(strip_trailing_table_pipe(&ctx));
-            // The separator loop below supplies any space between context and target.
-            let norm_ctx = norm_ctx.trim_end().to_string();
-            let norm_tgt = normalize_for_fuzzy(strip_leading_table_pipe(&tgt));
-            let norm_ctx_chars = norm_ctx.chars().count();
-            let norm_tgt_chars = norm_tgt.chars().count();
-            let (norm_stripped, norm_map) = normalize_with_map(&stripped_lower);
-
-            for sep in &["", " "] {
-                let needle = format!("{}{}{}", norm_ctx, sep, norm_tgt);
-                if let Some(norm_byte) = norm_stripped.find(&needle) {
-                    let norm_ci = norm_stripped[..norm_byte].chars().count();
-                    let norm_from = norm_ci + norm_ctx_chars + sep.len();
-                    let norm_to = norm_from + norm_tgt_chars;
-                    if let Some(&from_ci) = norm_map.get(norm_from) {
-                        let to_ci = norm_map
-                            .get(norm_to)
-                            .copied()
-                            .unwrap_or_else(|| stripped_doc.chars().count());
-                        return Some((from_ci, to_ci));
-                    }
-                }
-            }
-
-            None
+    let Some(target) = target else {
+        if let Some(at) = stripped_lower.find(&ctx) {
+            let end = char_count(&stripped_lower[..at]) + char_count(&ctx);
+            return Some((end, end));
         }
-        None => {
-            if let Some(b) = stripped_lower.find(&ctx) {
-                let end_ci = byte_to_char(b) + ctx_chars;
-                return Some((end_ci, end_ci));
-            }
-            // Fuzzy fallback: handles padding spaces in table rows, etc.
-            let norm_ctx = normalize_for_fuzzy(&ctx);
-            let norm_ctx_chars = norm_ctx.chars().count();
-            let (norm_stripped, norm_map) = normalize_with_map(&stripped_lower);
-            if let Some(norm_byte) = norm_stripped.find(&norm_ctx) {
-                let norm_ci = norm_stripped[..norm_byte].chars().count();
-                let norm_end = norm_ci + norm_ctx_chars;
-                let end_ci = norm_map
-                    .get(norm_end)
-                    .copied()
-                    .unwrap_or_else(|| stripped_doc.chars().count());
-                return Some((end_ci, end_ci));
-            }
-            None
-        }
-    }
+        // Fuzzy fallback: handles padding spaces in table rows, etc.
+        let norm_ctx = Normalized::of(&ctx).text;
+        let normalized = Normalized::of(&stripped_lower);
+        let at = normalized.text.find(&norm_ctx)?;
+        let end = normalized.original_end(char_count(&normalized.text[..at]) + char_count(&norm_ctx));
+        return Some((end, end));
+    };
+    let tgt = fold_case(&strip_markdown(target).text);
+    find_after(&stripped_lower, &ctx, &tgt).or_else(|| {
+        // Fuzzy: strip stray markers, collapse whitespace, try both separators
+        let norm_ctx = Normalized::of(strip_trailing_table_pipe(&ctx)).text;
+        let norm_tgt = Normalized::of(strip_leading_table_pipe(&tgt)).text;
+        let normalized = Normalized::of(&stripped_lower);
+        // The separator supplies any space between context and target.
+        let (from, to) = find_after(&normalized.text, norm_ctx.trim_end(), &norm_tgt)?;
+        normalized.original_range(from, to)
+    })
 }
 
-
-/// Strips formatting markers and collapses whitespace runs to a single space.
 /// Strips a stray trailing "|" (and any padding space before it) — the
-/// closing pipe of a table row that ended up in context_before without the
-/// leading "|" strip_markdown needs to recognize it as table syntax in the
-/// first place. Leaves ordinary trailing whitespace (e.g. a context_before
+/// closing pipe of a table row that ended up in `context_before` without the
+/// leading "|" `strip_markdown` needs to recognize it as table syntax in the
+/// first place. Leaves ordinary trailing whitespace (e.g. a `context_before`
 /// ending "Some ") untouched — only strings that actually end in "|" are
 /// affected.
 fn strip_trailing_table_pipe(s: &str) -> &str {
@@ -1050,68 +903,68 @@ fn strip_leading_table_pipe(s: &str) -> &str {
     }
 }
 
-fn normalize_for_fuzzy(s: &str) -> String {
-    let mut out = String::new();
-    let mut last_space = false;
-    for ch in s.chars() {
-        if matches!(ch, '*' | '_' | '~' | '`') {
-            continue;
-        }
-        if ch.is_whitespace() {
-            if !last_space {
-                out.push(' ');
-            }
-            last_space = true;
-        } else {
-            out.push(ch);
-            last_space = false;
-        }
-    }
-    out
+/// A text without formatting markers and with each run of whitespace as a single space, and where in the text each
+/// character came from, for mapping a match back.
+struct Normalized {
+    text: String,
+    /// The index in the original of each character of `text`.
+    origins: Vec<usize>,
+    /// How many characters the original has.
+    original_len: usize,
 }
 
-/// Same as `normalize_for_fuzzy` but also returns a map from normalized char index
-/// to original char index, for remapping positions back after a fuzzy match.
-fn normalize_with_map(s: &str) -> (String, Vec<usize>) {
-    let mut norm = String::new();
-    let mut map: Vec<usize> = Vec::new();
-    let mut last_space = false;
-    for (ci, ch) in s.chars().enumerate() {
-        if matches!(ch, '*' | '_' | '~' | '`') {
-            continue;
-        }
-        if ch.is_whitespace() {
-            if !last_space {
-                norm.push(' ');
-                map.push(ci);
+impl Normalized {
+    fn of(original: &str) -> Self {
+        let mut normalized = Normalized { text: String::new(), origins: Vec::new(), original_len: char_count(original) };
+        let mut last_space = false;
+        for (index, ch) in original.chars().enumerate() {
+            if matches!(ch, '*' | '_' | '~' | '`') {
+                continue;
             }
-            last_space = true;
-        } else {
-            norm.push(ch);
-            map.push(ci);
-            last_space = false;
+            let space = ch.is_whitespace();
+            if !(space && last_space) {
+                normalized.text.push(if space { ' ' } else { ch });
+                normalized.origins.push(index);
+            }
+            last_space = space;
         }
+        normalized
     }
-    (norm, map)
+
+    /// The index in the original of the character at `index`, or the original's end past the last one.
+    fn original_end(&self, index: usize) -> usize {
+        self.origins.get(index).copied().unwrap_or(self.original_len)
+    }
+
+    /// The range in the original of the characters `from..to`. None when it starts past the last one.
+    fn original_range(&self, from: usize, to: usize) -> Option<(usize, usize)> {
+        Some((*self.origins.get(from)?, self.original_end(to)))
+    }
 }
 
+/// What a `.folio` file holds.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Sidecar {
+    /// The format's version, 1.
     pub version: u32,
+    /// In the order they were written.
     pub annotations: Vec<Annotation>,
 }
 
 impl Sidecar {
+    /// A sidecar without annotations.
+    #[must_use]
     pub fn empty() -> Self {
-        Self {
-            version: 1,
-            annotations: Vec::new(),
-        }
+        Self { version: 1, annotations: Vec::new() }
     }
 
+    /// Reads the sidecar at `path`.
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be read, is not a sidecar, or is of a version other than 1.
     pub fn load(path: &Path) -> anyhow::Result<Self> {
-        let content = std::fs::read_to_string(path)
-            .map_err(|e| anyhow::anyhow!("cannot read {}: {}", path.display(), e))?;
+        let content = file::read(path)?;
         let sidecar: Self = serde_json::from_str(&content).map_err(|e| {
             let line = e.line();
             let col = e.column();
@@ -1119,116 +972,136 @@ impl Sidecar {
             if line > 0 && line <= lines.len() {
                 let bad_line = lines[line - 1];
                 let caret = format!("{}^-- here", " ".repeat(col.saturating_sub(1)));
-                anyhow::anyhow!(
-                    "invalid sidecar JSON: {}\n\n{:>4} | {}\n       {}",
-                    e,
-                    line,
-                    bad_line,
-                    caret
-                )
+                anyhow::anyhow!("invalid sidecar JSON: {e}\n\n{line:>4} | {bad_line}\n       {caret}")
             } else {
-                anyhow::anyhow!("invalid sidecar JSON: {}", e)
+                anyhow::anyhow!("invalid sidecar JSON: {e}")
             }
         })?;
         if sidecar.version != 1 {
-            anyhow::bail!(
-                "unsupported sidecar version {} (expected 1)",
-                sidecar.version
-            );
+            anyhow::bail!("unsupported sidecar version {} (expected 1)", sidecar.version);
         }
         Ok(sidecar)
     }
 
-    pub fn save(&self, path: &Path) -> anyhow::Result<()> {
-        let json = serde_json::to_string_pretty(self)?;
-        // Write a temp file next to the target and rename it over, so the
-        // macOS app never reads a half-written sidecar. The name is unique to
-        // this save, so two writers (the CLI and the app) never share a temp file.
-        static SAVES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-        let mut tmp = path.as_os_str().to_owned();
-        tmp.push(format!(
-            ".{}.{}.tmp",
-            std::process::id(),
-            SAVES.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
-        ));
-        let tmp = std::path::PathBuf::from(tmp);
-        std::fs::write(&tmp, json)?;
-        if let Err(e) = std::fs::rename(&tmp, path) {
-            let _ = std::fs::remove_file(&tmp);
-            return Err(e.into());
+    /// Reads the sidecar at `path`, or gives an empty one when there is none yet.
+    ///
+    /// # Errors
+    ///
+    /// As [`Sidecar::load`], for one that is there.
+    pub fn load_or_empty(path: &Path) -> anyhow::Result<Self> {
+        if path.exists() {
+            Self::load(path)
+        } else {
+            Ok(Self::empty())
         }
+    }
+
+    /// Writes the sidecar to `path`, replacing the one there and making its folder if needed.
+    ///
+    /// # Errors
+    ///
+    /// When the file cannot be written.
+    pub fn save(&self, path: &Path) -> anyhow::Result<()> {
+        file::replace(path, &serde_json::to_string_pretty(self)?)?;
         Ok(())
     }
+
+    /// The annotations not resolved yet.
+    pub fn pending(&self) -> impl Iterator<Item = &Annotation> {
+        self.annotations.iter().filter(|a| !a.resolved)
+    }
+
+    /// The pending annotations whose place cannot be found in the markdown `doc`.
+    #[must_use]
+    pub fn unanchored(&self, doc: &str) -> Vec<&Annotation> {
+        self.pending().filter(|a| a.anchor(doc).is_none()).collect()
+    }
+
+    /// Adds `new`, unresolved and without replies, with an id of its own and the time now.
+    pub fn add(&mut self, new: NewAnnotation) -> &mut Annotation {
+        let NewAnnotation { kind, source, author, context_before, target, replacement, comment } = new;
+        let id = fresh_id("ann_", |id| self.annotations.iter().any(|a| a.id == id));
+        self.annotations.push_mut(Annotation {
+            id,
+            kind,
+            source,
+            author,
+            context_before,
+            target,
+            replacement,
+            comment,
+            created: now_iso8601(),
+            resolved: false,
+            resolved_as: None,
+            resolved_at: None,
+            replies: Vec::new(),
+        })
+    }
 }
 
-/// A generated id (`prefix` in place of `ann_`) that `taken` does not claim.
-pub fn fresh_id(taken: impl Fn(&str) -> bool, prefix: &str) -> String {
+/// `prefix` and eight letters and digits, an id that `taken` does not claim.
+pub(crate) fn fresh_id(prefix: &str, taken: impl Fn(&str) -> bool) -> String {
+    const LETTERS: &[u8; 32] = b"abcdefghijklmnopqrstuvwxyz012345";
     loop {
-        let candidate = generate_id().replacen("ann_", prefix, 1);
-        if !taken(&candidate) {
-            return candidate;
+        // The standard library's hashers start from random keys.
+        let random = RandomState::new().build_hasher().finish();
+        let letters = (0..8).map(|i| char::from(LETTERS[(random >> (i * 5) & 31) as usize]));
+        let id: String = prefix.chars().chain(letters).collect();
+        if !taken(&id) {
+            return id;
         }
     }
 }
 
-#[allow(dead_code)]
-pub fn generate_id() -> String {
-    let nanos = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .subsec_nanos();
-    // mix with a counter using the thread id pointer as entropy
-    let ptr = &nanos as *const _ as u64;
-    let hash = nanos as u64 ^ (ptr.wrapping_mul(0x9e3779b97f4a7c15));
-    let chars: Vec<char> = "abcdefghijklmnopqrstuvwxyz0123456789".chars().collect();
-    let s: String = (0..8)
-        .map(|i| chars[((hash >> (i * 4)) & 0x1f) as usize % chars.len()])
-        .collect();
-    format!("ann_{}", s)
-}
-
+/// The time now in UTC, as `2026-01-01T10:00:00Z`.
+#[must_use]
 pub fn now_iso8601() -> String {
     // Simple ISO 8601 UTC timestamp without extra deps
-    let secs = SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap_or_default()
-        .as_secs();
+    // A clock set before 1970 gives 1970.
+    let secs = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |since| since.as_secs());
     let s = secs % 60;
     let m = (secs / 60) % 60;
     let h = (secs / 3600) % 24;
     let days = secs / 86400;
     // days since epoch → date (Gregorian, approximate but correct for recent dates)
-    let (year, month, day) = days_to_ymd(days);
-    format!(
-        "{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z",
-        year, month, day, h, m, s
-    )
+    let Date { year, month, day } = Date::from_days(days);
+    format!("{year:04}-{month:02}-{day:02}T{h:02}:{m:02}:{s:02}Z")
 }
 
-fn days_to_ymd(days: u64) -> (u64, u64, u64) {
-    // Algorithm: civil_from_days (Howard Hinnant)
-    let z = days + 719468;
-    let era = z / 146097;
-    let doe = z % 146097;
-    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365;
-    let y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    let y = if m <= 2 { y + 1 } else { y };
-    (y, m, d)
+#[derive(Debug, PartialEq)]
+struct Date {
+    year: u64,
+    month: u64,
+    day: u64,
+}
+
+impl Date {
+    /// The date `days` after 1970-01-01.
+    fn from_days(days: u64) -> Self {
+        // Algorithm: civil_from_days (Howard Hinnant)
+        let z = days + 719_468;
+        let era = z / 146_097;
+        let doe = z % 146_097;
+        let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146_096) / 365;
+        let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+        let mp = (5 * doy + 2) / 153;
+        let day = doy - (153 * mp + 2) / 5 + 1;
+        let month = if mp < 10 { mp + 3 } else { mp - 9 };
+        let year = yoe + era * 400 + u64::from(month <= 2);
+        Date { year, month, day }
+    }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::fresh_id;
+    use super::*;
+    use crate::testing::temp_dir;
     use std::cell::Cell;
 
     #[test]
     fn fresh_id_has_the_prefix_and_eight_id_characters() {
         for prefix in ["ann_", "reply_"] {
-            let id = fresh_id(|_| false, prefix);
+            let id = fresh_id(prefix, |_| false);
             let rest = id.strip_prefix(prefix).unwrap_or_else(|| panic!("{id} lacks {prefix}"));
             assert_eq!(rest.len(), 8, "{id}");
             assert!(rest.chars().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()), "{id}");
@@ -1238,36 +1111,17 @@ mod tests {
     #[test]
     fn fresh_id_skips_ids_that_are_taken() {
         let seen = Cell::new(0);
-        let id = fresh_id(
-            |_| {
-                seen.set(seen.get() + 1);
-                seen.get() <= 3
-            },
-            "ann_",
-        );
+        let id = fresh_id("ann_", |_| {
+            seen.set(seen.get() + 1);
+            seen.get() <= 3
+        });
         assert_eq!(seen.get(), 4, "asked again until one was free");
         assert!(id.starts_with("ann_"));
     }
 
     #[test]
-    fn save_replaces_the_file_and_leaves_no_temp_file() {
-        let dir = std::env::temp_dir().join(format!("folio-save-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let path = dir.join("a.md.folio");
-        std::fs::write(&path, "stale").unwrap();
-        Sidecar::empty().save(&path).unwrap();
-        assert_eq!(Sidecar::load(&path).unwrap().annotations.len(), 0);
-        let names: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
-        assert_eq!(names, vec![std::ffi::OsString::from("a.md.folio")]);
-        std::fs::remove_dir_all(&dir).unwrap();
-    }
-
-    use super::*;
-
-    #[test]
     fn concurrent_saves_to_one_path_each_succeed_and_leave_a_valid_file() {
-        let dir = std::env::temp_dir().join(format!("folio-save-race-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = temp_dir("save-race");
         let path = dir.join("a.md.folio");
         let handles: Vec<_> = (0..8)
             .map(|_| {
@@ -1285,17 +1139,16 @@ mod tests {
         assert_eq!(Sidecar::load(&path).unwrap().annotations.len(), 0);
         let names: Vec<_> = std::fs::read_dir(&dir).unwrap().map(|e| e.unwrap().file_name()).collect();
         assert_eq!(names, vec![std::ffi::OsString::from("a.md.folio")]);
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
-    fn days_to_ymd_handles_epoch_leap_days_and_year_ends() {
-        assert_eq!(days_to_ymd(0), (1970, 1, 1));
-        assert_eq!(days_to_ymd(11016), (2000, 2, 29)); // century leap year
-        assert_eq!(days_to_ymd(19782), (2024, 2, 29));
-        assert_eq!(days_to_ymd(19783), (2024, 3, 1));
-        assert_eq!(days_to_ymd(20453), (2025, 12, 31));
-        assert_eq!(days_to_ymd(20454), (2026, 1, 1));
+    fn dates_handle_epoch_leap_days_and_year_ends() {
+        assert_eq!(Date::from_days(0), Date { year: 1970, month: 1, day: 1 });
+        assert_eq!(Date::from_days(11016), Date { year: 2000, month: 2, day: 29 }); // century leap year
+        assert_eq!(Date::from_days(19782), Date { year: 2024, month: 2, day: 29 });
+        assert_eq!(Date::from_days(19783), Date { year: 2024, month: 3, day: 1 });
+        assert_eq!(Date::from_days(20453), Date { year: 2025, month: 12, day: 31 });
+        assert_eq!(Date::from_days(20454), Date { year: 2026, month: 1, day: 1 });
     }
 
     #[test]
@@ -1307,8 +1160,7 @@ mod tests {
 
     #[test]
     fn load_rejects_unsupported_version_and_points_at_bad_json() {
-        let dir = std::env::temp_dir().join(format!("folio-load-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
+        let dir = temp_dir("load");
         let path = dir.join("a.md.folio");
 
         std::fs::write(&path, r#"{"version": 2, "annotations": []}"#).unwrap();
@@ -1320,7 +1172,6 @@ mod tests {
         assert!(err.contains("invalid sidecar JSON") && err.contains("^-- here"), "{err}");
 
         assert!(Sidecar::load(&dir.join("missing.folio")).is_err());
-        std::fs::remove_dir_all(&dir).unwrap();
     }
 
     fn ann(context_before: &str, target: Option<&str>) -> Annotation {
@@ -1330,7 +1181,7 @@ mod tests {
             source: AnnotationSource::Agent,
             author: "test".into(),
             context_before: context_before.into(),
-            target: target.map(|s| s.into()),
+            target: target.map(Into::into),
             replacement: None,
             comment: None,
             created: "2026-01-01T00:00:00Z".into(),
@@ -1345,37 +1196,37 @@ mod tests {
 
     #[test]
     fn strip_heading_marker() {
-        let (s, _, _) = strip_markdown("## Hello world");
+        let s = strip_markdown("## Hello world").text;
         assert_eq!(s, "Hello world");
     }
 
     #[test]
     fn strip_bold_markers() {
-        let (s, _, _) = strip_markdown("Some **bold** text.");
+        let s = strip_markdown("Some **bold** text.").text;
         assert_eq!(s, "Some bold text.");
     }
 
     #[test]
     fn strip_italic_markers() {
-        let (s, _, _) = strip_markdown("Some *italic* text.");
+        let s = strip_markdown("Some *italic* text.").text;
         assert_eq!(s, "Some italic text.");
     }
 
     #[test]
     fn strip_list_marker() {
-        let (s, _, _) = strip_markdown("- List item text");
+        let s = strip_markdown("- List item text").text;
         assert_eq!(s, "List item text");
     }
 
     #[test]
     fn strip_preserves_inline_code_content() {
-        let (s, _, _) = strip_markdown("Use `foo()` here.");
+        let s = strip_markdown("Use `foo()` here.").text;
         assert_eq!(s, "Use foo() here.");
     }
 
     #[test]
     fn block_boundaries_concatenated_without_separator() {
-        let (s, _, _) = strip_markdown("First paragraph.\n\nSecond paragraph.");
+        let s = strip_markdown("First paragraph.\n\nSecond paragraph.").text;
         assert_eq!(s, "First paragraph.Second paragraph.");
     }
 
@@ -1445,7 +1296,7 @@ mod tests {
     #[test]
     fn anchor_chars_case_change_of_another_length_does_not_shift_the_target() {
         for doc in ["**5\u{212A}** then fix this word.", "\u{0130}stanbul then fix this word."] {
-            let rendered = strip_markdown(doc).0;
+            let rendered = strip_markdown(doc).text;
             let (from, to) = anchor_chars(doc, "then fix ", Some("this")).unwrap();
             let matched: String = rendered.chars().skip(from).take(to - from).collect();
             assert_eq!(matched, "this", "in {doc:?}");
@@ -1507,47 +1358,47 @@ mod tests {
 
     #[test]
     fn strip_markdown_horizontal_rule_skipped() {
-        let (s, _, _) = strip_markdown("---");
+        let s = strip_markdown("---").text;
         assert_eq!(s, "");
-        let (s, _, _) = strip_markdown("***");
+        let s = strip_markdown("***").text;
         assert_eq!(s, "");
-        let (s, _, _) = strip_markdown("- - -");
+        let s = strip_markdown("- - -").text;
         assert_eq!(s, "");
         // Text before and after a horizontal rule is preserved.
-        let (s, _, _) = strip_markdown("Before.\n\n---\n\nAfter.");
+        let s = strip_markdown("Before.\n\n---\n\nAfter.").text;
         assert_eq!(s, "Before.After.");
     }
 
     #[test]
     fn strip_markdown_image_emits_alt_only() {
-        let (s, _, _) = strip_markdown("see ![diagram](img.png) here");
+        let s = strip_markdown("see ![diagram](img.png) here").text;
         assert_eq!(s, "see diagram here");
         // Lone '!' without a valid image pattern is emitted literally.
-        let (s, _, _) = strip_markdown("not an image !");
+        let s = strip_markdown("not an image !").text;
         assert_eq!(s, "not an image !");
     }
 
     #[test]
     fn strip_markdown_table_alignment_row_skipped() {
-        let (s, _, _) = strip_markdown("| --- | --- |");
+        let s = strip_markdown("| --- | --- |").text;
         assert_eq!(s, "");
         // Colon-aligned variants are also skipped.
-        let (s, _, _) = strip_markdown("| :---: | ---: |");
+        let s = strip_markdown("| :---: | ---: |").text;
         assert_eq!(s, "");
     }
 
     #[test]
     fn strip_markdown_table_data_row_extracts_cells() {
-        let (s, map, _) = strip_markdown("| Cell1 | Cell2 |");
+        let Stripped { text: s, sources: map } = strip_markdown("| Cell1 | Cell2 |");
         assert_eq!(s, "Cell1Cell2");
         // 'C' of Cell1 is at raw byte 2; 'C' of Cell2 is at raw byte 10.
-        assert_eq!(map[0], 2);
-        assert_eq!(map[5], 10);
+        assert_eq!(map[0].start, 2);
+        assert_eq!(map[5].start, 10);
     }
 
     #[test]
     fn strip_markdown_table_inline_formatting_in_cell() {
-        let (s, _, _) = strip_markdown("| **Bold** | `code` |");
+        let s = strip_markdown("| **Bold** | `code` |").text;
         assert_eq!(s, "Boldcode");
     }
 
@@ -1564,13 +1415,13 @@ mod tests {
 
     #[test]
     fn strip_markdown_fenced_code_block_skipped() {
-        let (s, _, _) = strip_markdown("```mermaid\ngraph TD\nA --> B\n```");
+        let s = strip_markdown("```mermaid\ngraph TD\nA --> B\n```").text;
         assert_eq!(s, "");
         // Tilde fences also skipped.
-        let (s, _, _) = strip_markdown("~~~\nsome code\n~~~");
+        let s = strip_markdown("~~~\nsome code\n~~~").text;
         assert_eq!(s, "");
         // Text before and after the block is preserved.
-        let (s, _, _) = strip_markdown("Before.\n\n```\ncode\n```\n\nAfter.");
+        let s = strip_markdown("Before.\n\n```\ncode\n```\n\nAfter.").text;
         assert_eq!(s, "Before.After.");
     }
 
@@ -1578,7 +1429,7 @@ mod tests {
     fn an_indented_fenced_block_closes_at_its_indented_fence() {
         // A block in a list item: its fences are indented, and the text after it is still text.
         let doc = "- Step:\n\n  ```sh\n  make\n  ```\n\nAfter the step.";
-        let (s, _, _) = strip_markdown(doc);
+        let s = strip_markdown(doc).text;
         assert_eq!(s, "Step:After the step.");
         assert!(anchor_chars(doc, "Step:", Some("After the step.")).is_some());
     }
@@ -1588,7 +1439,7 @@ mod tests {
         // Diagram source must not appear in stripped text so char indices after it are correct.
         // anchor_chars returns char indices into the stripped text, not byte offsets into doc.
         let doc = "## Intro\n\n```mermaid\ngraph TD\n    A --> B\n    B --> C\n```\n\nThis sentence follows the diagram.";
-        let (stripped, _, _) = strip_markdown(doc);
+        let stripped = strip_markdown(doc).text;
         assert!(!stripped.contains("graph"), "diagram source should be stripped");
         // stripped = "IntroThis sentence follows the diagram." — 39 chars total
         let (from, to) = anchor_chars(doc, "Intro", Some("This sentence follows the diagram.")).unwrap();
@@ -1609,7 +1460,7 @@ mod tests {
         let context_before = "the widget layer is what matters, not the wrapper by itself.";
         let target = "Bullet Beta describes the *primary* control path and how it interacts with the wrapper before any downstream call. Without this ordering, a stale wrapper could cause the first call after startup to fail against the widget once the switch to *primary* has happened.";
 
-        let (stripped, _, _) = strip_markdown(doc);
+        let stripped = strip_markdown(doc).text;
         let (from_ci, to_ci) = anchor_chars(doc, context_before, Some(target)).unwrap();
         let chars: Vec<char> = stripped.chars().collect();
 
@@ -1629,48 +1480,48 @@ mod tests {
 
     #[test]
     fn strip_markdown_link_to_text() {
-        let (s, _, _) = strip_markdown("see [REF-001](docs/other.md) for details");
+        let s = strip_markdown("see [REF-001](docs/other.md) for details").text;
         assert_eq!(s, "see REF-001 for details");
     }
 
     #[test]
     fn strip_markdown_incomplete_link_emits_literally() {
-        let (s, _, _) = strip_markdown("not a [link");
+        let s = strip_markdown("not a [link").text;
         assert_eq!(s, "not a [link");
     }
 
     #[test]
     fn strip_markdown_bracket_without_paren_emits_literally() {
-        let (s, _, _) = strip_markdown("[not a link] (space before paren)");
+        let s = strip_markdown("[not a link] (space before paren)").text;
         assert_eq!(s, "[not a link] (space before paren)");
     }
 
     #[test]
     fn pos_map_offset_for_heading() {
         // "## Hello world" → stripped "Hello world", 'H' is at raw byte 3
-        let (s, map, _) = strip_markdown("## Hello world");
+        let Stripped { text: s, sources: map } = strip_markdown("## Hello world");
         assert_eq!(s, "Hello world");
-        assert_eq!(map[0], 3); // 'H'
-        assert_eq!(map[5], 8); // ' ' between Hello and world
+        assert_eq!(map[0].start, 3); // 'H'
+        assert_eq!(map[5].start, 8); // ' ' between Hello and world
     }
 
     #[test]
     fn pos_map_offset_for_bold() {
         // "Some **bold** text." → stripped "Some bold text.", 'b' is at raw byte 7
-        let (s, map, _) = strip_markdown("Some **bold** text.");
+        let Stripped { text: s, sources: map } = strip_markdown("Some **bold** text.");
         assert_eq!(s, "Some bold text.");
-        assert_eq!(map[5], 7); // 'b' of "bold"
+        assert_eq!(map[5].start, 7); // 'b' of "bold"
     }
 
     #[test]
     fn strip_nested_bold_inside_italic() {
-        let (s, _, _) = strip_markdown("*italic with **bold** inside*");
+        let s = strip_markdown("*italic with **bold** inside*").text;
         assert_eq!(s, "italic with bold inside");
     }
 
     #[test]
     fn strip_nested_italic_inside_bold() {
-        let (s, _, _) = strip_markdown("**bold with _italic_ inside**");
+        let s = strip_markdown("**bold with _italic_ inside**").text;
         assert_eq!(s, "bold with italic inside");
     }
 
@@ -1679,11 +1530,11 @@ mod tests {
         // "*a **b** c*" — 'b' is nested inside italic+bold.
         // Raw bytes: 0:'*', 1:'a', 2:' ', 3:'*', 4:'*', 5:'b', 6:'*', 7:'*', 8:' ', 9:'c', 10:'*'
         // Stripped: "a b c"
-        let (s, map, _) = strip_markdown("*a **b** c*");
+        let Stripped { text: s, sources: map } = strip_markdown("*a **b** c*");
         assert_eq!(s, "a b c");
-        assert_eq!(map[0], 1); // 'a' at raw byte 1
-        assert_eq!(map[2], 5); // 'b' at raw byte 5
-        assert_eq!(map[4], 9); // 'c' at raw byte 9
+        assert_eq!(map[0].start, 1); // 'a' at raw byte 1
+        assert_eq!(map[2].start, 5); // 'b' at raw byte 5
+        assert_eq!(map[4].start, 9); // 'c' at raw byte 9
     }
 
     // ── Annotation::anchor ────────────────────────────────────────────────────
@@ -1737,10 +1588,7 @@ mod tests {
         // Pass 1 raw: "headerfirst" not in raw doc (block markers and newlines separate them).
         // Pass 3 stripped: "HeaderFirst bullet text" → from_ci=6 → pos_map[6]=13.
         let doc = "## Header\n\n- First bullet text";
-        assert_eq!(
-            ann("Header", Some("First")).anchor(doc),
-            Some((13, 18))
-        );
+        assert_eq!(ann("Header", Some("First")).anchor(doc), Some((13, 18)));
     }
 
     #[test]
@@ -1750,10 +1598,7 @@ mod tests {
         // bullet and not to anything inside the heading.
         let doc = "## Intro\n\n- Start of bullet here";
         // "Intro" ends at raw byte 8. "- " is at 10-11. 'S' of "Start" is at raw byte 12.
-        assert_eq!(
-            ann("Intro", Some("Start")).anchor(doc),
-            Some((12, 17))
-        );
+        assert_eq!(ann("Intro", Some("Start")).anchor(doc), Some((12, 17)));
     }
 
     #[test]
@@ -1762,10 +1607,7 @@ mod tests {
         // can bridge a paragraph boundary that is invisible in rendered text.
         // "End of first.\n\nStart of second." — 's' of "second." is at raw byte 24.
         let doc = "End of first.\n\nStart of second.";
-        assert_eq!(
-            ann("End of first.Start of ", Some("second.")).anchor(doc),
-            Some((24, 31))
-        );
+        assert_eq!(ann("End of first.Start of ", Some("second.")).anchor(doc), Some((24, 31)));
     }
 
     #[test]
@@ -1784,9 +1626,9 @@ mod tests {
 
     #[test]
     fn strip_list_marker_inside_inline_span() {
-        // Recursive strip_markdown_impl must start with at_line_start=false so that
+        // The text inside must be read from mid-line so that
         // "- " at the start of span content is NOT stripped as a list marker.
-        let (s, _, _) = strip_markdown("*- list item*");
+        let s = strip_markdown("*- list item*").text;
         assert_eq!(s, "- list item");
     }
 
@@ -1817,7 +1659,7 @@ mod tests {
 
     #[test]
     fn strip_decodes_html_entities() {
-        let (s, _, _) = strip_markdown("cats &amp; dogs");
+        let s = strip_markdown("cats &amp; dogs").text;
         assert_eq!(s, "cats & dogs");
     }
 
@@ -1894,7 +1736,7 @@ mod tests {
     fn anchor_chars_across_markdown_hard_break() {
         let doc = "### Example section\n\n**Description:**  \nThe sample application processes incoming requests.\n";
         // The preview has no text for the break, so indices must skip the spaces.
-        assert_eq!(strip_markdown(doc).0, "Example sectionDescription:The sample application processes incoming requests.");
+        assert_eq!(strip_markdown(doc).text, "Example sectionDescription:The sample application processes incoming requests.");
         assert_eq!(anchor_chars(doc, "Example sectionDescription:", Some("The sample application")), Some((27, 49)));
         assert_eq!(anchor_chars(doc, "Example sectionDescription:  ", Some("The sample application")), Some((27, 49)));
     }
@@ -1926,41 +1768,41 @@ mod tests {
     }
 
     /// `rendered_selection` for the UTF-16 range of the first `selected` in `doc`.
-    fn select(doc: &str, selected: &str) -> Option<(String, String)> {
+    fn select(doc: &str, selected: &str) -> Option<RenderedSelection> {
         let byte = doc.find(selected).unwrap();
         let from = doc[..byte].encode_utf16().count();
         rendered_selection(doc, from, from + selected.encode_utf16().count())
     }
 
-    fn pair(target: &str, context: &str) -> Option<(String, String)> {
-        Some((target.to_string(), context.to_string()))
+    fn selection(target: &str, context_before: &str) -> RenderedSelection {
+        RenderedSelection { target: target.to_string(), context_before: context_before.to_string() }
     }
 
     #[test]
     fn rendered_selection_leaves_the_markdown_syntax_out() {
         let doc = "## Heading\n\nThe **target** sentence here.";
         // With or without the stars in the selection, and the heading marker is not in the context.
-        assert_eq!(select(doc, "**target**"), pair("target", "HeadingThe "));
-        assert_eq!(select(doc, "target"), pair("target", "HeadingThe "));
+        assert_eq!(select(doc, "**target**"), Some(selection("target", "HeadingThe ")));
+        assert_eq!(select(doc, "target"), Some(selection("target", "HeadingThe ")));
     }
 
     #[test]
     fn rendered_selection_context_is_at_most_30_characters() {
         let doc = format!("{} end", "x".repeat(50));
-        assert_eq!(select(&doc, "end"), pair("end", &format!("{} ", "x".repeat(29))));
+        assert_eq!(select(&doc, "end"), Some(selection("end", &format!("{} ", "x".repeat(29)))));
     }
 
     #[test]
     fn rendered_selection_counts_utf16_offsets() {
         // The emoji is two UTF-16 units but one char and four bytes.
         let doc = "Party 🎉 **time** is here";
-        assert_eq!(select(doc, "time"), pair("time", "Party 🎉 "));
+        assert_eq!(select(doc, "time"), Some(selection("time", "Party 🎉 ")));
     }
 
     #[test]
     fn rendered_selection_skips_code_blocks_in_the_context() {
         let doc = "Before.\n\n```\ncode\n```\n\nAfter text.";
-        assert_eq!(select(doc, "text"), pair("text", "Before.After "));
+        assert_eq!(select(doc, "text"), Some(selection("text", "Before.After ")));
         // Only code selected: no rendered text.
         assert_eq!(select(doc, "code\n"), None);
     }
@@ -1975,8 +1817,8 @@ mod tests {
     fn rendered_selection_anchors_back_to_the_selected_text() {
         // What the source stores for a comment must find the same text again.
         let doc = "## Heading\n\nThe **target** sentence here.";
-        let (target, context) = select(doc, "**target**").unwrap();
-        let (from, to) = anchor_raw_chars(doc, &context, Some(&target)).unwrap();
+        let RenderedSelection { target, context_before } = select(doc, "**target**").unwrap();
+        let (from, to) = anchor_raw_chars(doc, &context_before, Some(&target)).unwrap();
         let found: String = doc.chars().skip(from).take(to - from).collect();
         assert_eq!(found, "target");
     }
@@ -2011,6 +1853,38 @@ mod tests {
         let crlf = LF_DOC.replace('\n', "\r\n");
         for selected in ["Second", "x", "Last"] {
             assert_eq!(select(&crlf, selected), select(LF_DOC, selected), "{selected}");
+        }
+    }
+
+    #[test]
+    fn what_no_longer_anchors_is_unanchored_unless_resolved() {
+        let mut s = Sidecar::empty();
+        let new = |target| crate::testing::new_annotation(AnnotationKind::Delete, "Hello ", Some(target));
+        let kept = s.add(new("world")).id.clone();
+        let lost = s.add(new("moon")).id.clone();
+        s.add(new("sun")).resolve(Decision::Reject, now_iso8601());
+        let ids = |doc: &str| s.unanchored(doc).iter().map(|a| a.id.clone()).collect::<Vec<_>>();
+        assert_eq!(ids("Bye.\n"), [kept, lost.clone()]);
+        assert_eq!(ids("Hello world.\n"), [lost]);
+    }
+
+    #[test]
+    fn a_sidecar_that_is_malformed_is_not_read_as_empty() {
+        let path = temp_dir("load-or-empty").join("a.md.folio");
+        assert!(Sidecar::load_or_empty(&path).unwrap().annotations.is_empty());
+        std::fs::write(&path, "{").unwrap();
+        assert!(Sidecar::load_or_empty(&path).is_err());
+    }
+
+    #[test]
+    fn a_name_is_the_one_in_the_file() {
+        for name in AnnotationKind::NAMES {
+            let kind = AnnotationKind::from_name(name).unwrap();
+            assert_eq!((kind.name(), serde_json::to_value(kind).unwrap()), (*name, serde_json::json!(name)));
+        }
+        for name in AnnotationSource::NAMES {
+            let source = AnnotationSource::from_name(name).unwrap();
+            assert_eq!((source.name(), serde_json::to_value(source).unwrap()), (*name, serde_json::json!(name)));
         }
     }
 }

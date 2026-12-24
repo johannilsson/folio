@@ -24,10 +24,13 @@ swift run --package-path macos Folio notes.md
 
 **A stale `libfolio.a`** shows up only as a bare "linker command failed" from `swift build`. Run `cargo build --release` again.
 
+`git blame` passes over the commits listed in `.git-blame-ignore-revs` (only formatting) on GitHub. For the same locally, run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once in your checkout.
+
 ## Tests
 
 ```bash
 cargo test                                               # Rust unit tests (anchoring, strip_markdown, sets, wiki, MCP)
+cargo fmt --check && cargo clippy --all-targets -- -D warnings   # format and lints, as verify.sh runs them
 swift test --package-path macos                          # FolioKit's unit tests, no desktop session needed
 macos/.build/debug/Folio --self-test macos/selftest.md   # the real app against throwaway copies and the real CLI; needs a desktop session
 ./scripts/verify.sh                                      # everything; --skip-macos leaves the app out
@@ -60,7 +63,7 @@ Add a test for new behaviour instead of writing a throwaway script.
 
 `FOLIO_CLI` points it at a different `folio` binary. It exits 0 when every check passes.
 
-The self-test runs as the real app, so it reads the same user defaults as your copy of Folio. A choice you made in the app, such as View ▸ Comments Inline, changes what the checks see. The self-test turns Comments Inline off at the start, as on a fresh machine, and puts your choice back at the end. A new setting that changes what the checks see needs the same treatment in `SelfTest.run()`.
+The self-test runs as the real app, so it reads the same user defaults as your copy of Folio. A choice you made in the app, such as View ▸ Comments Inline, changes what the checks see. The self-test turns Comments Inline off and the text to its actual size at the start, as on a fresh machine, and puts your choices back at the end. A new setting that changes what the checks see needs the same treatment in `SelfTest.run()`.
 
 ## Look at the result
 

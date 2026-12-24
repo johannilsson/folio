@@ -441,7 +441,7 @@ final class SidebarViewController: NSViewController, NSTableViewDataSource, NSTa
 
             // New since the window opened, or changed since the reader last looked at it.
             let marked = NSTextField(labelWithString: "")
-            marked.textColor = .controlAccentColor
+            marked.textColor = AnnotationStyle.accent
             switch mark(id) {
             case .new?:
                 marked.stringValue = "NEW"
@@ -555,8 +555,8 @@ final class SoftSelectionRowView: NSTableRowView {
 
     private func tint() {
         for case let cell as NSTableCellView in subviews {
-            cell.textField?.textColor = isSelected ? .controlAccentColor : .labelColor
-            cell.imageView?.contentTintColor = isSelected ? .controlAccentColor : .secondaryLabelColor
+            cell.textField?.textColor = isSelected ? AnnotationStyle.accent : .labelColor
+            cell.imageView?.contentTintColor = isSelected ? AnnotationStyle.accent : .secondaryLabelColor
         }
     }
 }

@@ -17,9 +17,13 @@ extension SelfTest {
         longThread["comment"] = "A longer comment, so the collapsed card has more to cut off: it runs past the width of the column, on to a second line."
         longThread["replies"] = [["id": "in3-r1", "author": "me", "source": "local", "body": "And a reply, which the collapsed card counts.",
                                   "created": "2026-01-01T00:01:00Z"]]
+        // A suggestion in a row with cards: what it would put in is drawn on its line, above the cards.
+        var suggestion = commentJSON("in2", before: "First paragraph with two ", target: "notes")
+        suggestion["kind"] = "replace"
+        suggestion["replacement"] = "remarks"
         replaceSidecar([
             commentJSON("in1", before: "First paragraph ", target: "with two"),
-            commentJSON("in2", before: "First paragraph with two ", target: "notes"),
+            suggestion,
             longThread,
             commentJSON("in4", before: "no such text anywhere ", target: "nowhere"),
         ])
@@ -161,6 +165,14 @@ extension SelfTest {
         textView.insertText(" really", replacementRange: NSRange(location: notes.location + 5, length: 0))
         await check("typing in the annotated line keeps its cards under it") {
             await self.until { underRows(next: "Second paragraph") }
+        }
+        await check("in the source, a suggestion's text is drawn on its line, not in the room under it for the cards") {
+            await self.until {
+                guard let suggestion = textView.suggestions.first, let box = textView.box(for: suggestion),
+                      let row = self.pane.anchors["in2"]?.row, let in1 = card("in1") else { return false }
+                let bottom = textView.frame.minY + box.maxY
+                return bottom <= row.bottom + 0.5 && bottom < in1.frame.minY
+            }
         }
         if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] { await snapshot("\(base)-inline-source.png") }
         _ = await until(seconds: 5) { !self.sourceView.hasUnsavedEdits }

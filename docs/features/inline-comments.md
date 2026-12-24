@@ -149,7 +149,15 @@ The room is `InlineRoom` (`TextSurface.swift`), each text view's `NSLayoutManage
 `layoutManager(_:shouldSetLineFragmentRect:…)` it makes the line fragment that ends a row taller.
 The used rect and the glyphs stay where they were, so nothing goes into the text, and the paint
 behind blocks (which follows the glyphs' bounding rects) does not grow into the room. Line numbers
-are drawn at a fragment's top, so the room gets none. The table is reset whenever the text is
+are drawn at a fragment's top, so the room gets none. What a surface draws itself for a line goes by
+`InlineRoom.line(forGlyphAt:in:)`, the fragment without its room, never by `lineFragmentRect`, which runs
+on under the cards: in the source, a suggestion's green text was centred in the whole fragment and so
+drawn behind the cards under its line (the insert marker and the caret's band ran on there too). The
+suggestion's text is laid out with the source's paragraph style, its first baseline on its line's (centring
+it in the 22-point line put it above the text), and wraps at the text's edge; `InlineRoom`'s second table,
+`drawn`, leaves room under its line for the lines it wraps onto. That room counts as the line's: a row's
+bottom adds it, so the cards go under it. It grows only the fragment, not the used rect, which is what a
+mark's tint fills (grown, the tint of the replaced words ran down beside the wrapped lines). The table is reset whenever the text is
 replaced (a load, a suggestion's preview put in), and in the source it moves with typing, as the
 annotation ranges do.
 
@@ -157,7 +165,13 @@ The loop: the surface reports anchors → the controller measures the cards at t
 calls `CardLayout.inline` → it places them and hands the room to the surface last → the surface
 lays out and reports again → the cards are placed from there. The room does not depend on where a
 row is, only on its own text and cards, so the second pass gives the same room, `InlineRoom.set`
-finds nothing changed, and it stops.
+finds nothing changed, and it stops. The report that comes while the room is being handed over
+(`setRoom` sets `placing`) usually only moved the anchors (`CardMotion.onlyMoved`: the same ones,
+none lost): then `anchorsChanged` takes the new places without `refresh()`, and `placeInline` places
+the cards once more itself. Any other report refreshes the cards as before. This matters while
+cards move, as it runs every frame. The surface still lays out the whole text each time it gets a
+new room (`contentHeight` → `ensureLayout(for:)`): the frame's height must be right on every frame,
+for the scroll that keeps the top line still and for the end the parked cards stack from.
 
 Still to look at:
 

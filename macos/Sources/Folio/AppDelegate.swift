@@ -157,6 +157,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let center = NotificationCenter.default
         // A document or set window coming forward puts the welcome window away.
         center.addObserver(forName: NSWindow.didBecomeKeyNotification, object: nil, queue: .main) { [weak self] note in
+            // A commit made elsewhere while the window was behind: the change marks compare with it.
+            MainActor.assumeIsolated {
+                (note.object as? NSWindow).flatMap { $0.windowController as? EditorWindowController }?.refreshCommitted()
+            }
             guard (note.object as? NSWindow)?.windowController is EditorWindowController,
                   self?.welcome.window?.isVisible == true else { return }
             self?.welcome.close()
@@ -358,6 +362,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             recentMenu.delegate = self
             recent.submenu = recentMenu
             m.addItem(recent)
+            // The command palette: a file, an annotation or a command by a few of its letters.
+            m.addItem(withTitle: "Open Quickly…", action: #selector(EditorWindowController.showPalette(_:)), keyEquivalent: "p")
             m.addItem(.separator())
 
             // Sets: these two act on the app, the group after them on the set window in front.
@@ -411,6 +417,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             comments.keyEquivalentModifierMask = [.command, .shift]
             let inline = m.addItem(withTitle: "Comments Inline", action: #selector(EditorWindowController.toggleCommentsInline(_:)), keyEquivalent: "i")
             inline.keyEquivalentModifierMask = [.command, .option]
+            // Every change since the last commit open in place at once, or all shut again.
+            // ⇧⌘D: ⌥⌘D is the system's Show Dock.
+            let allChanges = m.addItem(withTitle: "Show All Changes", action: #selector(EditorWindowController.toggleAllChanges(_:)), keyEquivalent: "d")
+            allChanges.keyEquivalentModifierMask = [.command, .shift]
             // Xcode's keys for folding code: ⌥⌘← and ⌥⌘→. Holding ⇧ turns each into its All form, as in Xcode.
             let left = String(Character(UnicodeScalar(NSLeftArrowFunctionKey)!))
             let right = String(Character(UnicodeScalar(NSRightArrowFunctionKey)!))
@@ -425,6 +435,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                 item.isAlternate = all
             }
             m.addItem(.separator())
+            // The text's size, with the keys of Safari and TextEdit. ⌘= is ⌘+ without ⇧, so it works too, unseen.
+            m.addItem(withTitle: "Actual Size", action: #selector(EditorWindowController.actualSizeText(_:)), keyEquivalent: "0")
+            m.addItem(withTitle: "Bigger Text", action: #selector(EditorWindowController.biggerText(_:)), keyEquivalent: "+")
+            let equals = m.addItem(withTitle: "Bigger Text", action: #selector(EditorWindowController.biggerText(_:)), keyEquivalent: "=")
+            equals.isHidden = true
+            equals.allowsKeyEquivalentWhenHidden = true
+            m.addItem(withTitle: "Smaller Text", action: #selector(EditorWindowController.smallerText(_:)), keyEquivalent: "-")
+            m.addItem(.separator())
             let full = m.addItem(withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)), keyEquivalent: "f")
             full.keyEquivalentModifierMask = [.command, .control]
         }
@@ -433,6 +451,23 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         _ = add("Go") { m in
             m.addItem(withTitle: "Back", action: #selector(SetWindowController.goBack(_:)), keyEquivalent: "[")
             m.addItem(withTitle: "Forward", action: #selector(SetWindowController.goForward(_:)), keyEquivalent: "]")
+            // What changed since the last commit, in the source and in the preview.
+            m.addItem(.separator())
+            let down = String(Character(UnicodeScalar(NSDownArrowFunctionKey)!))
+            let up = String(Character(UnicodeScalar(NSUpArrowFunctionKey)!))
+            let next = m.addItem(withTitle: "Next Change", action: #selector(EditorWindowController.nextChange(_:)), keyEquivalent: down)
+            next.keyEquivalentModifierMask = [.option, .command]
+            let previous = m.addItem(withTitle: "Previous Change", action: #selector(EditorWindowController.previousChange(_:)), keyEquivalent: up)
+            previous.keyEquivalentModifierMask = [.option, .command]
+            // Opens the change at the caret in place, or closes it; beside the keys that go from change to change.
+            let toggle = m.addItem(withTitle: "Toggle Change", action: #selector(EditorWindowController.toggleChange(_:)), keyEquivalent: "\r")
+            toggle.keyEquivalentModifierMask = [.option, .command]
+            // What the card's buttons do, without opening it. Revert has no key: it is chosen on purpose.
+            let keep = m.addItem(withTitle: "Keep Change", action: #selector(EditorWindowController.keepChange(_:)), keyEquivalent: "k")
+            keep.keyEquivalentModifierMask = [.option, .command]
+            m.addItem(withTitle: "Revert Change", action: #selector(EditorWindowController.revertChange(_:)), keyEquivalent: "")
+            m.addItem(.separator())
+            m.addItem(withTitle: "Go to Line…", action: #selector(EditorWindowController.goToLine(_:)), keyEquivalent: "l")
         }
 
         let window = add("Window") { m in

@@ -7,9 +7,6 @@ import FolioKit
 /// position in the text is a position in the file) stays in the surfaces.
 @MainActor
 enum TextSurface {
-    private static let purple = NSColor.systemPurple
-    private static let red = NSColor.systemRed
-
     /// Where each annotation is in the markdown `text`, as UTF-16 ranges, found with the same matcher the CLI uses.
     static func anchor(_ pending: [Annotation], in text: String) -> [String: NSRange] {
         let items: [[String: Any]] = pending.map { annotation in
@@ -44,28 +41,31 @@ enum TextSurface {
     }
 
     /// Draws each annotation over its text without touching the text: temporary attributes. `ranges` are
-    /// where the annotations are in the text on screen, `pendingRange` the text being commented on.
+    /// where the annotations are in the text on screen, `pendingRange` the text being commented on, `ghosts`
+    /// backgrounds drawn over all that (each with its alpha), as they are.
     /// Returns where suggestions would insert text (zero-width annotations), which the source marks.
     /// `emphasis` is how strongly each annotation in focus or under the mouse stands out, 0 to 1 (absent: 0);
     /// `strength` scales how strongly one is drawn (absent: 1): a new one glows, one that went fades.
+    /// `painter` has what was drawn last in this text view. With `changedOnly` (a frame of the marks' motion)
+    /// only the characters whose marks changed are drawn again, if the text is still the one drawn on;
+    /// otherwise every mark is cleared and drawn again.
     @discardableResult
-    static func applyMarks(in textView: NSTextView, pending: [Annotation], ranges: [String: NSRange], pendingRange: NSRange?,
-                           emphasis: [String: CGFloat] = [:], strength: [String: CGFloat] = [:]) -> [Int] {
+    static func applyMarks(in textView: NSTextView, painter: MarkPainter, changedOnly: Bool = false, pending: [Annotation],
+                           ranges: [String: NSRange], pendingRange: NSRange?, emphasis: [String: CGFloat] = [:],
+                           strength: [String: CGFloat] = [:], ghosts: [(range: NSRange, alpha: CGFloat)] = []) -> [Int] {
         guard let layoutManager = textView.layoutManager else { return [] }
-        let whole = NSRange(location: 0, length: (textView.string as NSString).length)
-        for key in [NSAttributedString.Key.backgroundColor, .strikethroughStyle, .strikethroughColor, .underlineStyle, .underlineColor] {
-            layoutManager.removeTemporaryAttribute(key, forCharacterRange: whole)
-        }
+        let text = textView.string as NSString
+        let whole = NSRange(location: 0, length: text.length)
+        var runs: [MarkRuns.Run<MarkLook>] = []
         // A mark is drawn line by line and never over a line break: the background of a break runs to
         // the edge of the line, outside the text column.
-        let text = textView.string as NSString
-        func mark(_ attributes: [NSAttributedString.Key: Any], _ range: NSRange) {
+        func mark(_ look: MarkLook, _ range: NSRange) {
             let range = NSIntersectionRange(range, whole)
             var start = range.location
             for index in range.location...max(range.location, range.upperBound) {
                 let atBreak = index < range.upperBound && "\n\r\u{2028}\u{2029}".contains(Character(UnicodeScalar(text.character(at: index)) ?? " "))
                 guard atBreak || index == range.upperBound else { continue }
-                if index > start { layoutManager.addTemporaryAttributes(attributes, forCharacterRange: NSRange(location: start, length: index - start)) }
+                if index > start { runs.append(MarkRuns.Run(range: NSRange(location: start, length: index - start), look: look)) }
                 start = index + 1
             }
         }
@@ -79,31 +79,57 @@ enum TextSurface {
             func between(_ plain: CGFloat, _ stronger: CGFloat) -> CGFloat { plain + (stronger - plain) * strong }
             switch annotation.kind {
             case .comment, .highlight:
-                var attributes: [NSAttributedString.Key: Any] = [.backgroundColor: purple.withAlphaComponent(alpha(between(0.22, 0.42)))]
+                // Comments and highlights keep a tint, in the theme's comment colour.
+                var look = MarkLook(background: MarkLook.Paint(.comment, alpha(between(0.22, 0.42))))
                 if strong > 0.01 {
-                    attributes[.underlineStyle] = NSUnderlineStyle.thick.rawValue
-                    attributes[.underlineColor] = purple.withAlphaComponent(alpha(strong))
+                    look.underline = MarkLook.Line(style: NSUnderlineStyle.thick.rawValue, paint: MarkLook.Paint(.comment, alpha(strong)))
                 }
-                mark(attributes, range)
+                mark(look, range)
             case .replace, .delete:
-                var attributes: [NSAttributedString.Key: Any] = [
-                    .backgroundColor: red.withAlphaComponent(alpha(between(0.12, 0.28))),
-                    .strikethroughStyle: NSUnderlineStyle.single.rawValue,
-                    .strikethroughColor: red.withAlphaComponent(alpha(1)),
-                ]
+                // A suggestion is lines, not a block: the words it would take out are struck with a 2 px line in the
+                // red of a removal (a delete is underlined as well). Only the one in focus gets a tint.
+                var look = MarkLook(strikethrough: MarkLook.Line(style: NSUnderlineStyle.thick.rawValue,
+                                                                 paint: MarkLook.Paint(.removed, alpha(between(0.75, 1)))))
+                if strong > 0.01 { look.background = MarkLook.Paint(.removed, alpha(strong * AnnotationStyle.suggestionTint)) }
                 if annotation.kind == .delete {
-                    attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
-                    attributes[.underlineColor] = red.withAlphaComponent(alpha(1))
+                    look.underline = MarkLook.Line(style: NSUnderlineStyle.single.rawValue, paint: MarkLook.Paint(.removed, alpha(between(0.75, 1))))
                 }
-                mark(attributes, range)
+                mark(look, range)
             case .insert:
                 inserts.append(range.location)
             default: break
             }
         }
         if let pendingRange {
-            mark([.backgroundColor: purple.withAlphaComponent(0.4)], pendingRange)
+            // The text being commented on keeps a soft band in the theme's accent while the form has focus.
+            mark(MarkLook(background: MarkLook.Paint(.accent, 0.18)), pendingRange)
         }
+        for ghost in ghosts {
+            // The words a suggestion would put in, when it is in focus or under the mouse: underlined and tinted green.
+            let focus = min(1, ghost.alpha / 0.3)
+            runs.append(MarkRuns.Run(range: ghost.range, look: MarkLook(background: MarkLook.Paint(.added, focus * AnnotationStyle.suggestionTint),
+                                                                        underline: MarkLook.Line(style: NSUnderlineStyle.single.rawValue,
+                                                                                                 paint: MarkLook.Paint(.added, focus)))))
+        }
+        // Removing the marks over the whole text has the whole text drawn again: a frame draws again only
+        // where they changed.
+        var redraw = [whole]
+        if changedOnly, let drawn = painter.text, drawn.isEqual(to: text as String) {
+            redraw = MarkRuns.changed(from: painter.runs, to: runs)
+        }
+        for range in redraw {
+            for key in [NSAttributedString.Key.backgroundColor, .strikethroughStyle, .strikethroughColor, .underlineStyle, .underlineColor] {
+                layoutManager.removeTemporaryAttribute(key, forCharacterRange: range)
+            }
+        }
+        for run in runs {
+            for range in redraw {
+                let part = NSIntersectionRange(run.range, range)
+                if part.length > 0 { layoutManager.addTemporaryAttributes(run.look.attributes, forCharacterRange: part) }
+            }
+        }
+        painter.runs = runs
+        painter.text = text
         return inserts
     }
 
@@ -130,7 +156,8 @@ enum TextSurface {
         let line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: nil)
         let used = layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
         let y = textView.frame.minY + textView.textContainerOrigin.y
-        return CardLayout.Row(end: end, bottom: y + used.maxY + below, next: y + line.maxY - (room.room[end] ?? 0))
+        // What is drawn past the row's text (a suggestion that wraps) counts as the row's: the cards go under it.
+        return CardLayout.Row(end: end, bottom: y + used.maxY + (room.drawn[end] ?? 0) + below, next: y + line.maxY - (room.room[end] ?? 0))
     }
 
     /// The character on the line at `y` (in the coordinates of the view the text view is in), and the
@@ -223,13 +250,82 @@ enum TextSurface {
         return true
     }
 
-    /// Briefly highlights `text`, the first time it is in the text view, then calls `restore` to draw the marks again.
-    static func flash(_ text: String, in textView: NSTextView, then restore: @escaping () -> Void) {
+    /// Briefly highlights `text`, the first time it is in the text view, then calls `restore` to draw the marks
+    /// again (with `painter`, which draws them all again).
+    static func flash(_ text: String, in textView: NSTextView, painter: MarkPainter, then restore: @escaping () -> Void) {
         guard let layoutManager = textView.layoutManager else { return }
         let found = (textView.string as NSString).range(of: text)
         guard found.location != NSNotFound else { return }
         layoutManager.addTemporaryAttribute(.backgroundColor, value: NSColor.systemYellow.withAlphaComponent(0.5), forCharacterRange: found)
+        // The next marks drawn, whenever, clear the highlight with everything else.
+        painter.invalidate()
         DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { restore() }
+    }
+}
+
+/// What `TextSurface.applyMarks` last drew in one text view, so that a frame of the marks' motion draws again
+/// only the characters whose marks changed. Each surface has one.
+@MainActor
+final class MarkPainter {
+    fileprivate var runs: [MarkRuns.Run<MarkLook>] = []
+    /// The text the runs were drawn on; nil when the next marks are drawn all again.
+    fileprivate var text: NSString?
+
+    /// Something else was drawn in the text: the next marks are cleared and drawn all again.
+    func invalidate() {
+        text = nil
+    }
+}
+
+/// How a run of a mark looks: its background, and the lines through it and under it.
+private struct MarkLook: Hashable {
+    enum Tint: Hashable {
+        /// `comment`, `added` and `removed` are the theme's (design/tokens.json); `accent` is its diagrams' accent.
+        case comment, added, removed, accent
+
+        var color: NSColor {
+            switch self {
+            case .comment: return AnnotationStyle.comment
+            case .added: return AnnotationStyle.added
+            case .removed: return AnnotationStyle.removed
+            case .accent: return AnnotationStyle.accent
+            }
+        }
+    }
+
+    struct Paint: Hashable {
+        var tint: Tint
+        var alpha: CGFloat
+
+        init(_ tint: Tint, _ alpha: CGFloat) {
+            self.tint = tint
+            self.alpha = alpha
+        }
+
+        var color: NSColor { tint.color.withAlphaComponent(alpha) }
+    }
+
+    struct Line: Hashable {
+        var style: Int
+        var paint: Paint
+    }
+
+    var background: Paint? = nil
+    var strikethrough: Line? = nil
+    var underline: Line? = nil
+
+    var attributes: [NSAttributedString.Key: Any] {
+        var attributes: [NSAttributedString.Key: Any] = [:]
+        if let background { attributes[.backgroundColor] = background.color }
+        if let strikethrough {
+            attributes[.strikethroughStyle] = strikethrough.style
+            attributes[.strikethroughColor] = strikethrough.paint.color
+        }
+        if let underline {
+            attributes[.underlineStyle] = underline.style
+            attributes[.underlineColor] = underline.paint.color
+        }
+        return attributes
     }
 }
 
@@ -339,9 +435,14 @@ final class InlineRoom: NSObject, NSLayoutManagerDelegate {
     /// Points to leave after the line that ends with each character: the last character of a row.
     private(set) var room: [Int: CGFloat] = [:]
 
+    /// Points to leave after the line that ends with each character for what is drawn on that line and runs
+    /// on past it (a suggestion's text that wraps), before the room for the cards. It counts as the line's.
+    private(set) var drawn: [Int: CGFloat] = [:]
+
     /// The text was replaced: what was kept is about characters that are gone.
     func reset() {
         room = [:]
+        drawn = [:]
     }
 
     /// Leaves `new` instead, and lays out again the rows that changed. Returns whether anything did.
@@ -350,14 +451,25 @@ final class InlineRoom: NSObject, NSLayoutManagerDelegate {
     /// went, can differ in its last digits each time, which would lay the text out again for ever.
     @MainActor
     func set(_ new: [Int: CGFloat], in textView: NSTextView) -> Bool {
+        Self.replace(&room, with: new, in: textView)
+    }
+
+    /// Leaves `new` after lines for what is drawn on them, as `set` does for the cards.
+    @MainActor
+    func setDrawn(_ new: [Int: CGFloat], in textView: NSTextView) -> Bool {
+        Self.replace(&drawn, with: new, in: textView)
+    }
+
+    @MainActor
+    private static func replace(_ table: inout [Int: CGFloat], with new: [Int: CGFloat], in textView: NSTextView) -> Bool {
         let new = new.filter { $0.value > 0 }
         func same(_ a: CGFloat?, _ b: CGFloat?) -> Bool {
             guard let a, let b else { return a == nil && b == nil }
             return abs(a - b) < 0.01
         }
-        let changed = Set(room.keys).union(new.keys).filter { !same(room[$0], new[$0]) }
+        let changed = Set(table.keys).union(new.keys).filter { !same(table[$0], new[$0]) }
         guard !changed.isEmpty else { return false }
-        room = new
+        table = new
         let text = textView.string as NSString
         for end in changed where end < text.length {
             textView.layoutManager?.invalidateLayout(forCharacterRange: text.paragraphRange(for: NSRange(location: end, length: 0)),
@@ -366,18 +478,34 @@ final class InlineRoom: NSObject, NSLayoutManagerDelegate {
         return true
     }
 
+    /// The line fragment holding `glyph` without the room after it: where the line's text is. What is drawn
+    /// for a line (a suggestion's text, the insert marker, the caret's band) keeps to it; the whole fragment
+    /// runs on under the cards.
+    func line(forGlyphAt glyph: Int, in layoutManager: NSLayoutManager) -> NSRect {
+        var glyphs = NSRange()
+        var line = layoutManager.lineFragmentRect(forGlyphAt: glyph, effectiveRange: &glyphs)
+        let characters = layoutManager.characterRange(forGlyphRange: glyphs, actualGlyphRange: nil)
+        guard characters.length > 0 else { return line }
+        line.size.height -= (room[characters.upperBound - 1] ?? 0) + (drawn[characters.upperBound - 1] ?? 0)
+        return line
+    }
+
     /// The text was edited: the rows move with it, as the annotations do.
     func shift(_ map: (Int) -> Int) {
         room = Dictionary(room.map { (map($0.key), $0.value) }, uniquingKeysWith: max)
+        drawn = Dictionary(drawn.map { (map($0.key), $0.value) }, uniquingKeysWith: max)
     }
 
     func layoutManager(_ layoutManager: NSLayoutManager, shouldSetLineFragmentRect lineFragmentRect: UnsafeMutablePointer<NSRect>,
                        lineFragmentUsedRect: UnsafeMutablePointer<NSRect>, baselineOffset: UnsafeMutablePointer<CGFloat>,
                        in textContainer: NSTextContainer, forGlyphRange glyphRange: NSRange) -> Bool {
-        guard !room.isEmpty, glyphRange.length > 0 else { return false }
+        guard !room.isEmpty || !drawn.isEmpty, glyphRange.length > 0 else { return false }
         let characters = layoutManager.characterRange(forGlyphRange: glyphRange, actualGlyphRange: nil)
-        guard characters.length > 0, let extra = room[characters.upperBound - 1] else { return false }
-        lineFragmentRect.pointee.size.height += extra
+        guard characters.length > 0 else { return false }
+        let end = characters.upperBound - 1
+        guard room[end] != nil || drawn[end] != nil else { return false }
+        // Only the fragment grows: the used rect is what the marks' tint fills, and it stays on the text.
+        lineFragmentRect.pointee.size.height += (room[end] ?? 0) + (drawn[end] ?? 0)
         return true
     }
 }

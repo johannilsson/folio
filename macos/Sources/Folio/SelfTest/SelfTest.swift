@@ -14,6 +14,7 @@ final class SelfTest {
     let only: Set<Area>?
     /// The user's View ▸ Comments Inline, put back when the checks are done.
     private var userInline = false
+    private var userZoom: CGFloat = 1
 
     // Set once the first document is open.
     var controller: FolioWindowController!
@@ -62,9 +63,12 @@ final class SelfTest {
         // The checks start from the app's defaults, as on a fresh machine, not from the user's choice.
         userInline = AppConfig.commentsInline
         AppConfig.commentsInline = false
+        userZoom = AppConfig.textZoom
+        AppConfig.textZoom = 1
         guard let copy = try? tempCopy(), let first = await app.openForSelfTest(copy) else {
             print("FAIL  open the document")
             AppConfig.commentsInline = userInline
+            AppConfig.textZoom = userZoom
             return false
         }
         controller = first
@@ -85,8 +89,14 @@ final class SelfTest {
             return ids.last == "find" && folded
         }
 
-        if runs(.preview) { await previewChecks() }
-        if runs(.source) { await sourceEditingChecks() }
+        if runs(.preview) {
+            await previewChecks()
+            await paletteChecks()
+        }
+        if runs(.source) {
+            await sourceEditingChecks()
+            await changeMarkChecks()
+        }
         if runs(.scrolling) {
             await wideTableChecks()
             await anchoringChecks()
@@ -204,6 +214,7 @@ final class SelfTest {
     func finish() -> Bool {
         for folder in dirs { try? FileManager.default.removeItem(at: folder) }
         AppConfig.commentsInline = userInline
+        AppConfig.textZoom = userZoom
         print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) CHECK(S) FAILED")
         return failures == 0
     }

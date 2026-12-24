@@ -13,6 +13,9 @@ public extension NSAttributedString.Key {
     /// the annotation's id. The text is in the view but not in the file.
     static let folioGhost = NSAttributedString.Key("folioGhost")
 
+    /// On the words an open change has that are new: the change's id. They take their green as the change opens.
+    static let folioAdded = NSAttributedString.Key("folioAdded")
+
     /// On a link into Folio (to an annotation, a passage, or a wiki page): the URL it names. A click is
     /// handled by the view, which asks whether it is live; the text view's own link handling stays out.
     static let folioLink = NSAttributedString.Key("folioLink")
@@ -64,6 +67,12 @@ public struct PreviewText {
     private var sourced: [Segment] { segments.filter { $0.source != nil } }
 
     // MARK: file to display
+
+    /// Whether some of the shown text starts at the file's `offset`: the first word of a table's cell, say, which has
+    /// the end of the cell before it (and a line break) just ahead of it in the display.
+    public func startsShownText(atSource offset: Int) -> Bool {
+        sourced.contains { $0.source!.location == offset }
+    }
 
     /// The displayed range of the file's `range`, or nil when none of it is shown.
     public func displayRange(forSource range: NSRange) -> NSRange? {

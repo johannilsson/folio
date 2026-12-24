@@ -49,13 +49,17 @@ public struct PreviewBuilder {
     /// Where the block being written starts, when a list marker has been written ahead of it.
     private var blockStart: Int?
 
-    public static func build(_ markdown: String, base: URL? = nil, plantUML: Bool, linkState: @escaping (URL) -> LinkState = { _ in .live }) -> PreviewText {
+    /// `zoom` scales the text once it is built (`TextZoom`), and the tables' natural widths with it.
+    public static func build(_ markdown: String, base: URL? = nil, plantUML: Bool, zoom: CGFloat = 1,
+                             linkState: @escaping (URL) -> LinkState = { _ in .live }) -> PreviewText {
         let front = PreviewFrontmatter.split(markdown)
         var builder = PreviewBuilder(markdown, parsed: front.map { Self.blanked(markdown, $0.range) } ?? markdown, base: base, plantUML: plantUML,
                                      linkState: linkState)
         if let front { builder.frontmatterBox(front) }
         let document = Markdown.Document(parsing: builder.markdown)
         builder.blocks(of: document, Context())
+        TextZoom.apply(zoom, to: builder.result.text)
+        for table in builder.result.tables { table.natural *= zoom }
         return builder.result
     }
 
