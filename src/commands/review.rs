@@ -1,5 +1,6 @@
 //! `folio review`: the pending annotations of a file.
 
+use super::{printable, printable_line};
 use crate::file;
 use crate::sidecar::{Annotation, AnnotationKind, AnnotationSource, Sidecar};
 use serde_json::json;
@@ -50,7 +51,7 @@ pub fn run(file: &Path, kind: Option<&str>, source: Option<AnnotationSource>, ou
     let pending = pending(&sidecar, kind, source);
 
     match output {
-        Output::Text => print_text(file, &pending),
+        Output::Text => println!("{}", as_text(file, &pending)),
         Output::Json => println!("{}", serde_json::to_string_pretty(&pending)?),
         Output::JsonWithPositions => {
             let content = file::read(file)?;
@@ -61,42 +62,44 @@ pub fn run(file: &Path, kind: Option<&str>, source: Option<AnnotationSource>, ou
     Ok(())
 }
 
-fn print_text(file: &Path, pending: &[&Annotation]) {
-    println!("{}  ·  {} pending annotations\n", file::title(file), pending.len());
+/// The annotations as lines for a person, safe to print.
+fn as_text(file: &Path, pending: &[&Annotation]) -> String {
+    let mut lines = vec![format!("{}  ·  {} pending annotations\n", file::title(file), pending.len())];
 
     for ann in pending {
         let author_str = format!("{}/{}", ann.source, ann.author);
-        println!("  {}  {}   {}", ann.id, ann.kind, author_str);
+        lines.push(printable_line(&format!("  {}  {}   {}", ann.id, ann.kind, author_str)));
 
         match ann.kind {
             AnnotationKind::Replace => {
                 if let Some(t) = &ann.target {
-                    println!("  ❝ …{t}❞");
+                    lines.push(format!("  ❝ …{t}❞"));
                 }
                 if let Some(r) = &ann.replacement {
-                    println!("  → {r}");
+                    lines.push(format!("  → {r}"));
                 }
             }
             AnnotationKind::Delete => {
                 if let Some(t) = &ann.target {
-                    println!("  ❝ …{t}❞");
+                    lines.push(format!("  ❝ …{t}❞"));
                 }
             }
             AnnotationKind::Insert => {
                 if let Some(r) = &ann.replacement {
-                    println!("  + {r}");
+                    lines.push(format!("  + {r}"));
                 }
             }
             AnnotationKind::Comment | AnnotationKind::Highlight | AnnotationKind::Reviewed => {
-                println!("  ❝ {}…❞", ann.context_before.chars().take(60).collect::<String>());
+                lines.push(format!("  ❝ {}…❞", ann.context_before.chars().take(60).collect::<String>()));
             }
         }
 
         if let Some(c) = &ann.comment {
-            println!("  {c}");
+            lines.push(format!("  {c}"));
         }
-        println!();
+        lines.push(String::new());
     }
+    printable(&lines.join("\n"))
 }
 
 #[cfg(test)]
@@ -125,6 +128,37 @@ mod tests {
         assert_eq!(pending(&s, None, Some(AnnotationSource::Local)).len(), 1);
         assert!(pending(&s, Some("delete"), Some(AnnotationSource::Local)).is_empty());
         assert!(pending(&s, Some("bogus"), None).is_empty());
+    }
+
+    #[test]
+    fn a_sidecar_cannot_send_escape_sequences_to_the_terminal() {
+        let evil = |field: &str| format!("{field}\u{1b}]0;title\u{7}");
+        let mut s = sidecar("escapes");
+        s.annotations.truncate(1);
+        let ann = &mut s.annotations[0];
+        ann.id = evil("id");
+        ann.author = evil("author\n");
+        ann.context_before = evil("before");
+        ann.target = Some(evil("target"));
+        ann.replacement = Some(evil("replacement"));
+        ann.comment = Some(evil("comment"));
+
+        let shown = [
+            (AnnotationKind::Replace, "target"),
+            (AnnotationKind::Replace, "replacement"),
+            (AnnotationKind::Delete, "target"),
+            (AnnotationKind::Insert, "replacement"),
+            (AnnotationKind::Comment, "before"),
+        ];
+        for (kind, field) in shown {
+            s.annotations[0].kind = kind;
+            let text = as_text(Path::new("a.md"), &pending(&s, None, None));
+            assert!(text.contains("author\u{fffd}\u{fffd}]0"), "an author stays on the line: {text:?}");
+            for field in ["id", "comment", field] {
+                assert!(text.contains(&format!("{field}\u{fffd}]0;title\u{fffd}")), "{field} in {text:?}");
+            }
+            assert!(!text.contains(['\u{1b}', '\u{7}']), "{text:?}");
+        }
     }
 
     #[test]

@@ -3,7 +3,7 @@
 
 use super::items::files;
 use super::link::encode;
-use super::{Format, Run};
+use super::{printable_line, Format, Run};
 use crate::file;
 use crate::location::canonical;
 use crate::wiki::{dead_reason, moved_to, references, Here, LinkTarget, Move, Reference};
@@ -18,6 +18,18 @@ pub struct Found {
     /// The link.
     #[serde(flatten)]
     pub reference: Reference,
+}
+
+impl Found {
+    /// A line for a person, safe to print.
+    fn as_text(&self) -> String {
+        let to = match &self.reference.link.target {
+            LinkTarget::Document => "the document".to_string(),
+            LinkTarget::Annotation { id } => format!("annotation {id}"),
+            LinkTarget::Passage { text, .. } => format!("passage “{text}”"),
+        };
+        printable_line(&format!("{}:{}  {}  → {}", self.page.display(), self.reference.line, self.reference.context, to))
+    }
 }
 
 /// The pages to read for links to `file`: the set's files other than `file` itself.
@@ -70,6 +82,15 @@ pub struct Dead {
     pub reason: String,
 }
 
+impl Dead {
+    /// Lines for a person, safe to print.
+    fn as_text(&self) -> String {
+        let Self { page, reference, reason } = self;
+        let link = printable_line(&format!("{}:{}  {}  → {}", page.display(), reference.line, reference.context, reason));
+        format!("{link}\n{:<11} {}", "", printable_line(&reference.url))
+    }
+}
+
 /// The links of the set's pages that cannot be followed among the set's files.
 ///
 /// # Errors
@@ -117,8 +138,7 @@ fn print_dead(dead: &[Dead], format: Format) -> anyhow::Result<()> {
         return Ok(());
     }
     for d in dead {
-        println!("{}:{}  {}  → {}", d.page.display(), d.reference.line, d.reference.context, d.reason);
-        println!("{:<11} {}", "", d.reference.url);
+        println!("{}", d.as_text());
     }
     if dead.is_empty() {
         println!("No dead links");
@@ -131,16 +151,11 @@ fn print_found(file: &Path, found: &[Found], format: Format) -> anyhow::Result<(
         println!("{}", serde_json::to_string_pretty(found)?);
         return Ok(());
     }
-    for Found { page, reference } in found {
-        let to = match &reference.link.target {
-            LinkTarget::Document => "the document".to_string(),
-            LinkTarget::Annotation { id } => format!("annotation {id}"),
-            LinkTarget::Passage { text, .. } => format!("passage “{text}”"),
-        };
-        println!("{}:{}  {}  → {}", page.display(), reference.line, reference.context, to);
+    for f in found {
+        println!("{}", f.as_text());
     }
     if found.is_empty() {
-        println!("No pages link to {}", file.display());
+        println!("No pages link to {}", printable_line(&file.display().to_string()));
     }
     Ok(())
 }
@@ -175,6 +190,13 @@ pub struct Relinked {
     pub from: String,
     /// The branch it names now.
     pub to: String,
+}
+
+impl Relinked {
+    /// A line for a person, safe to print.
+    fn as_text(&self) -> String {
+        printable_line(&format!("{}:{}  {} → {}", self.page.display(), self.line, self.from, self.to))
+    }
 }
 
 /// Repairs the links whose branch is gone when one checkout in the set has the file: the link names
@@ -212,7 +234,7 @@ pub fn repair(set_name: &str, run: Run) -> anyhow::Result<Vec<Relinked>> {
 pub fn relink(set_name: &str, run: Run) -> anyhow::Result<()> {
     let changed = repair(set_name, run)?;
     for c in &changed {
-        println!("{}:{}  {} → {}", c.page.display(), c.line, c.from, c.to);
+        println!("{}", c.as_text());
     }
     if changed.is_empty() {
         println!("No links to repair");
@@ -323,5 +345,30 @@ mod tests {
         relink("s", Run::Write).unwrap();
         assert_eq!(find_dead("s").unwrap().len(), 1);
         assert!(run(&Links::Dead, "s", Format::Json).is_ok());
+    }
+
+    #[test]
+    fn a_link_cannot_send_escape_sequences_to_the_terminal() {
+        let tmp = temp_dir("refs-escapes");
+        let spec = spec_in(&tmp.join("main"), "main", "Hello.\n");
+        let document = crate::commands::link::document_url(&spec);
+        // Escaped in the address, so that only following the link decodes it, and as written in the heading.
+        let gone = document.replace("branch=main", "branch=%0A%1B%5D0%3Btitle%07");
+        let passage = crate::commands::link::passage_url(&spec, "\u{1b}]0;title\u{7}", "");
+        write(&tmp.join("wiki/a.md"), &format!("# \u{1b}]0;title\u{7}\n\n[a]({gone})\n\n[b]({passage})\n"));
+        let _config = ConfigDir::set(&tmp.join("cfg"));
+        set::add_files("s", std::slice::from_ref(&spec), None).unwrap();
+        set::add_folders("s", &[tmp.join("wiki")]).unwrap();
+
+        let found = find(&spec, "s").unwrap();
+        let dead = find_dead("s").unwrap();
+        let relinked = repair("s", Run::Dry).unwrap();
+        assert_eq!((found.len(), dead.len(), relinked.len()), (1, 2, 1));
+        // The heading and the passage; the heading and the branch; the branch.
+        for (text, times) in [(found[0].as_text(), 2), (dead[0].as_text(), 2), (relinked[0].as_text(), 1)] {
+            assert_eq!(text.matches("\u{fffd}]0;title\u{fffd}").count(), times, "{text:?}");
+            assert!(!text.contains(['\u{1b}', '\u{7}']), "{text:?}");
+        }
+        assert_eq!(relinked[0].as_text().lines().count(), 1, "a line break in a link starts no line");
     }
 }

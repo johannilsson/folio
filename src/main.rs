@@ -328,7 +328,8 @@ fn run(command: Commands) -> anyhow::Result<()> {
 
 fn main() {
     if let Err(e) = run(Cli::parse().command) {
-        eprintln!("error: {e}");
+        // The error for a broken sidecar quotes it.
+        eprintln!("error: {}", commands::printable(&e.to_string()));
         std::process::exit(1);
     }
 }

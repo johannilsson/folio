@@ -1,6 +1,6 @@
 //! `folio accept`: applies pending annotations to the markdown.
 
-use super::{Run, Selection};
+use super::{printable, Run, Selection};
 use crate::accept::{apply_ops, compute_ops, resolve};
 use crate::file;
 use crate::sidecar::{Decision, Sidecar};
@@ -20,7 +20,7 @@ pub fn run(file: &Path, selection: &Selection, run: Run) -> anyhow::Result<()> {
     let indices = selection.indices(&sidecar);
 
     let ops = compute_ops(&doc, &sidecar, &indices).unwrap_or_else(|message| {
-        eprintln!("{message}");
+        eprintln!("{}", printable(&message));
         process::exit(2);
     });
 

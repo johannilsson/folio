@@ -45,6 +45,20 @@ pub enum Selection {
     All(Option<AnnotationSource>),
 }
 
+/// `text` from a file, or the name of one, as it can be printed for a person: its control characters are replaced, so
+/// that it cannot retitle the terminal, write to the clipboard, or draw over other lines. Line breaks and tabs are kept.
+#[must_use]
+pub fn printable(text: &str) -> String {
+    text.replace("\r\n", "\n").replace(|c: char| c.is_control() && !matches!(c, '\n' | '\t'), "\u{fffd}")
+}
+
+/// [`printable`] for what is printed as one line: a line break in `text`, such as one in a link's address or a file
+/// name, cannot pass for a line of the command's own.
+#[must_use]
+pub fn printable_line(text: &str) -> String {
+    printable(text).replace('\n', "\u{fffd}")
+}
+
 impl Selection {
     /// Their places in `sidecar`. Exits with 1 when there are none.
     fn indices(&self, sidecar: &Sidecar) -> Vec<usize> {
@@ -63,5 +77,18 @@ impl Selection {
             std::process::exit(1);
         }
         indices
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn printable_text_has_no_control_characters_but_line_breaks_and_tabs() {
+        assert_eq!(printable("one\r\ntwo\n\tthree å 日本"), "one\ntwo\n\tthree å 日本");
+        // Set the title, clear the screen with a one-character CSI, and go back to the start of the line.
+        assert_eq!(printable("a\u{1b}]0;b\u{7}\u{9b}2Jc\rd\u{7f}"), "a\u{fffd}]0;b\u{fffd}\u{fffd}2Jc\u{fffd}d\u{fffd}");
+        assert_eq!(printable_line("one\ntwo\tthree"), "one\u{fffd}two\tthree");
     }
 }
