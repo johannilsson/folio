@@ -1077,7 +1077,7 @@ final class AnnotationController {
         let surface = self.surface
         Task { @MainActor in
             // Pending edits are saved first, so accepting patches the text as it is on screen.
-            await surface.flush()
+            guard await surface.flush() else { return }
             accepting.insert(id)
             defer { accepting.remove(id) }
             // The text changes only once the reloaded document arrives; the surface waits for it to flash.

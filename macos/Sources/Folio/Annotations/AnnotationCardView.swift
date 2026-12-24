@@ -608,6 +608,8 @@ final class AnnotationCardView: NSView {
     }
 
     @objc private func itemTicked(_ sender: NSButton) {
+        // The row goes once the tick is in the file. Until then the item is open.
+        sender.state = .off
         guard items.indices.contains(sender.tag) else { return }
         handlers.tickItem(items[sender.tag])
     }
@@ -615,8 +617,7 @@ final class AnnotationCardView: NSView {
     /// Ticks the open item at `index` (what its box does).
     func tickItem(at index: Int) {
         guard itemRows.indices.contains(index) else { return }
-        itemRows[index].box.state = .on
-        handlers.tickItem(items[index])
+        itemTicked(itemRows[index].box)
     }
 
     /// Opens the wiki page of the reference at `index` (what a click on its row does).
