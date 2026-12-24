@@ -22,20 +22,16 @@ if [[ "$args" == *" --changed"* ]]; then
     while IFS= read -r f; do
       case "$f" in
         docs/*|*.md|examples/*|LICENSE*|.github/*) ;;
-        src/*|Cargo.toml|Cargo.lock)
-          run_rust=1 run_macos_build=1 run_swift_tests=1 run_selftest=1
-          for a in annotations inline sets wiki items; do add_area $a; done ;;
         frontend/*) run_frontend=1 run_macos_build=1 run_selftest=1; add_area preview ;;
         macos/Sources/FolioKit/*|macos/Tests/*) run_macos_build=1 run_swift_tests=1 ;;
         macos/Sources/Folio/SelfTest/SelfTest+Preview*|macos/Sources/Folio/SelfTest/SelfTest+MCP.swift|macos/Sources/Folio/Preview/*)
           run_macos_build=1 run_selftest=1; add_area preview ;;
         macos/Sources/Folio/SelfTest/SelfTest+Source.swift) run_macos_build=1 run_selftest=1; add_area source ;;
         macos/Sources/Folio/SelfTest/SelfTest+Scrolling.swift) run_macos_build=1 run_selftest=1; add_area scrolling ;;
-        macos/Sources/Folio/SelfTest/SelfTest+Annotations.swift) run_macos_build=1 run_selftest=1; add_area annotations ;;
-        macos/Sources/Folio/SelfTest/SelfTest+Inline.swift) run_macos_build=1 run_selftest=1; add_area inline ;;
         macos/Sources/Folio/SelfTest/SelfTest+Sets.swift) run_macos_build=1 run_selftest=1; add_area sets ;;
         macos/Sources/Folio/SelfTest/SelfTest+Wiki.swift) run_macos_build=1 run_selftest=1; add_area wiki; add_area items ;;
         macos/Sources/Folio/SelfTest/SelfTest+Welcome.swift) run_macos_build=1 run_selftest=1; add_area welcome ;;
+        # Rust code too, and the annotation and inline checks, which rely on the areas before them.
         *) full; break ;;
       esac
     done <<< "$changed"
