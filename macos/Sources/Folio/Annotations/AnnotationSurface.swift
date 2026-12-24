@@ -73,8 +73,9 @@ protocol AnnotationSurface: AnyObject {
     /// Selects a passage of the text (a `folio://passage` link) and says where it is, or nil when the
     /// text no longer has it.
     func select(passage text: String, before: String) -> (top: Double, bottom: Double)?
-    /// Saves pending edits, so accepting patches the text as it is on screen.
-    func flush()
+    /// Saves pending edits, so accepting patches the text as it is on screen. Returns whether they are saved:
+    /// when not, the reader has been told or asked, and the file must be left as it is.
+    func flush() -> Bool
     /// The text changes only once the reloaded document arrives; flash it then. nil when there is nothing to flash.
     func flashAfterReload(_ text: String?)
 

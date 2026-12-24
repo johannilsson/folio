@@ -1208,7 +1208,7 @@ final class AnnotationController {
     private func accept(_ id: String) {
         guard let annotation = store.annotation(id) else { return }
         // Pending edits are saved first, so accepting patches the text as it is on screen.
-        surface.flush()
+        guard surface.flush() else { return }
         accepting.insert(id)
         defer { accepting.remove(id) }
         // The text changes only once the reloaded document arrives; the surface waits for it to flash.

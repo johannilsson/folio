@@ -76,7 +76,7 @@ See [the native preview](preview.md).
   - `TableScroller` keeps how far each table is scrolled. `TableContainer` gives a table's row room past the edge, moved left by that much, and `SourceLayoutManager` clips what it draws to the text.
   - `SourceTextView` scrolls a table on a sideways scroll over it, and to the caret when it moves past the edge.
 - It writes the file itself (debounced, `Document.writeFile`).
-- It reloads on outside changes unless there are unsaved edits. Then the save asks whether to keep the typing or the file.
+- It reloads on outside changes unless there are unsaved edits. Then the save asks whether to keep the typing or the file. Accepting and ticking an open item save first, and do nothing when that save has to ask or fails.
 - It anchors with `Rust.anchor(raw: true)` against its own text.
 - ⌘-click on a link follows it as a click in the preview would (`FolioWindowController.follow(source:)`). `SourceLinks` in FolioKit finds the link under the character: `[text](target)`, `[[page]]`, a web address. While ⌘ is held, the pointer is a hand over a link (`SourceTextView.mouseMoved`, `flagsChanged`).
 

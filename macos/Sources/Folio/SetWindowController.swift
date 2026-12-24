@@ -450,8 +450,8 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
     /// holds. An item that is not on its line any more (the file changed since) is not ticked.
     override func tickOpenItem(_ entry: OpenEntry) {
         guard let document = workspace.document(id: entry.pageID) else { return }
-        // What is typed in it is saved first, so the write does not drop it.
-        if mode == .source, document === currentDocument { scrollHost.source.flush() }
+        // What is typed in it is saved first, so the write does not drop it. Not saved, nothing is ticked.
+        if mode == .source, document === currentDocument, !scrollHost.source.flush() { return }
         do {
             let text = try document.readFile()
             let isThere = try Rust.openItems(in: text, tags: workspace.tags.map(\.name)).contains {

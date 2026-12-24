@@ -19,6 +19,8 @@ jobs:
         # Windows has no app; it keeps the Rust crate building and passing there for a future client.
         os: [ubuntu-24.04, macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
+    # A run takes under ten minutes; a self-test that hangs would hold a macOS runner for six hours.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:

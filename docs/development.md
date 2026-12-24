@@ -36,7 +36,7 @@ swift test --package-path macos                          # FolioKit's unit tests
 macos/.build/debug/Folio --self-test macos/selftest.md   # the real app against throwaway copies and the real CLI; needs a desktop session
 ./scripts/verify.sh                                      # everything; --skip-macos leaves the app out
 ./scripts/verify.sh --changed                            # only what the files changed since origin/main can affect
-macos/.build/debug/Folio --self-test --only wiki,sets macos/selftest.md   # only some areas of the self-test
+macos/.build/debug/Folio --self-test macos/selftest.md --only wiki,sets   # only some areas of the self-test
 ```
 
 ### Running less

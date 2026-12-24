@@ -207,12 +207,12 @@ final class SelfTest {
     }
 
     /// Presses the button titled `title` on the sheet over the window.
-    func pressSheetButton(_ title: String) {
+    func pressSheetButton(_ title: String, in win: EditorWindowController? = nil) {
         func find(_ view: NSView) -> NSButton? {
             if let button = view as? NSButton, button.title == title { return button }
             return view.subviews.lazy.compactMap(find).first
         }
-        guard let sheet = controller.window?.attachedSheet, let content = sheet.contentView else { return }
+        guard let sheet = (win ?? controller!).window?.attachedSheet, let content = sheet.contentView else { return }
         find(content)?.performClick(nil)
     }
 

@@ -1,6 +1,6 @@
 //! `folio set`: adds to, removes from and lists the named sets.
 
-use super::Format;
+use super::{printable, printable_line, Format};
 use crate::set;
 use serde::Serialize;
 use std::path::{Path, PathBuf};
@@ -33,10 +33,10 @@ pub fn add(name: &str, files: &[PathBuf], folders: &[PathBuf], root: Option<&Pat
 
 fn report(outcome: &set::AddOutcome, what: &str) {
     for path in &outcome.added {
-        println!("Added {}{}", what, path.display());
+        println!("{}", printable_line(&format!("Added {}{}", what, path.display())));
     }
     for path in &outcome.already {
-        println!("Already in set: {}{}", what, path.display());
+        println!("{}", printable_line(&format!("Already in set: {}{}", what, path.display())));
     }
 }
 
@@ -52,7 +52,7 @@ pub fn rm(name: &str, files: &[PathBuf]) -> anyhow::Result<()> {
         return Ok(());
     }
     for path in set::remove_files(name, files)? {
-        println!("Removed {}", path.display());
+        println!("{}", printable_line(&format!("Removed {}", path.display())));
     }
     Ok(())
 }
@@ -64,7 +64,7 @@ pub fn rm(name: &str, files: &[PathBuf]) -> anyhow::Result<()> {
 /// When the folder of the sets cannot be read.
 pub fn list() -> anyhow::Result<()> {
     for name in set::list_names()? {
-        println!("{}", summary(&name, set::load(&name)));
+        println!("{}", printable(&summary(&name, set::load(&name))));
     }
     Ok(())
 }
@@ -77,15 +77,17 @@ pub fn list() -> anyhow::Result<()> {
 pub fn show(name: &str) -> anyhow::Result<()> {
     let loaded = set::load(name)?;
     for entry in &loaded.files {
-        println!("{}  {}  (root: {})", entry.id, entry.path.display(), set::resolve_root(entry).display());
+        let line = format!("{}  {}  (root: {})", entry.id, entry.path.display(), set::resolve_root(entry).display());
+        println!("{}", printable_line(&line));
     }
     for folder in &loaded.folders {
         let count = set::folder_files(folder).len();
+        let shown = printable_line(&format!("{}  {}", folder.id, folder.path.display()));
         if folder.references.is_empty() {
-            println!("{}  {}  (folder, {} files)", folder.id, folder.path.display(), count);
+            println!("{shown}  (folder, {count} files)");
         } else {
             let refs = set::reference_files(folder).len();
-            println!("{}  {}  (folder, {} files, {} references)", folder.id, folder.path.display(), count, refs);
+            println!("{shown}  (folder, {count} files, {refs} references)");
         }
     }
     Ok(())
@@ -137,10 +139,11 @@ pub fn list_files(name: &str, format: Format) -> anyhow::Result<()> {
         Format::Json => println!("{}", serde_json::to_string_pretty(&entries)?),
         Format::Text => {
             for entry in &entries {
-                match entry {
-                    FolderEntry::Member { id, path, .. } => println!("member  {id}  {}", path.display()),
-                    FolderEntry::Reference { id, path, .. } => println!("reference  {id}  {}", path.display()),
-                }
+                let line = match entry {
+                    FolderEntry::Member { id, path, .. } => format!("member  {id}  {}", path.display()),
+                    FolderEntry::Reference { id, path, .. } => format!("reference  {id}  {}", path.display()),
+                };
+                println!("{}", printable_line(&line));
             }
         }
     }
@@ -153,7 +156,7 @@ pub fn list_files(name: &str, format: Format) -> anyhow::Result<()> {
 ///
 /// When `folder` is not in the set, an extension is not valid, or the set cannot be read or written.
 pub fn references(name: &str, folder: &Path, add: &[String], remove: &[String]) -> anyhow::Result<()> {
-    println!("{}", set::change_references(name, folder, add, remove)?.join(","));
+    println!("{}", printable_line(&set::change_references(name, folder, add, remove)?.join(",")));
     Ok(())
 }
 
@@ -164,7 +167,7 @@ pub fn references(name: &str, folder: &Path, add: &[String], remove: &[String]) 
 /// When a tag or a colour is not valid, or the set cannot be read or written.
 pub fn tags(name: &str, add: &[String], remove: &[String]) -> anyhow::Result<()> {
     for tag in set::change_tags(name, add, remove)? {
-        println!("#{}  {}  ({})", tag.name, tag.label, tag.color);
+        println!("{}", printable_line(&format!("#{}  {}  ({})", tag.name, tag.label, tag.color)));
     }
     Ok(())
 }

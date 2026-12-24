@@ -1085,7 +1085,7 @@ final class PreviewView: NSView, AnnotationSurface {
         return (spot.top, spot.bottom)
     }
 
-    func flush() {}
+    func flush() -> Bool { true }
 
     // MARK: inline cards
 

@@ -73,7 +73,9 @@ if [[ "$(uname)" == "Darwin" && " $* " != *" --skip-macos "* ]]; then
   ((run_macos_build)) && step "swift lints" scripts/swiftlint.sh
   ((run_macos_build)) && step "macos build" bash -c 'cargo build --release && swift build --package-path macos'
   ((run_swift_tests)) && step "macos unit tests" swift test --package-path macos
-  ((run_selftest)) && step "macos self-test" macos/.build/debug/Folio --self-test ${areas:+--only "$areas"} macos/selftest.md
+  # The file goes before --only: after `--only <areas>` the run hung in CI before its first check, probably because AppKit
+  # took the leftover file name for a document to open at launch.
+  ((run_selftest)) && step "macos self-test" macos/.build/debug/Folio --self-test macos/selftest.md ${areas:+--only "$areas"}
 fi
 
 if ((${#failed[@]})); then
