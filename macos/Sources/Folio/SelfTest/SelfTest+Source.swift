@@ -394,6 +394,34 @@ extension SelfTest {
         }
         replaceFile(sourceText)
 
+        // Accept saves the typing first. When that has to ask, nothing is accepted: neither answer loses it.
+        replaceFile("# Save first\n\nA word to change.\n")
+        var unsaved = commentJSON("unsaved", before: "A ", target: "word")
+        unsaved["kind"] = "replace"
+        unsaved["replacement"] = "phrase"
+        replaceSidecar([unsaved])
+        _ = await until(seconds: 8) { self.sourceView.ranges["unsaved"] != nil && self.pane.cards["unsaved"] != nil }
+        textView.insertText("TYPED ", replacementRange: NSRange(location: 0, length: 0))
+        let agentsText = "# Save first\n\nA word to change, says an agent.\n"
+        replaceFile(agentsText)
+        press("accept", inCardOf: "unsaved")
+        await check("Accept with typing that cannot be saved asks which to keep, and accepts nothing") {
+            await self.until(seconds: 3) { self.controller.window?.attachedSheet != nil }
+                && self.disk() == agentsText && self.controller.currentStore.annotation("unsaved")?.resolved == false
+        }
+        pressSheetButton("Keep Mine")
+        _ = await until { self.disk().hasPrefix("TYPED") && self.controller.window?.attachedSheet == nil }
+        press("accept", inCardOf: "unsaved")
+        await check("and after the answer the suggestion can be accepted") {
+            await self.until {
+                self.disk() == "TYPED # Save first\n\nA phrase to change.\n"
+                    && self.controller.currentStore.annotation("unsaved")?.resolved == true
+            }
+        }
+        replaceSidecar([])
+        replaceFile("# Replaced again\n")
+        _ = await until(seconds: 8) { self.sourceText == "# Replaced again\n" }
+
         await check("the line numbers count the lines of the file") {
             let newlines = self.sourceText.filter { $0 == "\n" }.count
             return self.sourceView.lineStartsForTest.count == newlines + 1
