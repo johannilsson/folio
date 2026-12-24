@@ -1,34 +1,21 @@
 import AppKit
 import FolioKit
 
-/// Folio ▸ Settings… (⌘,): how PlantUML blocks are drawn. A pop-up picks off, a command on this Mac or a
+/// Settings ▸ Diagrams: how PlantUML blocks are drawn. A pop-up picks off, a command on this Mac or a
 /// server; the field for that choice says which, and the line under them says what it does or what is
 /// missing (`PlantUMLSettings.hint`). A change is kept and every open preview draws its blocks again when
-/// the pop-up changes, Return is pressed in a field, a field is left or the window is closed.
+/// the pop-up changes, Return is pressed in a field, or a field is left (also by changing tab or closing the window).
 @MainActor
-final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTextFieldDelegate {
+final class DiagramSettingsPane: NSViewController, NSTextFieldDelegate {
     private static let modes: [(PlantUMLSettings.Mode, String)] = [
         (.off, "Off"), (.command, "A command on this Mac"), (.server, "A PlantUML server"),
     ]
     private let popup = NSPopUpButton(frame: .zero, pullsDown: false)
     private let commandField = NSTextField(string: "")
     private let serverField = NSTextField(string: "")
-    private let hint = NSTextField(wrappingLabelWithString: "")
+    private let hint = SettingsLayout.note()
 
-    init() {
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 200),
-                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
-        window.title = "Settings"
-        window.isReleasedWhenClosed = false
-        window.isExcludedFromWindowsMenu = true
-        super.init(window: window)
-        window.delegate = self
-        build()
-    }
-
-    required init?(coder: NSCoder) { fatalError("not used") }
-
-    private func build() {
+    override func loadView() {
         popup.addItems(withTitles: Self.modes.map(\.1))
         popup.target = self
         popup.action = #selector(apply(_:))
@@ -39,48 +26,23 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
             field.target = self
             field.action = #selector(apply(_:))
         }
-        hint.font = .systemFont(ofSize: NSFont.smallSystemFontSize)
-        hint.textColor = .secondaryLabelColor
-        hint.preferredMaxLayoutWidth = 360
-
-        func label(_ text: String) -> NSTextField {
-            let label = NSTextField(labelWithString: text)
-            label.alignment = .right
-            return label
-        }
-        let grid = NSGridView(views: [
-            [label("Draw PlantUML with:"), popup],
-            [label("Command:"), commandField],
-            [label("Server:"), serverField],
+        let grid = SettingsLayout.grid([
+            [SettingsLayout.label("Draw PlantUML with:"), popup],
+            [SettingsLayout.label("Command:"), commandField],
+            [SettingsLayout.label("Server:"), serverField],
             [NSGridCell.emptyContentView, hint],
         ])
-        grid.rowSpacing = 10
-        grid.columnSpacing = 8
-        grid.column(at: 0).xPlacement = .trailing
-        grid.rowAlignment = .firstBaseline
-        grid.column(at: 1).width = 360
-        grid.translatesAutoresizingMaskIntoConstraints = false
-
-        let content = NSView()
-        content.addSubview(grid)
-        NSLayoutConstraint.activate([
-            grid.topAnchor.constraint(equalTo: content.topAnchor, constant: 20),
-            grid.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
-            grid.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
-            grid.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -20),
-        ])
-        window?.contentView = content
+        view = SettingsLayout.page(grid)
     }
 
-    /// Brings the window forward with the settings as they are kept.
-    func show() {
+    /// The tab, with the settings as they are kept.
+    func refresh() {
+        _ = view
         fill(AppConfig.plantuml)
-        refresh()
-        if window?.isVisible != true { window?.center() }
-        showWindow(nil)
+        update()
     }
 
-    /// The settings as the window shows them.
+    /// The settings as the tab shows them.
     var shown: PlantUMLSettings {
         PlantUMLSettings(mode: Self.modes[max(0, popup.indexOfSelectedItem)].0,
                          command: commandField.stringValue, server: serverField.stringValue)
@@ -91,6 +53,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
 
     /// Picks a mode and fills its field, as the reader does, and keeps it.
     func choose(_ settings: PlantUMLSettings) {
+        _ = view
         fill(settings)
         apply(nil)
     }
@@ -102,7 +65,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
     }
 
     /// Only the field of the chosen way can be typed in; the hint follows what is typed.
-    private func refresh() {
+    private func update() {
         let settings = shown
         commandField.isEnabled = settings.mode == .command
         serverField.isEnabled = settings.mode == .server
@@ -112,17 +75,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTe
     }
 
     @objc private func apply(_ sender: Any?) {
-        refresh()
+        update()
         Self.save(shown)
     }
 
-    func controlTextDidChange(_ obj: Notification) { refresh() }
+    func controlTextDidChange(_ obj: Notification) { update() }
     func controlTextDidEndEditing(_ obj: Notification) { apply(nil) }
-
-    func windowWillClose(_ notification: Notification) {
-        window?.makeFirstResponder(nil)
-        apply(nil)
-    }
 
     /// Keeps `settings` and, when they change how diagrams are drawn, draws the blocks of every open
     /// preview again.

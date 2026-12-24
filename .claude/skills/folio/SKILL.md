@@ -39,7 +39,7 @@ Folio is a local markdown editor with an AI annotation system. Your job as an ag
 
 ## If the Folio MCP server is connected
 
-When tools named `render`, `annotate`, `focused_annotation` and so on come from a `folio` MCP server (Folio ▸ Connect to MCP Clients… in the app), use them instead of the CLI and of writing the sidecar by hand. The workflow is the same: `render`, then `annotate` with `context_before` and `target` copied from it, then `verify`. `annotate` refuses the whole batch, naming the ones that do not anchor, so fix those and send it again. `reply` answers a thread, and `list_annotations` shows the threads. `annotations_since` (or `folio changes`) polls for what is new: pass the `cursor` it returned as `since`, and your own `author` as `exclude_author` to skip your own writes (optional). `focused_annotation` gives the annotation the person has open, with its thread, so "answer this one" can be done without asking which. Paths must be absolute.
+When tools named `render`, `annotate`, `focused_annotation` and so on come from a `folio` MCP server (Folio ▸ Settings… ▸ Agents in the app), use them instead of the CLI and of writing the sidecar by hand. The workflow is the same: `render`, then `annotate` with `context_before` and `target` copied from it, then `verify`. `annotate` refuses the whole batch, naming the ones that do not anchor, so fix those and send it again. `reply` answers a thread, and `list_annotations` shows the threads. `annotations_since` (or `folio changes`) polls for what is new: pass the `cursor` it returned as `since`, and your own `author` as `exclude_author` to skip your own writes (optional). `focused_annotation` gives the annotation the person has open, with its thread, so "answer this one" can be done without asking which. Paths must be absolute.
 
 ---
 
@@ -87,6 +87,8 @@ Always set `source` to `"agent"` and `resolved` to `false`.
 | `insert` | — | required | Suggest inserting `replacement` after `context_before` |
 | `comment` | — | — | Attach a note after `context_before` (use `comment` field) |
 | `highlight` | required | — | Flag `target` for the reviewer's attention |
+
+The app also writes entries of kind `reviewed` (the reader kept a change in the file). They are already resolved: leave them as they are and never write one yourself.
 
 ---
 

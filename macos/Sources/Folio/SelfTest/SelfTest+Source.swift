@@ -197,6 +197,57 @@ extension SelfTest {
         replaceSidecar([])
     }
 
+    /// The change marks: a file in a real repository of its own, committed, then typed in. Skipped with a
+    /// note where there is no git.
+    func changeMarkChecks() async {
+        guard let git = GitBinary.find(exists: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+            print("SKIP  the change marks: no git (Homebrew's or Apple's developer tools)")
+            return
+        }
+        let folder = FileManager.default.temporaryDirectory
+            .appendingPathComponent("folio-selftest-\(UUID().uuidString)").resolvingSymlinksInPath()
+        dirs.append(folder)
+        let file = folder.appendingPathComponent("changes.md")
+        func runGit(_ arguments: [String]) -> Bool {
+            let process = Process()
+            process.executableURL = URL(fileURLWithPath: git)
+            process.arguments = ["-C", folder.path, "-c", "user.name=Folio", "-c", "user.email=selftest@folio.invalid", "-c", "commit.gpgsign=false"] + arguments
+            process.standardOutput = FileHandle.nullDevice
+            process.standardError = FileHandle.nullDevice
+            guard (try? process.run()) != nil else { return false }
+            process.waitUntilExit()
+            return process.terminationStatus == 0
+        }
+        let committed = (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil
+            && (try? "# Changes\n\nOne.\n\nTwo.\n".write(to: file, atomically: true, encoding: .utf8)) != nil
+            && runGit(["init", "-q"]) && runGit(["add", "changes.md"]) && runGit(["commit", "-q", "-m", "start"])
+        guard committed, let window = await app.openForSelfTest(file) else {
+            report("a committed file opens for the change marks", false)
+            return
+        }
+        window.setMode(.source)
+        let source = window.scrollHost.source
+        await check("a file as committed has no change marks") {
+            await self.until { window.sourceOn && source.textView.string.contains("Two.") } && source.changes.changes.isEmpty
+        }
+        source.textView.insertText("A new line.\n", replacementRange: NSRange(location: 0, length: 0))
+        await check("a line typed is marked added") {
+            await self.until { source.changes.change(onLine: 0)?.kind == .added }
+        }
+        let two = (source.textView.string as NSString).range(of: "Two.")
+        source.textView.insertText("Three.", replacementRange: two)
+        await check("a line edited is marked changed, and Next Change goes to it") {
+            let line = LineChanges.lines(source.textView.string).firstIndex { $0 == "Three." } ?? -1
+            let marked = await self.until { source.changes.change(onLine: line)?.kind == .changed }
+            source.textView.setSelectedRange(NSRange(location: 0, length: 0))
+            window.nextChange(nil)
+            let caret = (source.textView.string as NSString).range(of: "Three.").location
+            return marked && source.textView.selectedRange().location == caret
+        }
+        source.flushSave()
+        (window.document as? NSDocument)?.close()
+    }
+
     /// The annotation UI in the source: the marks on the text, ranges that follow the text as it is
     /// edited, clicks, ⌃J/⌃K, the Comment button and form, Undo in order, and the file changing underneath.
     func sourceAnnotationChecks() async {
@@ -397,6 +448,28 @@ extension SelfTest {
             self.pressSheetButton("Keep Mine")
             return await self.until { self.disk().hasPrefix("UNWRITTEN") }
         }
+        replaceFile(saved)
+
+        // A suggestion too long for its line wraps at the text's edge, and the text after it moves down for it.
+        replaceSidecar([])
+        replaceFile("# Wrap\n\nThe last paragraph.\n\nThe text after it.\n")
+        _ = await until { self.sourceText.contains("The text after it.") }
+        _ = cli(["annotate", name, "--kind", "replace", "--context-before", "The last ", "--target", "paragraph",
+                 "--replacement", String(repeating: "wrapping suggestion ", count: 20), "--author", "agent", "--source", "agent"])
+        await check("a long suggestion in the source wraps on its line's baseline and pushes the text after it down") {
+            await self.until {
+                guard let suggestion = textView.suggestions.first, let box = textView.box(for: suggestion),
+                      let layout = textView.layoutManager else { return false }
+                let at = layout.glyphIndexForCharacter(at: max(0, suggestion.at - 1))
+                let line = layout.lineFragmentRect(forGlyphAt: at, effectiveRange: nil).offsetBy(dx: 0, dy: textView.textContainerOrigin.y)
+                let next = NSMaxRange(layout.glyphRange(forCharacterRange: (textView.string as NSString).lineRange(for: NSRange(location: suggestion.at, length: 0)),
+                                                        actualCharacterRange: nil))
+                let below = next < layout.numberOfGlyphs
+                    ? layout.lineFragmentRect(forGlyphAt: next, effectiveRange: nil).minY + textView.textContainerOrigin.y : .greatestFiniteMagnitude
+                return abs(box.minY - line.minY) < 0.5 && box.height > 2 * 22 && box.maxX <= textView.bounds.maxX + 2 && below >= box.maxY
+            }
+        }
+        if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] { await snapshot("\(base)-source-wrap.png") }
         replaceFile(saved)
 
         replaceSidecar([])

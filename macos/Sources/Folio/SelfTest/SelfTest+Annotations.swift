@@ -27,9 +27,12 @@ extension SelfTest {
             let texts: [String?] = byPosition.map { $0.annotation.comment ?? $0.annotation.replacement }
             return separate && texts == ["Is this sourced?", "orchard", "Far down"]
         }
+        // Once it has settled into place: an agent's new card comes in from a few points above.
         await check("a card sits beside its text") {
-            guard let first = byPosition.first, let anchor = self.pane.anchors[first.annotation.id] else { return false }
-            return abs(first.frame.minY - (CGFloat(anchor.top) - 4)) < 1
+            await self.until {
+                guard let first = byPosition.first, let anchor = self.pane.anchors[first.annotation.id] else { return false }
+                return abs(first.frame.minY - (CGFloat(anchor.top) - 4)) < 1
+            }
         }
 
         // Clicking a card focuses it, which opens its reply field.
@@ -38,6 +41,9 @@ extension SelfTest {
         await check("clicking a card focuses it and shows its reply field") {
             let focused = self.pane.focusedID == commentID && byPosition[0].isFocused
             return focused && byPosition[0].replyBox.superview != nil && byPosition[1].replyBox.superview == nil
+        }
+        await check("an agent's new cards have a dot, which goes once the card is focused") {
+            await self.until { byPosition[0].dotLevel == 0 && byPosition[1].dotLevel == 1 && byPosition[2].dotLevel == 1 }
         }
         byPosition[0].replyBox.textView.string = "It is, in the notes"
         byPosition[0].replyBox.textView.didChangeText()
@@ -86,6 +92,11 @@ extension SelfTest {
             let handled = self.pane.handleKey(self.keyEvent("\u{7f}", .control, code: 51))
             return handled && self.controller.currentStore.annotation(replaceID)?.resolvedAs == "rejected"
                 && self.pane.toastMessage == "Rejected replace" && self.pane.cards[replaceID] == nil
+        }
+        await check("the rejected card fades out and closes up, then goes") {
+            let fading = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion || self.pane.leavingCount == 1
+            let gone = await self.until { self.pane.leavingCount == 0 }
+            return fading && gone
         }
         if let undo = button("toast-undo", in: controller.scrollHost) as? NSControl { undo.performClick(nil) }
         await check("the toast's Undo brings it back") {
@@ -162,6 +173,17 @@ extension SelfTest {
             return await self.until { self.controller.currentStore.annotation("edit")?.comment == "Reworded comment" }
         }
 
+        // The words under an annotation edited away: its card is marked, and the toast says so.
+        let text = disk()
+        replaceFile(text.replacingOccurrences(of: "no additives", with: "nothing added"))
+        await check("an annotation whose words were edited away is marked, and the toast says so") {
+            await self.until(seconds: 8) {
+                self.pane.cards["edit"]?.isUnanchored == true && self.pane.toastMessage == CardMotion.lostMessage(1)
+            }
+        }
+        replaceFile(text)
+        _ = await until(seconds: 8) { self.pane.anchors["edit"] != nil }
+
         // A link in a card's text opens in the browser; the rest of the card still focuses it.
         var linked = commentJSON("links", before: "Natural wine is made with ", target: "no additives")
         linked["comment"] = "[the docs](https://example.com/docs) and more"
@@ -216,6 +238,21 @@ extension SelfTest {
             return self.previewView.textView.selectedRange().location == range.location
                 && (self.previewText as NSString).substring(with: range) == "no additives"
         }
+
+        // An accept that is refused (an agent left the `replacement` out) says why, and does not say it was accepted.
+        var incomplete = commentJSON("incomplete", before: "Natural wine is made with ", target: "no additives")
+        incomplete["kind"] = "replace"
+        replaceSidecar([incomplete])
+        _ = await until(seconds: 8) { self.pane.cards["incomplete"] != nil && self.pane.anchors["incomplete"] != nil }
+        let beforeAccept = disk()
+        press("accept", inCardOf: "incomplete")
+        await check("an accept that is refused is shown, and not as accepted") {
+            await self.until(seconds: 3) { self.controller.window?.attachedSheet != nil }
+                && self.pane.toastMessage != "Accepted replace" && self.disk() == beforeAccept
+                && self.controller.currentStore.annotation("incomplete")?.resolved == false
+        }
+        if let sheet = controller.window?.attachedSheet { controller.window?.endSheet(sheet) }
+        _ = await until { self.controller.window?.attachedSheet == nil }
 
         await commentFormChecks()
 
@@ -409,6 +446,9 @@ extension SelfTest {
         await check("a reply and an edited comment are saved") {
             let ann = store.annotation(target)
             return ann?.replies?.map(\.body) == ["A reply"] && ann?.replies?.first?.author == "me" && ann?.comment == "Edited"
+        }
+        await check("a comment edited to nothing is refused and keeps its text") {
+            (try? store.editComment(target, to: "")) == nil && store.annotation(target)?.comment == "Edited"
         }
         await check("undo steps back through the edit and the reply") {
             store.undo() && store.annotation(target)?.comment == "From the reader"

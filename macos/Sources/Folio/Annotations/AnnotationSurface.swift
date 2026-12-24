@@ -59,6 +59,11 @@ protocol AnnotationSurface: AnyObject {
     /// Turns the selection into a caret after it, as after commenting on it: the Comment button goes.
     func collapseSelection()
 
+    /// The window's clock, which the marks move on (a new one painting in, emphasis coming and going).
+    var motionClock: FrameClock? { get set }
+    /// Annotations are about to come (`arriving`) or go (`leaving`, rejected or dismissed, so their words stay):
+    /// their marks paint in or fade out. Called before `annotationsChanged`, while the leaving ones are still placed.
+    func animateMarks(arriving: Set<String>, leaving: Set<String>)
     /// The pending annotations changed. The preview reads the sidecar itself; the source anchors them here.
     func annotationsChanged(_ pending: [Annotation])
     /// Keeps the text being commented on highlighted while the form is open.
@@ -70,13 +75,15 @@ protocol AnnotationSurface: AnyObject {
     func select(passage text: String, before: String) -> (top: Double, bottom: Double)?
     /// Saves pending edits, so accepting patches the text as it is on screen.
     func flush() async
-    /// The text changes only once the reloaded document arrives; flash it then.
-    func flashAfterReload(_ text: String)
+    /// The text changes only once the reloaded document arrives; flash it then. nil when there is nothing to flash.
+    func flashAfterReload(_ text: String?)
 
     // Inline cards (View ▸ Comments Inline), which sit in the text under the row their text ends in.
 
     /// The row holding the file's character at `index`: a block of the preview, a line of the source.
     func row(at index: Int) -> CardLayout.Row?
+    /// The row that ends where `row` did (its `end`, a character on screen), as the text is laid out now.
+    func row(again row: CardLayout.Row) -> CardLayout.Row?
     /// Leaves room after rows (by `CardLayout.Row.end`) for the cards under them; empty for none.
     /// The text moves, and the surface reports where the annotations are now. Returns whether the room changed.
     @discardableResult

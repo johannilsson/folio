@@ -49,6 +49,13 @@ char *folio_set_names(void);
 /* {"name", "manifest": <path of the set's JSON file>, "files": [{id, name, group, path, folio_path}]} */
 char *folio_set_load(const char *name);
 
+/* The same, without walking the folders the app watches: known_json maps a folder's path to the
+   markdown files known to be in it ({"<folder>": ["<file>", ...]}); a folder not in it is walked. */
+char *folio_set_load_known(const char *name, const char *known_json);
+
+/* {"files": [...]}: the markdown files under path, found and ordered as a set folder's are. */
+char *folio_scan_folder(const char *path);
+
 /* files_json is an array of paths; root may be NULL. Creates the set if needed.
    {"added": [...], "already": [...]} */
 char *folio_set_add(const char *name, const char *files_json, const char *root);

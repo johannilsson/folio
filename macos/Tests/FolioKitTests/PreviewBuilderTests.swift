@@ -37,6 +37,18 @@ import Testing
         #expect(built.displayRange(forSource: inFile) == shown)
     }
 
+    @Test func wordsInTextWrittenDifferentlyInTheFileMapOnlyThemselves() {
+        // Curly quotes, an entity and an escape: the run is not shown as it is written.
+        let file = "It's \"said\" &amp; \\* done, with target here.\n"
+        let built = PreviewBuilder.build(file, plantUML: false)
+        let shown = built.text.string as NSString
+        #expect(built.displayRange(forSource: (file as NSString).range(of: "target")) == shown.range(of: "target"))
+        // The characters that differ map as a whole, and the words round them stay where they are.
+        let quote = built.displayRange(forSource: (file as NSString).range(of: "It's"))
+        #expect(quote.map { shown.substring(with: $0) } == "It’s")
+        #expect(built.sourceRange(forDisplay: shown.range(of: "& ")) == (file as NSString).range(of: "&amp; "))
+    }
+
     @Test func theHeadingIsLargerThanTheText() {
         let built = PreviewBuilder.build(fixture, plantUML: false)
         let heading = (attribute(.font, at: "Self-test", in: built) as? NSFont)?.pointSize ?? 0

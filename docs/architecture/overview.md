@@ -15,7 +15,7 @@ flowchart LR
     app["Folio.app<br/>macos/"]
 
     subgraph lib["folio library: libfolio.a for the app"]
-        engine["Engine<br/>sidecar · edit · accept · changes · location"]
+        engine["Engine<br/>sidecar · edit · accept · changes · location · file"]
     end
 
     cli --> engine
@@ -31,7 +31,7 @@ The app's side is on its own pages: [the macOS app](macos-app.md), [where Swift 
 
 ## Rust (`src/`)
 
-`main.rs` is the CLI entry point (clap). The modules below live in the `folio` library (`lib.rs`), which the binary and the macOS app both use. `cargo build` does not touch the frontend.
+`main.rs` is the CLI entry point (clap). The modules below live in the `folio` library (`lib.rs`), which the binary and the macOS app both use. `cargo build` does not touch the frontend. How the code is written, and its lints: [rust-style](rust-style.md).
 
 Who uses whom (from the `use crate::…` lines). Arrows only point into the engine, never out of it:
 
@@ -48,6 +48,7 @@ flowchart TB
 
     subgraph engine["Engine: uses only itself"]
         accept["accept.rs"]
+        file["file.rs"]
         edit["edit.rs"]
         changes["changes.rs"]
         sidecar["sidecar.rs<br/>types, anchoring"]
@@ -62,19 +63,21 @@ flowchart TB
     wiki --> commands
     desktop --> engine
     accept & edit & changes --> sidecar
+    sidecar & location --> file
 ```
 
 ### The engine
 
-`sidecar.rs`, `edit.rs`, `accept.rs`, `changes.rs` and `location.rs` use only each other: no CLI, MCP, sets, config folder or launching processes, so the engine could serve another app (a mobile one, say). The build does not enforce this; keep it that way by convention.
+`sidecar.rs`, `edit.rs`, `accept.rs`, `changes.rs`, `location.rs` and `file.rs` use only each other: no CLI, MCP, sets, config folder or launching processes, so the engine could serve another app (a mobile one, say). The build does not enforce this; keep it that way by convention.
 
 - `sidecar.rs`: the Annotation and Sidecar types and the [anchoring](../reference/sidecar-format.md#anchoring) algorithm.
-- `edit.rs`: the editor's actions on a sidecar (resolve, add comment, reply, edit comment, restore for undo). They are applied to what is on disk so an agent's concurrent writes survive. The app's `AnnotationStore` calls it through `folio_edit`.
-- `accept.rs`: accepting: anchoring, reverse-order patch application, marking resolved (`folio accept` and `folio_accept`).
-- `changes.rs`: what changed since a time (new annotations, replies, resolutions; optional `exclude_author`), from the timestamps the sidecar holds (`folio changes` and the MCP tool `annotations_since`). The times are compared as text, so a `since` that is not a UTC time (`2026-01-01T10:00:00Z`, or a bare date) is refused rather than misread.
+- `edit.rs`: the editor's actions on a sidecar (resolve, add comment, reply, edit comment, restore for undo). They are applied to what is on disk so an agent's concurrent writes survive. A comment or reply with no text is refused here, so every entry point gets the same rule. The app's `AnnotationStore` calls it through `folio_edit`.
+- `accept.rs`: accepting: anchoring, reverse-order patch application, marking resolved (`folio accept` and `folio_accept`). A `replace` or `insert` without its `replacement` is refused: taken as empty, it would delete the target.
+- `changes.rs`: what changed since a time (new annotations, replies, resolutions; optional `exclude_author`), from the timestamps the sidecar holds (`folio changes` and the MCP tool `annotations_since`). The times are compared as text, so a `since` that is not a UTC time (`2026-01-01T10:00:00Z`, or a bare date) is refused rather than misread. So is a file that is not there: a mistyped path would otherwise report no changes on every poll.
 - `location.rs`:
   - `folio_path`: the sidecar is `<git root, else the file's folder>/.folio/<path relative to root>.folio`, wherever the command runs (`detect_root`, `folio_path_in`). The CLI, sets, MCP and the app use the same rule.
   - `repo_identity`: the repo (origin's last path segment, else the main checkout's folder) and branch of a root, read from `.git` without running `git`. It names a worktree by its repo and branch, never by its folder.
+- `file.rs`: reading a file with its path in the error, replacing one whole through a temporary file and a rename (sidecars, sets, wiki pages, other tools' configs), and a file's name as text.
 
 ### The desktop around it
 
@@ -92,22 +95,32 @@ flowchart TB
   - `set.rs`: `folio set add / rm / list` (`--folder` for a folder).
   - `link.rs`: `folio link`, as a `folio://` link naming repo, branch and path. It links an annotation, a passage (with `--passage`) or, with neither, the document.
   - `items.rs`: `folio items`.
+  - `status.rs`: `folio status`, the review state of files or a set reported to the terminal as `OSC 7501` records ([the guide](../guides/agent-review.md#review-state-on-the-terminal-tab)). A pure `Watch` decides each report; the command only polls and writes.
   - `refs.rs`: `folio refs` and `folio relink`: the pages of a set that link to a file, the links that no longer work, and repairing a gone branch.
   - `open.rs`: `folio open <file>` / `--set <name>`, which launches the macOS app.
 - `mcp.rs`: the MCP server (JSON-RPC over stdio) that the app's binary becomes with `Folio --mcp`. See [MCP](../mcp.md).
 - `skill.rs`: the agent skill that ships in the binary, and where each agent keeps skills. See [the agent skill](macos-app.md#agent-skill).
 - `live.rs`: the Unix socket (`<config>/app.sock`) between the MCP server and the running app. libfolio serves it and calls back into Swift (`AppServer.swift`). See [the app socket](../mcp.md#the-app-socket).
+- `testing.rs` (tests only): throwaway folders, documents, checkouts and the config folder, for the unit tests of every module.
 
 ## Frontend (`frontend/src/`)
 
 Only the page a hidden web view loads (`diagram.html`). There is no editor in it.
 
 - `diagram.ts`: `window.__folioMermaid` draws a diagram (the app photographs it), and `window.__folioHighlight` gives the highlight.js scopes of a block of code.
-- `mermaid-config.ts`: how mermaid is drawn, in Folio's colours (`tokens.ts`, generated).
+- `mermaid-config.ts`: how mermaid is drawn, in the theme's colours (`tokens.ts`, generated). The app passes the theme's id; one the page does not know is drawn as Folio's.
 
 ## Design tokens (`design/tokens.json`)
 
-Folio's own colours (the text background, cards, avatars, diagrams) in the W3C design tokens format, which Figma and Claude Design can import. `node scripts/tokens.mjs` generates `macos/Sources/FolioKit/Tokens.swift` and `frontend/src/tokens.ts` from it.
+Folio's own colours in the W3C design tokens format, which Figma and Claude Design can import. `node scripts/tokens.mjs` generates `macos/Sources/FolioKit/Tokens.swift` and `frontend/src/tokens.ts` from it.
 
+- `color` holds what is the same in every theme (the avatars).
+- `theme` holds the themes the reader picks from in Folio ▸ Settings… (Folio, Sepia, Solarized, Nord): the text background, cards, floating pieces, diagrams and code, each for light and dark. The first is the default.
+  - Every theme has the tokens of the first, in its order: they are the fields of `Theme` (`FolioKit/Theme.swift`, hand-written), and the script refuses a theme that differs. A new token is a new field there too.
+  - Chrome and the text itself follow the system in every theme.
+  - The colours of what is marked in the text are tokens too (`AnnotationStyle.added`, `removed`, `comment`, read with `AppConfig.color`), so that each theme has them for light and dark, with text at 4.5:1:
+    - `diff.added` and `diff.removed` are the green and red of what changed in the file since the last commit, and of a suggestion, which takes words out in red and puts words in in green. They are the bars beside the text (a bar is 2 px at half strength, `AnnotationStyle.bar`) and the words of an open change. A line that was reworded has no colour of its own: its bar is the label colour, so that only what is new is green and a file with many edits has no stripe of orange.
+    - A suggestion is lines, not blocks: struck words get a 2 px strike in red, the words it would put in are green and slightly heavier, an insert is underlined too, a delete is struck and underlined. Only the one in focus gets a tint. A tint in the accent is the selection (`AnnotationStyle.selection`) and the comment form's band.
+    - `comment` is comments and highlights, which keep a tint, in a purple per theme (a pinker violet in Folio's, to be apart from its purple accent).
 - Edit the JSON, never the generated files. `verify.sh` fails when they are out of date.
 - System colours are listed under `system` as samples for design tools only: the app uses them by name.

@@ -2,13 +2,17 @@
 //! file IO and calls these for the anchoring and accept logic, so there is one
 //! implementation shared with the CLI.
 
-use crate::accept::{apply_ops, compute_ops, mark_accepted};
+#![expect(unsafe_code, reason = "a C API takes raw pointers and exports unmangled names")]
+
+use crate::accept::{apply_ops, compute_ops, resolve};
+use crate::file;
 use crate::location::{detect_root, folio_path_in};
 use crate::set;
+use crate::sidecar::{anchor_raw_utf16, anchor_text, rendered_selection, Decision, Sidecar};
 use crate::wiki;
-use crate::sidecar::{anchor_raw_utf16, anchor_text, rendered_selection, Sidecar};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use std::collections::HashMap;
 use std::ffi::{c_char, CStr, CString};
 use std::path::{Path, PathBuf};
 
@@ -23,29 +27,38 @@ struct AnchorRequestItem {
 #[derive(Serialize)]
 struct AnchorResultItem {
     id: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    char_from: Option<usize>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    char_to: Option<usize>,
+    /// Left out when the annotation does not anchor.
+    #[serde(flatten)]
+    span: Option<CharSpan>,
 }
 
-/// Same response shape as `POST /api/anchor` (and `/api/anchor-raw` when `raw`).
-/// `doc` is the markdown when `raw`, else the preview's rendered text.
-fn anchor_json(doc: &str, items_json: &str, raw: bool) -> Result<String, String> {
+#[derive(Serialize)]
+struct CharSpan {
+    char_from: usize,
+    char_to: usize,
+}
+
+/// The text that annotations are anchored in.
+#[derive(Clone, Copy)]
+enum AnchorIn {
+    /// The markdown itself.
+    Markdown,
+    /// The rendered text of the preview.
+    RenderedText,
+}
+
+/// Same response shape as `POST /api/anchor` (and `/api/anchor-raw` for the markdown). `doc` is the text `kind` says.
+fn anchor_json(doc: &str, items_json: &str, kind: AnchorIn) -> Result<String, String> {
     let items: Vec<AnchorRequestItem> = serde_json::from_str(items_json).map_err(|e| e.to_string())?;
     let results: Vec<AnchorResultItem> = items
         .iter()
         .map(|item| {
-            let found = if raw {
-                anchor_raw_utf16(doc, &item.context_before, item.target.as_deref())
-            } else {
-                anchor_text(doc, &item.context_before, item.target.as_deref())
+            let anchor = match kind {
+                AnchorIn::Markdown => anchor_raw_utf16,
+                AnchorIn::RenderedText => anchor_text,
             };
-            AnchorResultItem {
-                id: item.id.clone(),
-                char_from: found.map(|(f, _)| f),
-                char_to: found.map(|(_, t)| t),
-            }
+            let found = anchor(doc, &item.context_before, item.target.as_deref());
+            AnchorResultItem { id: item.id.clone(), span: found.map(|(char_from, char_to)| CharSpan { char_from, char_to }) }
         })
         .collect();
     serde_json::to_string(&results).map_err(|e| e.to_string())
@@ -56,18 +69,10 @@ fn anchor_json(doc: &str, items_json: &str, raw: bool) -> Result<String, String>
 /// (serialized exactly as `Sidecar::save` writes it).
 fn accept_json(doc: &str, sidecar_json: &str, id: &str) -> Result<String, String> {
     let mut sidecar: Sidecar = serde_json::from_str(sidecar_json).map_err(|e| e.to_string())?;
-    let idx = sidecar
-        .annotations
-        .iter()
-        .position(|a| a.id == id && !a.resolved)
-        .ok_or("no pending annotation with that id")?;
+    let idx = sidecar.annotations.iter().position(|a| a.id == id && !a.resolved).ok_or("no pending annotation with that id")?;
     let ops = compute_ops(doc, &sidecar, &[idx])?;
-    let new_doc = if ops.is_empty() {
-        None
-    } else {
-        Some(apply_ops(doc, ops))
-    };
-    mark_accepted(&mut sidecar, &[idx]);
+    let new_doc = if ops.is_empty() { None } else { Some(apply_ops(doc, ops)) };
+    resolve(&mut sidecar, &[idx], Decision::Accept);
     let sidecar_out = serde_json::to_string_pretty(&sidecar).map_err(|e| e.to_string())?;
     Ok(json!({ "doc": new_doc, "sidecar": sidecar_out }).to_string())
 }
@@ -102,51 +107,45 @@ fn set_names_json() -> Result<String, String> {
     Ok(json!({ "names": names }).to_string())
 }
 
+/// A file of a set as the app shows it.
+fn set_file_json(id: &str, path: &Path, described: &set::Described) -> serde_json::Value {
+    json!({
+        "id": id,
+        "name": described.name,
+        "group": described.group,
+        "path": path,
+        "folio_path": described.folio_path,
+        "root": described.root,
+        "branch": described.branch,
+        "worktree": described.worktree,
+    })
+}
+
 /// The set's files as the app shows them, plus where its manifest lives (to watch it).
 fn set_load_json(name: &str) -> Result<String, String> {
+    set_load_known_json(name, None)
+}
+
+/// The set, its folders' files walked on disk or, for a folder in `known` (the app watches it and knows what
+/// it holds), the files given there.
+fn set_load_known_json(name: &str, known: Option<&HashMap<PathBuf, Vec<PathBuf>>>) -> Result<String, String> {
     let manifest = set::set_path(name).map_err(|e| e.to_string())?;
     let loaded = set::load(name).map_err(|e| e.to_string())?;
-    let files: Vec<_> = loaded
-        .files
-        .iter()
-        .map(|entry| {
-            let described = set::describe(entry);
-            json!({
-                "id": entry.id,
-                "name": described.name,
-                "group": described.group,
-                "path": entry.path,
-                "folio_path": described.folio_path,
-                "root": described.root,
-                "branch": described.branch,
-                "worktree": described.worktree,
-            })
-        })
-        .collect();
+    let files: Vec<_> = loaded.files.iter().map(|entry| set_file_json(&entry.id, &entry.path, &set::describe(entry))).collect();
     // Each folder's markdown files as they are on disk now: the app loads the set again to
     // follow files added, renamed and removed underneath.
     let folders: Vec<_> = loaded
         .folders
         .iter()
         .map(|folder| {
-            let files: Vec<_> = set::folder_files(folder)
-                .into_iter()
-                .map(|file| {
-                    json!({
-                        "id": file.id,
-                        "name": file.described.name,
-                        "group": file.described.group,
-                        "path": file.path,
-                        "folio_path": file.described.folio_path,
-                        "root": file.described.root,
-                        "branch": file.described.branch,
-                        "worktree": file.described.worktree,
-                    })
-                })
-                .collect();
+            let files = match known.and_then(|known| known.get(&folder.path)) {
+                Some(paths) => set::described_folder_files(folder, set::known_files(&folder.path, paths)),
+                None => set::folder_files(folder),
+            };
+            let files: Vec<_> = files.iter().map(|file| set_file_json(&file.id, &file.path, &file.described)).collect();
             json!({
                 "id": folder.id,
-                "name": folder.path.file_name().map(|n| n.to_string_lossy().to_string()).unwrap_or_default(),
+                "name": file::name(&folder.path),
                 "path": folder.path,
                 "files": files,
             })
@@ -178,18 +177,18 @@ fn set_delete_json(name: &str) -> Result<String, String> {
 
 /// The open items of a markdown file: `{"items": [{line, tag, text, url?, folio?, note?}]}`. `tags` are the names the set
 /// lists.
-fn open_items_json(doc: &str, tags: &[String]) -> Result<String, String> {
-    Ok(json!({ "items": wiki::open_items_with(doc, tags) }).to_string())
+fn open_items_json(doc: &str, tags: &[String]) -> String {
+    json!({ "items": wiki::open_items(doc, tags) }).to_string()
 }
 
 /// The `folio://` links of a markdown page: `{"references": [{line, context, label, url, …}]}`, none in a fenced block.
-fn references_json(doc: &str) -> Result<String, String> {
-    Ok(json!({ "references": wiki::references(doc) }).to_string())
+fn references_json(doc: &str) -> String {
+    json!({ "references": wiki::references(doc) }).to_string()
 }
 
 /// `{"link": <the link's target, repo, branch, path and file, as in a reference> | null}`.
-fn parse_link_json(url: &str) -> Result<String, String> {
-    Ok(json!({ "link": wiki::FolioLink::parse(url) }).to_string())
+fn parse_link_json(url: &str) -> String {
+    json!({ "link": wiki::FolioLink::parse(url) }).to_string()
 }
 
 /// `{"doc": <markdown with the item on `line` ticked>}`.
@@ -200,7 +199,7 @@ fn tick_item_json(doc: &str, line: usize) -> Result<String, String> {
 
 fn finish(result: Result<String, String>) -> *mut c_char {
     let text = result.unwrap_or_else(|e| json!({ "error": e }).to_string());
-    CString::new(text).unwrap_or_default().into_raw()
+    CString::new(text).expect("JSON writes a NUL as \\u0000, and a path has none").into_raw()
 }
 
 unsafe fn arg<'a>(p: *const c_char) -> Result<&'a str, String> {
@@ -217,7 +216,8 @@ unsafe fn arg<'a>(p: *const c_char) -> Result<&'a str, String> {
 /// `doc` and `items_json` must be valid NUL-terminated UTF-8 strings.
 #[no_mangle]
 pub unsafe extern "C" fn folio_anchor(doc: *const c_char, items_json: *const c_char, raw: bool) -> *mut c_char {
-    finish((|| anchor_json(arg(doc)?, arg(items_json)?, raw))())
+    let kind = if raw { AnchorIn::Markdown } else { AnchorIn::RenderedText };
+    finish((|| anchor_json(arg(doc)?, arg(items_json)?, kind))())
 }
 
 /// Returns `{"target": ..., "context_before": ...}` for the selection `from..to` (UTF-16
@@ -230,11 +230,7 @@ pub unsafe extern "C" fn folio_anchor(doc: *const c_char, items_json: *const c_c
 pub unsafe extern "C" fn folio_rendered_selection(doc: *const c_char, from: usize, to: usize) -> *mut c_char {
     finish((|| {
         let found = rendered_selection(arg(doc)?, from, to);
-        Ok(match found {
-            Some((target, context_before)) => json!({ "target": target, "context_before": context_before }),
-            None => json!({}),
-        }
-        .to_string())
+        Ok(found.map_or_else(|| json!({}), |selection| json!(selection)).to_string())
     })())
 }
 
@@ -265,8 +261,12 @@ pub unsafe extern "C" fn folio_edit(sidecar_json: *const c_char, edit_json_arg: 
 #[no_mangle]
 pub unsafe extern "C" fn folio_open_items(doc: *const c_char, tags_json: *const c_char) -> *mut c_char {
     finish((|| {
-        let tags: Vec<String> = if tags_json.is_null() { wiki::TAGS.map(String::from).to_vec() } else { serde_json::from_str(arg(tags_json)?).map_err(|e| e.to_string())? };
-        open_items_json(arg(doc)?, &tags)
+        let tags: Vec<String> = if tags_json.is_null() {
+            wiki::default_tag_names()
+        } else {
+            serde_json::from_str(arg(tags_json)?).map_err(|e| e.to_string())?
+        };
+        Ok(open_items_json(arg(doc)?, &tags))
     })())
 }
 
@@ -277,7 +277,7 @@ pub unsafe extern "C" fn folio_open_items(doc: *const c_char, tags_json: *const 
 /// `doc` must be a valid NUL-terminated UTF-8 string.
 #[no_mangle]
 pub unsafe extern "C" fn folio_references(doc: *const c_char) -> *mut c_char {
-    finish((|| references_json(arg(doc)?))())
+    finish((|| Ok(references_json(arg(doc)?)))())
 }
 
 /// Returns `{"link": {...}}`, the `folio://` link `url` as the engine reads it, `{"link": null}` when it
@@ -287,7 +287,7 @@ pub unsafe extern "C" fn folio_references(doc: *const c_char) -> *mut c_char {
 /// `url` must be a valid NUL-terminated UTF-8 string.
 #[no_mangle]
 pub unsafe extern "C" fn folio_parse_link(url: *const c_char) -> *mut c_char {
-    finish((|| parse_link_json(arg(url)?))())
+    finish((|| Ok(parse_link_json(arg(url)?)))())
 }
 
 /// Returns `{"doc": <markdown>}` with the task item on `line` (1-based) ticked, or `{"error": ...}` when
@@ -326,6 +326,30 @@ pub unsafe extern "C" fn folio_set_names() -> *mut c_char {
 #[no_mangle]
 pub unsafe extern "C" fn folio_set_load(name: *const c_char) -> *mut c_char {
     finish((|| set_load_json(arg(name)?))())
+}
+
+/// The set as `folio_set_load` gives it, without walking the folders the app watches: `known_json` maps a
+/// folder's path to the markdown files known to be in it (`{"<folder>": ["<file>", …]}`). A folder not in it
+/// (one just added to the set) is walked. Free with `folio_free`.
+///
+/// # Safety
+/// `name` and `known_json` must be valid NUL-terminated UTF-8 strings.
+#[no_mangle]
+pub unsafe extern "C" fn folio_set_load_known(name: *const c_char, known_json: *const c_char) -> *mut c_char {
+    finish((|| {
+        let known: HashMap<PathBuf, Vec<PathBuf>> = serde_json::from_str(arg(known_json)?).map_err(|e| e.to_string())?;
+        set_load_known_json(arg(name)?, Some(&known))
+    })())
+}
+
+/// The markdown files under `path`, found as a set folder's are (`set::scan_folder`), in its order:
+/// `{"files": [...]}`. Free with `folio_free`.
+///
+/// # Safety
+/// `path` must be a valid NUL-terminated UTF-8 string.
+#[no_mangle]
+pub unsafe extern "C" fn folio_scan_folder(path: *const c_char) -> *mut c_char {
+    finish((|| Ok(json!({ "files": set::scan_folder(Path::new(arg(path)?)) }).to_string()))())
 }
 
 /// Adds the files in `files_json` (an array of paths) to the set, creating it if needed.
@@ -445,8 +469,7 @@ pub unsafe extern "C" fn folio_mcp_connect(client: *const c_char, exe: *const c_
         let client = crate::mcp::Client::from_id(client).ok_or_else(|| format!("unknown MCP client {client}"))?;
         let config = client.config_path().map_err(|e| e.to_string())?;
         let change = client.connect(Path::new(arg(exe)?), &config).map_err(|e| e.to_string())?;
-        let change = format!("{change:?}").to_lowercase();
-        Ok(json!({ "config": config, "change": change }).to_string())
+        Ok(json!({ "config": config, "change": change.id() }).to_string())
     })())
 }
 
@@ -475,10 +498,7 @@ pub unsafe extern "C" fn folio_mcp_snippets(exe: *const c_char) -> *mut c_char {
 }
 
 fn skill_json(places: &[crate::skill::Place]) -> String {
-    let list: Vec<_> = places
-        .iter()
-        .map(|p| json!({ "name": p.name, "file": p.file, "state": p.state.id() }))
-        .collect();
+    let list: Vec<_> = places.iter().map(|p| json!({ "name": p.name, "file": p.file, "state": p.state.id() })).collect();
     json!({ "state": crate::skill::overall(places).id(), "places": list }).to_string()
 }
 
@@ -517,31 +537,28 @@ pub unsafe extern "C" fn folio_free(ptr: *mut c_char) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::{checkout, temp_dir, write, ConfigDir};
     use serde_json::Value;
 
     const DOC: &str = "# Title\n\nThe quick **brown** fox jumps.\n";
 
     #[test]
     fn parse_link_gives_the_fields_a_reference_carries() {
-        let out: Value = serde_json::from_str(&parse_link_json("folio://passage?repo=r&path=a.md&q=rotate%20it&before=We%20").unwrap()).unwrap();
+        let out: Value = serde_json::from_str(&parse_link_json("folio://passage?repo=r&path=a.md&q=rotate%20it&before=We%20")).unwrap();
         assert_eq!(out["link"], serde_json::json!({"kind": "passage", "text": "rotate it", "before": "We ", "repo": "r", "path": "a.md"}));
-        let out: Value = serde_json::from_str(&parse_link_json("folio://set/x").unwrap()).unwrap();
+        let out: Value = serde_json::from_str(&parse_link_json("folio://set/x")).unwrap();
         assert!(out["link"].is_null());
     }
 
     #[test]
     fn anchor_matches_direct_call_in_both_modes() {
-        let items = r#"[{"id":"a","context_before":"The quick ","target":"brown"},{"id":"b","context_before":"nothing like this","target":"x"}]"#;
-        for raw in [false, true] {
-            let out: Vec<Value> = serde_json::from_str(&anchor_json(DOC, items, raw).unwrap()).unwrap();
-            let direct = if raw {
-                anchor_raw_utf16(DOC, "The quick ", Some("brown"))
-            } else {
-                anchor_text(DOC, "The quick ", Some("brown"))
-            }
-            .unwrap();
-            assert_eq!(out[0]["char_from"], direct.0);
-            assert_eq!(out[0]["char_to"], direct.1);
+        let items =
+            r#"[{"id":"a","context_before":"The quick ","target":"brown"},{"id":"b","context_before":"nothing like this","target":"x"}]"#;
+        let raw = anchor_raw_utf16(DOC, "The quick ", Some("brown")).unwrap();
+        let rendered = anchor_text(DOC, "The quick ", Some("brown")).unwrap();
+        for (kind, (from, to)) in [(AnchorIn::Markdown, raw), (AnchorIn::RenderedText, rendered)] {
+            let out: Vec<Value> = serde_json::from_str(&anchor_json(DOC, items, kind).unwrap()).unwrap();
+            assert_eq!((&out[0]["char_from"], &out[0]["char_to"]), (&json!(from), &json!(to)));
             assert!(out[1].get("char_from").is_none());
         }
     }
@@ -594,21 +611,17 @@ mod tests {
 
     #[test]
     fn sidecar_path_uses_git_root() {
-        let dir = std::env::temp_dir().join(format!("folio-ffi-{}", std::process::id()));
+        let dir = temp_dir("ffi");
         std::fs::create_dir_all(dir.join(".git")).unwrap();
         std::fs::create_dir_all(dir.join("docs")).unwrap();
         let file = dir.join("docs/a.md");
-        assert_eq!(
-            sidecar_path(file.to_str().unwrap()),
-            dir.join(".folio").join("docs").join("a.md.folio").to_string_lossy()
-        );
-        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(sidecar_path(file.to_str().unwrap()), dir.join(".folio").join("docs").join("a.md.folio").to_string_lossy());
     }
 
     #[test]
     fn open_items_and_ticking_go_through_the_json_api() {
         let doc = "# Notes\n\n- [ ] Asked about rotation #waiting https://x.test/mr/1\n  - Sam: revoked by the gateway\n";
-        let out: Value = serde_json::from_str(&open_items_json(doc, &wiki::TAGS.map(String::from)).unwrap()).unwrap();
+        let out: Value = serde_json::from_str(&open_items_json(doc, &wiki::default_tag_names())).unwrap();
         let item = &out["items"][0];
         assert_eq!((item["line"].as_u64(), item["tag"].as_str()), (Some(3), Some("waiting")));
         assert_eq!(item["text"], "Asked about rotation");
@@ -625,7 +638,7 @@ mod tests {
     fn references_go_through_the_json_api_and_skip_fenced_blocks() {
         let link = "folio://annotation/c3d4?repo=svc&path=docs/t.md";
         let doc = format!("# Threat model\n\nAsked [Priya]({link}).\n\n```\n[shown]({link})\n```\n");
-        let out: Value = serde_json::from_str(&references_json(&doc).unwrap()).unwrap();
+        let out: Value = serde_json::from_str(&references_json(&doc)).unwrap();
         let refs = out["references"].as_array().unwrap();
         assert_eq!(refs.len(), 1);
         assert_eq!((refs[0]["line"].as_u64(), refs[0]["context"].as_str()), (Some(3), Some("Threat model")));
@@ -634,16 +647,12 @@ mod tests {
 
     #[test]
     fn sets_round_trip_through_the_json_api() {
-        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
-        let tmp = std::env::temp_dir().join(format!("folio-ffi-sets-{}", std::process::id()));
-        std::fs::create_dir_all(&tmp).unwrap();
-        let tmp = dunce::canonicalize(&tmp).unwrap();
-        std::env::set_var("FOLIO_CONFIG_DIR", tmp.join("cfg"));
+        let tmp = temp_dir("ffi-sets");
+        let _config = ConfigDir::set(&tmp.join("cfg"));
 
         // Two files in separate "repos".
         let (a, b) = (tmp.join("a/alpha.md"), tmp.join("b/beta.md"));
         for file in [&a, &b] {
-            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
             std::fs::create_dir_all(file.parent().unwrap().join(".git")).unwrap();
             std::fs::write(file, "# x\n").unwrap();
         }
@@ -674,24 +683,25 @@ mod tests {
         // The same file in a checkout and in its worktree: one repo, two roots, each its branch.
         let main = tmp.join("main/payments-svc");
         let linked = tmp.join("main/payments-svc-logout");
-        let write = |path: std::path::PathBuf, text: &str| {
-            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-            std::fs::write(path, text).unwrap();
-        };
-        write(main.join(".git/HEAD"), "ref: refs/heads/main\n");
-        write(main.join(".git/config"), "[remote \"origin\"]\n\turl = git@host:team/payments-svc.git\n");
-        write(main.join(".git/worktrees/logout/HEAD"), "ref: refs/heads/fix/logout\n");
-        write(main.join(".git/worktrees/logout/commondir"), "../..\n");
-        write(linked.join(".git"), &format!("gitdir: {}\n", main.join(".git/worktrees/logout").display()));
+        checkout(&main, "payments-svc", "main");
+        write(&main.join(".git/worktrees/logout/HEAD"), "ref: refs/heads/fix/logout\n");
+        write(&main.join(".git/worktrees/logout/commondir"), "../..\n");
+        write(&linked.join(".git"), &format!("gitdir: {}\n", main.join(".git/worktrees/logout").display()));
         let (m, l) = (main.join("docs/t.md"), linked.join("docs/t.md"));
-        write(m.clone(), "# t\n");
-        write(l.clone(), "# t\n");
+        write(&m, "# t\n");
+        write(&l, "# t\n");
         let pair = serde_json::to_string(&[m.to_string_lossy(), l.to_string_lossy()]).unwrap();
         set_add_json("wt", &pair, None).unwrap();
         let wt: Value = serde_json::from_str(&set_load_json("wt").unwrap()).unwrap();
         let wt = wt["files"].as_array().unwrap();
-        assert_eq!((wt[0]["group"].as_str(), wt[0]["branch"].as_str(), wt[0]["worktree"].as_bool()), (Some("payments-svc"), Some("main"), Some(false)));
-        assert_eq!((wt[1]["group"].as_str(), wt[1]["branch"].as_str(), wt[1]["worktree"].as_bool()), (Some("payments-svc"), Some("fix/logout"), Some(true)));
+        assert_eq!(
+            (wt[0]["group"].as_str(), wt[0]["branch"].as_str(), wt[0]["worktree"].as_bool()),
+            (Some("payments-svc"), Some("main"), Some(false))
+        );
+        assert_eq!(
+            (wt[1]["group"].as_str(), wt[1]["branch"].as_str(), wt[1]["worktree"].as_bool()),
+            (Some("payments-svc"), Some("fix/logout"), Some(true))
+        );
         assert_eq!(wt[0]["name"], wt[1]["name"]);
         assert_ne!(wt[0]["root"], wt[1]["root"]);
         assert_ne!(wt[0]["folio_path"], wt[1]["folio_path"]);
@@ -701,7 +711,7 @@ mod tests {
         let wiki = tmp.join("b/wiki");
         std::fs::create_dir_all(&wiki).unwrap();
         std::fs::write(wiki.join("one.md"), "").unwrap();
-        crate::set::add_folders("demo", &[wiki.clone()]).unwrap();
+        crate::set::add_folders("demo", std::slice::from_ref(&wiki)).unwrap();
         let folder_names = || -> Vec<Value> {
             let loaded: Value = serde_json::from_str(&set_load_json("demo").unwrap()).unwrap();
             let folder = &loaded["folders"][0];
@@ -717,6 +727,14 @@ mod tests {
         assert_eq!(file["group"], "wiki");
         // Inside repo b, so its sidecar is under b/.folio, as `folio annotate` would write it.
         assert!(std::path::Path::new(file["folio_path"].as_str().unwrap()).ends_with("b/.folio/wiki/two.md.folio"));
+        // A folder the app watches is not walked: its files are the ones it knows of. One it does not, is.
+        std::fs::write(wiki.join("three.md"), "").unwrap();
+        let known_names = |known: HashMap<PathBuf, Vec<PathBuf>>| -> Vec<Value> {
+            let loaded: Value = serde_json::from_str(&set_load_known_json("demo", Some(&known)).unwrap()).unwrap();
+            loaded["folders"][0]["files"].as_array().unwrap().iter().map(|f| f["name"].clone()).collect()
+        };
+        assert_eq!(known_names(HashMap::from([(wiki.clone(), vec![wiki.join("two.md")])])), vec![json!("two.md")]);
+        assert_eq!(known_names(HashMap::new()), vec![json!("three.md"), json!("two.md")]);
         crate::set::remove_files("demo", &[wiki]).unwrap();
 
         let removed: Value = serde_json::from_str(&set_remove_json("demo", &a_json).unwrap()).unwrap();
@@ -727,9 +745,6 @@ mod tests {
         set_delete_json("demo").unwrap();
         assert!(set_load_json("demo").is_err());
         assert!(set_load_json("../evil").is_err());
-
-        std::env::remove_var("FOLIO_CONFIG_DIR");
-        std::fs::remove_dir_all(&tmp).ok();
     }
 
     #[cfg(unix)]
@@ -754,9 +769,8 @@ mod tests {
     #[cfg(unix)]
     #[test]
     fn the_app_answers_the_mcp_server_through_a_callback() {
-        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::path::PathBuf::from(format!("/tmp/folio-ffi-app-{}", std::process::id()));
-        std::env::set_var("FOLIO_CONFIG_DIR", &dir);
+        let _config = ConfigDir::set(&dir);
 
         assert!(take(unsafe { folio_app_listen(None) }).get("error").is_some());
         assert_eq!(take(unsafe { folio_app_listen(Some(pong)) }), json!({}));
@@ -765,16 +779,13 @@ mod tests {
 
         folio_app_stop();
         assert_eq!(crate::live::request("state", json!({})), Err(crate::live::LiveError::NotRunning));
-        std::env::remove_var("FOLIO_CONFIG_DIR");
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]
     fn connecting_claude_reports_what_it_changed() {
-        let _guard = crate::set::TEST_ENV.lock().unwrap_or_else(|e| e.into_inner());
-        let dir = std::env::temp_dir().join(format!("folio-ffi-claude-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let config = dir.join("claude_desktop_config.json");
+        // Holds the environment, which this test has too.
+        let _config = ConfigDir::set(&temp_dir("ffi-config"));
+        let config = temp_dir("ffi-claude").join("claude_desktop_config.json");
         std::env::set_var("FOLIO_CLAUDE_CONFIG", &config);
 
         let exe = CString::new("/Applications/Folio.app/Contents/MacOS/Folio").unwrap();
@@ -787,7 +798,6 @@ mod tests {
         assert!(take(unsafe { folio_mcp_connect(chatgpt.as_ptr(), exe.as_ptr()) }).get("error").is_some());
 
         std::env::remove_var("FOLIO_CLAUDE_CONFIG");
-        std::fs::remove_dir_all(&dir).ok();
     }
 
     #[test]

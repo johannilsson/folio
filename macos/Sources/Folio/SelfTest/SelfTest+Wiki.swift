@@ -664,13 +664,15 @@ extension SelfTest {
         }
         let menuItem = NSApp.mainMenu?.items.compactMap(\.submenu).flatMap(\.items)
             .first(where: { $0.action == #selector(SetWindowController.toggleOpenPane(_:)) })
-        await check("View has Toggle Open Items with ⇧⌘O") {
-            menuItem?.keyEquivalent == "o" && menuItem?.keyEquivalentModifierMask == [.command, .shift]
+        await check("View has Show Open Items with ⇧⌘O") {
+            guard let menuItem, win.validateMenuItem(menuItem) else { return false }
+            return menuItem.title == "Show Open Items" && menuItem.keyEquivalent == "o" && menuItem.keyEquivalentModifierMask == [.command, .shift]
         }
         win.window?.makeKeyAndOrderFront(nil)
         NSApp.sendAction(#selector(SetWindowController.toggleOpenPane(_:)), to: nil, from: nil)
-        await check("the menu's action opens the pane in the key set window") {
+        await check("the menu's action opens the pane in the key set window, and the item then reads Hide Open Items") {
             await self.until { win.openPaneOn && !pane.isHidden && abs(pane.frame.width - OpenPaneView.width) < 0.5 }
+                && menuItem.map { win.validateMenuItem($0) && $0.title == "Hide Open Items" } == true
         }
         if !win.commentsOn { win.toggleComments(nil) }
         await check("the editor narrows to make room, and the comments pane is open beside it") {

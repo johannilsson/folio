@@ -4,7 +4,7 @@ Folio is also an MCP server, built into the app, for Claude Desktop, Codex and o
 
 ## Allowing access
 
-**MCP clients get in only once you allow it.** **Folio ▸ Allow MCP Clients** (or the box at the top of Connect to MCP Clients…) is off until you turn it on, and you can turn it off again at any time.
+**MCP clients get in only once you allow it.** **Allow MCP Clients**, at the top of **Folio ▸ Settings… ▸ Agents**, is off until you turn it on, and you can turn it off again at any time.
 
 - The choice is kept in `<config>/mcp.json` (`allowed`).
 - While it is off, a client that was set up still starts the server, but:
@@ -16,7 +16,7 @@ Folio is also an MCP server, built into the app, for Claude Desktop, Codex and o
 
 ## Connecting a client
 
-**Folio ▸ Connect to MCP Clients…** connects clients, none ahead of the others.
+The **Connect** part of **Folio ▸ Settings… ▸ Agents** connects clients, none ahead of the others.
 
 1. Pick the client: Claude Code, Claude Desktop, Codex, Cursor, or another MCP client.
 2. Folio shows what to run or paste, with this app's path in it. Copy puts it on the pasteboard.
@@ -28,7 +28,7 @@ Folio is also an MCP server, built into the app, for Claude Desktop, Codex and o
 - Restart the client afterwards.
 - Do it again after moving the app: it updates the path.
 
-Behind this window are functions in `src/mcp.rs` that the app calls through libfolio: `client_snippets` (what each client needs) and `connect_claude` / `connect_codex` (Add for Me). They are not MCP tools.
+Behind this tab are functions in `src/mcp.rs` that the app calls through libfolio: `client_snippets` (what each client needs) and `connect_claude` / `connect_codex` (Add for Me). They are not MCP tools.
 
 ## Tools
 
@@ -65,6 +65,7 @@ Tools only take absolute paths to markdown files.
 ## Adding a tool
 
 - A tool lives in `src/mcp.rs`.
+- Read its arguments with `text_arg`, `string_arg`, `flag_arg` and `list_arg`. They refuse an argument of the wrong type: a `dry_run` of `"yes"` must not pass for no dry run. `null` is the same as leaving it out.
 - A question to the app lives in `src/mcp.rs`, `AppServer.swift` and this page.
 - `SelfTest+MCP.swift` runs the app's binary with `--mcp` over pipes, as Claude Desktop does.
 
@@ -100,4 +101,4 @@ The link is one line of JSON each way:
 | `{"op": "state"}` | `{"ok": {"windows": [...]}}`. Per window: `front`, `file`, `sidecar`, `set`, `mode`, `pending`, `focused`. |
 | `{"op": "reveal", "file": ..., "id": ...}` | `{"ok": {"opened": bool}}` |
 
-A failure is `{"error": "..."}`. Change `AppServer.swift` and `src/mcp.rs` together.
+A failure is `{"error": "..."}`. An answer with neither `ok` nor `error`, or without a field a tool needs, is an error for the assistant. Change `AppServer.swift` and `src/mcp.rs` together.

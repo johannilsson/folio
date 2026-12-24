@@ -31,6 +31,16 @@ function collect(group, path, inherited, out) {
 }
 const tokens = collect(source.color, [], undefined, [])
 
+// The themes, in their order (the first is the default): { id, name, description, tokens }. Every
+// theme has the tokens the first has, in its order, as Theme's fields in FolioKit/Theme.swift.
+const themes = Object.entries(source.theme).filter(([id]) => !id.startsWith('$')).map(([id, node]) => ({
+  id, name: id[0].toUpperCase() + id.slice(1), description: node.$description, tokens: collect(node, [], undefined, []),
+}))
+for (const theme of themes) {
+  const names = theme.tokens.map(t => t.name).join(), first = themes[0].tokens.map(t => t.name).join()
+  if (names !== first) { console.error(`design/tokens.json: theme ${theme.id} needs the tokens of ${themes[0].id}, in its order`); process.exit(1) }
+}
+
 const swiftHex = value => `0x${value.slice(1).toUpperCase()}`
 const swift = `${header}
 import AppKit
@@ -40,7 +50,16 @@ public enum Tokens {
 ${tokens.map(t => `${t.description ? `    /// ${t.description}\n` : ''}    public static let ${t.name} = ${
   t.light === t.dark ? `color(${swiftHex(t.light)})` : `pair(${swiftHex(t.light)}, ${swiftHex(t.dark)})`}`).join('\n')}
 
-    private static func color(_ hex: UInt32) -> NSColor {
+    /// ${source.theme.$description} The first is the default.
+    public static let themes: [Theme] = [
+${themes.map(theme => `        // ${theme.description}
+        Theme(
+            id: "${theme.id}", name: "${theme.name}",
+${theme.tokens.map(t => `            ${t.name}: .init(${swiftHex(t.light)}, ${swiftHex(t.dark)})`).join(',\n')}
+        ),`).join('\n')}
+    ]
+
+    static func color(_ hex: UInt32) -> NSColor {
         NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
     }
 
@@ -53,11 +72,17 @@ ${tokens.map(t => `${t.description ? `    /// ${t.description}\n` : ''}    publi
 `
 
 const ts = `${header}
-// Folio's own colours, for the light and the dark look.
-${['light', 'dark'].map(mode => `export const ${mode} = {
-${tokens.map(t => `  ${t.name}: '${t[mode]}',`).join('\n')}
+// Folio's themes, each for the light and the dark look. The first is the default.
+export const themes = {
+${themes.map(theme => `  ${theme.id}: {
+${['light', 'dark'].map(mode => `    ${mode}: {
+${theme.tokens.map(t => `      ${t.name}: '${t[mode]}',`).join('\n')}
+    },`).join('\n')}
+  },`).join('\n')}
 } as const
-`).join('\n')}`
+
+export type ThemeID = keyof typeof themes
+`
 
 const outputs = { 'macos/Sources/FolioKit/Tokens.swift': swift, 'frontend/src/tokens.ts': ts }
 const check = process.argv.includes('--check')

@@ -18,7 +18,7 @@ enum AppConfig {
     static var selfTest = false
     /// `--only <areas>` with `--self-test`: the comma-separated `SelfTest.Area` names to run. Nil runs all.
     static var selfTestOnly: String?
-    /// How PlantUML diagrams are drawn (Folio ▸ Settings…), kept in the defaults: `PlantUML` (off, command
+    /// How PlantUML diagrams are drawn (Settings ▸ Diagrams), kept in the defaults: `PlantUML` (off, command
     /// or server), `PlantUMLCommand` and `PlantUMLServer`. `-PlantUMLCommand …` on the command line works too.
     static var plantuml: PlantUMLSettings {
         get {
@@ -40,12 +40,26 @@ enum AppConfig {
         }
     }
     static var renderPlantUML: Bool { plantuml.renderer != nil }
-    /// With the comments pane closed, every card sits in the text under its row (View ▸ Comments Inline)
+    /// With the comments pane closed, every card sits in the text under its row (View ▸ Comments Inline, or Settings ▸ General)
     /// rather than only the focused one floating beside it. One choice for every window, kept across launches.
     static var commentsInline: Bool {
         get { UserDefaults.standard.bool(forKey: "CommentsInline") }
         set { UserDefaults.standard.set(newValue, forKey: "CommentsInline") }
     }
+    /// The colours of the text, cards, diagrams and code (Folio ▸ Settings…), kept in the defaults as `Theme`:
+    /// one for every window, kept across launches. `-Theme sepia` on the command line works too.
+    static var theme: Theme {
+        get { Theme.named(UserDefaults.standard.string(forKey: "Theme")) }
+        set { UserDefaults.standard.set(newValue.id, forKey: "Theme") }
+    }
+    /// How large the document's text is drawn (View ▸ Bigger Text…), kept in the defaults as `TextZoom`:
+    /// one for every window, kept across launches. Always one of `TextZoom.levels`.
+    static var textZoom: CGFloat {
+        get { TextZoom.level(CGFloat(UserDefaults.standard.double(forKey: "TextZoom"))) }
+        set { UserDefaults.standard.set(Double(TextZoom.level(newValue)), forKey: "TextZoom") }
+    }
+    /// `shade` of the theme, for the look it is drawn in, and of the new theme when drawn again after it changes.
+    static func color(_ shade: KeyPath<Theme, Theme.Shade>) -> NSColor { Theme.color(shade) { AppConfig.theme } }
     /// `--set <name>`, `--screenshot <png>` and `--appearance light|dark`: see Screenshot.swift.
     static var openSet: String?
     static var screenshot: String?

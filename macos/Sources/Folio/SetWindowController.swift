@@ -581,6 +581,21 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
     }
 
     /// The file's name, and where else the same file is in the set (another branch or worktree).
+    /// The palette offers the set's files, the wiki's pages with them, but the one on screen.
+    override var paletteFiles: [Palette.Item] {
+        workspace.entries.filter { $0.document.id != currentID }.map { entry in
+            let folder = (entry.name as NSString).deletingLastPathComponent
+            return Palette.Item(kind: .file, id: "set:" + entry.document.id, title: (entry.name as NSString).lastPathComponent,
+                                searched: entry.name, detail: folder.isEmpty ? entry.group : folder + " · " + entry.group)
+        }
+    }
+
+    /// A file of the set opens here, as a click in the sidebar does.
+    override func openPaletteFile(_ id: String) {
+        guard id.hasPrefix("set:") else { return super.openPaletteFile(id) }
+        sidebar.choose(String(id.dropFirst(4)))
+    }
+
     private func subtitle(of entry: Workspace.Entry) -> String {
         SidebarTree.subtitle(
             name: entry.name, checkout: entry.checkout,
@@ -694,6 +709,10 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
         if item.action == #selector(removeFromSet(_:)) {
             guard let id = sidebar.selectedID else { return false }
             return workspace.entries.count > 1 && workspace.entries.first { $0.document.id == id }?.inFolder == false
+        }
+        if item.action == #selector(toggleOpenPane(_:)) {
+            item.title = MenuTitles.pane("Open Items", shown: openPaneOn)
+            return true
         }
         if item.action == #selector(goBack(_:)) { return history.canGoBack }
         if item.action == #selector(goForward(_:)) { return history.canGoForward }

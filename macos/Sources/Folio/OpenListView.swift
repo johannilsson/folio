@@ -58,11 +58,11 @@ private final class OpenItemRowView: NSView {
             PassthroughLabel(AnnotationStyle.markdown($0, font: .systemFont(ofSize: 12), color: .secondaryLabelColor))
         }
         place = PassthroughLabel(NSAttributedString(string: "\(entry.page):\(item.line)", attributes: [
-            .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.controlAccentColor,
+            .font: NSFont.systemFont(ofSize: 11), .foregroundColor: AnnotationStyle.accent,
         ]))
         address = item.url.map {
             PassthroughLabel(NSAttributedString(string: OpenList.shortAddress($0), attributes: [
-                .font: NSFont.systemFont(ofSize: 11), .foregroundColor: NSColor.controlAccentColor,
+                .font: NSFont.systemFont(ofSize: 11), .foregroundColor: AnnotationStyle.accent,
             ]))
         }
         chip = item.folio.flatMap { URL(string: $0) }.flatMap(FolioLink.init).map { link in
@@ -330,6 +330,7 @@ final class OpenPaneView: NSView {
         tabs.font = NSFont.systemFont(ofSize: NSFont.smallSystemFontSize)
         tabs.segmentDistribution = .fillEqually
         tabs.selectedSegment = 0
+        tabs.selectedSegmentBezelColor = AnnotationStyle.accent
         tabs.target = self
         tabs.action = #selector(tabChanged)
         tabs.setAccessibilityLabel("Show")
@@ -366,11 +367,11 @@ final class OpenPaneView: NSView {
     private func styleFilter() {
         let on = scope == .file
         filter.state = on ? .on : .off
-        filter.contentTintColor = on ? .controlAccentColor : .secondaryLabelColor
+        filter.contentTintColor = on ? AnnotationStyle.accent : .secondaryLabelColor
         filter.image = NSImage(systemSymbolName: on ? "line.3.horizontal.decrease.circle.fill" : "line.3.horizontal.decrease.circle",
                                accessibilityDescription: nil)
         filter.attributedTitle = NSAttributedString(string: "This file", attributes: [
-            .font: NSFont.systemFont(ofSize: 11), .foregroundColor: on ? NSColor.controlAccentColor : NSColor.secondaryLabelColor,
+            .font: NSFont.systemFont(ofSize: 11), .foregroundColor: on ? AnnotationStyle.accent : NSColor.secondaryLabelColor,
         ])
     }
 
@@ -542,9 +543,9 @@ final class OpenPaneView: NSView {
         empty.frame.origin = NSPoint(x: inset, y: below + 6)
     }
 
-    // The split view draws the divider beside it.
+    // The split view draws the divider beside it. The theme's paper, as behind the text, so its rows sit on it as cards.
     override func draw(_ dirtyRect: NSRect) {
-        NSColor.windowBackgroundColor.setFill()
+        AppConfig.color(\.background).setFill()
         bounds.fill()
         // The hairline over the filter bar.
         if tab == .open {

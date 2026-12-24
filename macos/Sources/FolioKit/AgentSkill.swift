@@ -1,7 +1,7 @@
 import Foundation
 
 /// Whether the Folio agent skill is in the skills folders of the agents found (libfolio decides which and
-/// compares the copies), and what the welcome card and the menu say about it.
+/// compares the copies), and what the welcome card and Settings say about it.
 public struct SkillStatus: Equatable {
     public enum State: String, Equatable {
         case missing, outdated, current
@@ -62,12 +62,12 @@ public struct SkillStatus: Equatable {
         }
     }
 
-    /// Folio ▸ Install Agent Skill…, whatever the state: it installs what is missing and replaces what is old.
-    public var menuTitle: String {
+    /// The button in Settings ▸ Agents, whatever the state: it installs what is missing and replaces what is old.
+    public var actionTitle: String {
         switch state {
-        case .missing: "Install Agent Skill…"
-        case .outdated: "Update Agent Skill…"
-        case .current: "Reinstall Agent Skill…"
+        case .missing: "Install"
+        case .outdated: "Update"
+        case .current: "Reinstall"
         }
     }
 }
