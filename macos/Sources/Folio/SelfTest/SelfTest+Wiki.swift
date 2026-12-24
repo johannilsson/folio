@@ -573,6 +573,23 @@ extension SelfTest {
             await self.until { win.window?.subtitle == "other.md" }
         }
 
+        // In the source, what is typed is saved before the tick. When that has to ask, nothing is ticked.
+        let editor = win.scrollHost.source
+        let compare = win.openEntries.first { $0.page == "other.md" }
+        win.toggleSource(nil)
+        _ = await until { win.sourceOn && editor.textView.string.contains("Compare options") }
+        editor.textView.insertText("Typed.", replacementRange: NSRange(location: (editor.textView.string as NSString).length, length: 0))
+        let agentsText = "- [ ] Compare options #investigate\n\nWritten by an agent.\n"
+        write("other.md", agentsText)
+        if let compare { win.tickOpenItem(compare) }
+        await check("ticking an item with typing that cannot be saved asks which to keep, and ticks nothing") {
+            await self.until(seconds: 3) { win.window?.attachedSheet != nil } && compare != nil && disk("other.md") == agentsText
+        }
+        pressSheetButton("Use the File", in: win)
+        _ = await until { win.window?.attachedSheet == nil && editor.textView.string == agentsText }
+        win.toggleSource(nil)
+        _ = await until { !win.sourceOn }
+
         // Files change underneath: the items follow without a reload.
         write("other.md", "- [ ] Compare options #investigate\n- [ ] Ask Anna about key rotation #waiting\n")
         await check("an item added to a file is open within a moment") {
