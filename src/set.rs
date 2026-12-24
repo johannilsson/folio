@@ -2,7 +2,7 @@
 
 use crate::file;
 use crate::location::{canonical, detect_root, folio_path_in, repo_identity};
-use crate::wiki::{default_tags, OpenTag, COLORS};
+use crate::wiki::{default_tags, tag_name, OpenTag, COLORS};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 
@@ -444,7 +444,7 @@ pub fn change_tags(name: &str, add: &[String], remove: &[String]) -> anyhow::Res
         color: Option<String>,
     }
     fn clean(tag: &str) -> anyhow::Result<String> {
-        let tag = tag.trim().trim_start_matches('#').to_lowercase();
+        let tag = tag_name(tag);
         if tag.is_empty() || !tag.chars().all(|c| c.is_alphanumeric() || c == '-' || c == '_') {
             anyhow::bail!("invalid tag '{tag}': use letters, digits, '-' and '_'");
         }

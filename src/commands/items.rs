@@ -4,7 +4,7 @@ use super::{printable_line, Format};
 use crate::file;
 use crate::location::canonical;
 use crate::set;
-use crate::wiki::{default_tag_names, open_items, OpenItem};
+use crate::wiki::{default_tag_names, open_items, tag_name, OpenItem};
 use serde::Serialize;
 use std::path::PathBuf;
 
@@ -34,21 +34,29 @@ pub(crate) fn files(files: &[PathBuf], set_name: Option<&str>) -> anyhow::Result
     Ok(all)
 }
 
-/// The open items (`#investigate`, `#waiting`, `#replied`) of some files, or of a set.
+/// The open items (`#investigate`, `#waiting`, `#replied`) of some files, or of a set. `tag` keeps only the items
+/// with that tag (a `#` and case are ignored).
 ///
 /// # Errors
 ///
-/// When the set or one of the files cannot be read.
+/// When the set or one of the files cannot be read, or `tag` is not one of the open tags.
 pub fn find(named: &[PathBuf], set_name: Option<&str>, tag: Option<&str>) -> anyhow::Result<Vec<Found>> {
     let mut found = Vec::new();
     let tags: Vec<String> = match set_name {
         Some(name) => set::load(name)?.open_tags().into_iter().map(|t| t.name).collect(),
         None => default_tag_names(),
     };
+    let tag = tag.map(tag_name);
+    if let Some(unknown) = tag.as_ref().filter(|t| !tags.contains(t)) {
+        anyhow::bail!("unknown tag '{}': use one of {}", unknown, tags.join(", "));
+    }
     for file in files(named, set_name)? {
         let text = file::read(&file)?;
         found.extend(
-            open_items(&text, &tags).into_iter().filter(|i| tag.is_none_or(|t| i.tag == t)).map(|item| Found { file: file.clone(), item }),
+            open_items(&text, &tags)
+                .into_iter()
+                .filter(|i| tag.as_ref().is_none_or(|t| i.tag == *t))
+                .map(|item| Found { file: file.clone(), item }),
         );
     }
     Ok(found)
@@ -116,6 +124,11 @@ mod tests {
         assert_eq!(files(&[tmp.join("spec.md")], Some("s")).unwrap().len(), 3);
         let tags: Vec<_> = find(&[], Some("s"), None).unwrap().into_iter().map(|f| f.item.tag).collect();
         assert_eq!(tags, ["waiting", "investigate", "replied"]);
+        // A tag is matched as `folio set tags` takes one, and one that is not an open tag is refused
+        // instead of matching nothing.
+        assert_eq!(find(&[], Some("s"), Some("#Waiting")).unwrap().len(), 1);
+        assert!(find(&[], Some("s"), Some("nope")).is_err());
+        assert!(find(&[tmp.join("spec.md")], None, Some("nope")).is_err());
     }
 
     #[test]

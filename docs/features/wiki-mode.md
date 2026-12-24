@@ -187,6 +187,8 @@ every wiki page about it, and from a wiki page to the document, without an annot
   through libfolio (the disk is the truth: an item that moved is not ticked, the list reads the
   file again instead). The count and the list follow the files without a reload.
 - `folio items <file>… | --set <name> [--tag <tag>] [--json]` prints the same items for the agent.
+  `--tag` takes a tag as `folio set tags` does (a `#` and case are ignored); one that is not an open
+  tag is refused instead of matching nothing.
 - An item with a Folio link to an annotation also shows on that annotation's card, under **Open**,
   with its box (ticking it there writes the file as in the list); a card not in focus counts them
   with the references ("1 reference · 1 open"). Only links to an annotation count, not links to a

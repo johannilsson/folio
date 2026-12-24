@@ -51,6 +51,12 @@ impl OpenTag {
     }
 }
 
+/// The name of a tag as a person or an agent types it: a `#` and case are ignored.
+#[must_use]
+pub fn tag_name(typed: &str) -> String {
+    typed.trim().trim_start_matches('#').to_lowercase()
+}
+
 /// The tags a new set starts with: an answer to read, a question waiting, something to look into.
 #[must_use]
 pub fn default_tags() -> Vec<OpenTag> {
