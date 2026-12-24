@@ -20,7 +20,7 @@ struct ChangeExplanations {
         let edits: [Annotation] = suggestions.compactMap { annotation in
             guard let edit = annotation.acceptedEdit else { return nil }
             var item = annotation
-            item.target = edit.text
+            item.target = edit.target
             return item
         }
         if !edits.isEmpty {
@@ -43,7 +43,8 @@ struct ChangeExplanations {
     func state(of run: PreviewChanges.Run, in markdown: String) -> ChangeAnchor.State {
         switch run.state {
         case .unreviewed: return .unreviewed
-        case .accepted(let edit): return .accepted(by: edit < accepted.count ? accepted[edit].annotation.author : "an agent")
+        case .accepted(let edit):
+            return .accepted(by: edit < accepted.count ? accepted[edit].annotation.author : "an agent")
         case .reviewed: return .reviewed(mark: markID(of: run, in: markdown))
         }
     }

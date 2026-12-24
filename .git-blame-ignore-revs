@@ -2,3 +2,9 @@
 
 # Format the Rust code with rustfmt, on a pinned toolchain
 7e32b4845e5ed42518aaf0f1856634f925ff52e5
+
+# Format the Swift code with swift-format
+e2d0eed115e90e6c77faa6265b9fdd82a75d91f0
+
+# Format the Swift code to 120 columns
+f23ff5c059e96f26130d874ef07832d9eadf4064

@@ -30,20 +30,22 @@ enum AppServer {
         Rust.appStop()
     }
 
-    /// Allow MCP Clients in Settings ▸ Agents: lets MCP clients in, or shuts them out again. The choice is kept in the config
-    /// folder, where the server reads it at every tool call; the app answers it only while it is on.
+    /// Allow MCP Clients in Settings ▸ Agents: lets MCP clients in, or shuts them out again. The choice is kept in the
+    /// config folder, where the server reads it at every tool call; the app answers it only while it is on.
     static func allow(_ on: Bool) throws {
         try Rust.setMCPAllowed(on)
         if on { start() } else { stop() }
     }
 
     private static func executable() throws -> String {
-        guard let path = Bundle.main.executablePath else { throw RustError(description: "cannot find the app's executable") }
+        guard let path = Bundle.main.executablePath else {
+            throw RustError(description: "cannot find the app's executable")
+        }
         return path
     }
 
     /// Add for Me in Settings ▸ Agents: lets that tool start this app's MCP server.
-    static func connect(client: String) throws -> (config: String, change: String) {
+    static func connect(client: String) throws -> Rust.Connection {
         try Rust.connectMCP(client: client, executable: executable())
     }
 
@@ -56,7 +58,8 @@ enum AppServer {
 
     fileprivate static func answer(_ text: String) -> String {
         guard let request = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any],
-              let op = request["op"] as? String else { return reply(error: "not a request") }
+            let op = request["op"] as? String
+        else { return reply(error: "not a request") }
         switch op {
         case "state":
             return reply(ok: state())
@@ -77,7 +80,9 @@ enum AppServer {
     }
 
     private static func json(_ object: [String: Any]) -> String {
-        guard let data = try? JSONSerialization.data(withJSONObject: object) else { return #"{"error":"unencodable answer"}"# }
+        guard let data = try? JSONSerialization.data(withJSONObject: object) else {
+            return #"{"error":"unencodable answer"}"#
+        }
         return String(decoding: data, as: UTF8.self)
     }
 
@@ -97,20 +102,24 @@ enum AppServer {
     /// they clicked, or stepped to; `selection` is the text they have selected, if any.
     private static func state() -> [String: Any] {
         let current = front
-        return ["windows": editors.map { editor -> [String: Any] in
-            let document = editor.currentDocument
-            var window: [String: Any] = [
-                "front": editor === current,
-                "file": document.file.path,
-                "sidecar": document.sidecar.path,
-                "mode": editor.sourceOn ? "source" : "preview",
-                "pending": editor.pendingCount,
-            ]
-            if let set = editor as? SetWindowController { window["set"] = set.setName }
-            if let focused = editor.annotations.focusedID { window["focused"] = focused }
-            if let selection = editor.annotations.selection, !selection.target.isEmpty { window["selection"] = selectionState(selection) }
-            return window
-        }]
+        return [
+            "windows": editors.map { editor -> [String: Any] in
+                let document = editor.currentDocument
+                var window: [String: Any] = [
+                    "front": editor === current,
+                    "file": document.file.path,
+                    "sidecar": document.sidecar.path,
+                    "mode": editor.sourceOn ? "source" : "preview",
+                    "pending": editor.pendingCount,
+                ]
+                if let set = editor as? SetWindowController { window["set"] = set.setName }
+                if let focused = editor.annotations.focusedID { window["focused"] = focused }
+                if let selection = editor.annotations.selection, !selection.target.isEmpty {
+                    window["selection"] = selectionState(selection)
+                }
+                return window
+            }
+        ]
     }
 
     /// The selection as `annotate` takes it: `text` (cut at 4000 characters) and `context_before`, with the
@@ -137,7 +146,9 @@ enum AppServer {
 
         NSApp.activate(ignoringOtherApps: true)
         if let editor = editors.first(where: { $0.workspace.documents.contains(where: isWanted) }) {
-            if let set = editor as? SetWindowController, let document = editor.workspace.documents.first(where: isWanted) {
+            if let set = editor as? SetWindowController,
+                let document = editor.workspace.documents.first(where: isWanted)
+            {
                 set.openFile(document.id)
             }
             editor.showWindow(nil)
@@ -164,9 +175,9 @@ enum AppServer {
         }
     }
 
-    /// Follows a `folio://document`, `folio://annotation` or `folio://passage` link: the file it names in the open windows,
-    /// by repo, branch and path (never by folder: a worktree's folder comes and goes), else the file
-    /// where the link says it was. When the repo is open but the branch or file is not, it says so.
+    /// Follows a `folio://document`, `folio://annotation` or `folio://passage` link: the file it names in the open
+    /// windows, by repo, branch and path (never by folder: a worktree's folder comes and goes), else the file where the
+    /// link says it was. When the repo is open but the branch or file is not, it says so.
     static func open(_ link: FolioLink) {
         let places = openFiles()
         let resolution = link.resolve(among: places.map(\.candidate))
@@ -194,7 +205,12 @@ enum AppServer {
         for editor in editors {
             for entry in editor.workspace.entries {
                 guard let checkout = entry.checkout else { continue }
-                places.append((entry.document, FolioLink.Candidate(repo: checkout.repo, branch: checkout.branch, path: entry.name)))
+                places.append(
+                    (
+                        entry.document,
+                        FolioLink.Candidate(repo: checkout.repo, branch: checkout.branch, path: entry.name)
+                    )
+                )
             }
         }
         return places
@@ -212,7 +228,8 @@ enum AppServer {
             document = places[index].document
         case .unknown:
             guard let file = link.file, FileManager.default.fileExists(atPath: file),
-                  let found = try? Document(file: URL(fileURLWithPath: file)) else {
+                let found = try? Document(file: URL(fileURLWithPath: file))
+            else {
                 return FolioLink.message(for: resolution, repo: link.repo) ?? "That file isn't here"
             }
             document = found
@@ -221,7 +238,8 @@ enum AppServer {
         }
         guard let markdown = try? document.readFile() else { return "That file isn't here" }
         let sidecar = (try? document.readSidecar()) ?? Document.emptySidecar
-        return link.targetFound(markdown: markdown, sidecar: sidecar) ? nil : FolioLink.notFoundMessage(file: document.file.path)
+        return link.targetFound(markdown: markdown, sidecar: sidecar)
+            ? nil : FolioLink.notFoundMessage(file: document.file.path)
     }
 
     /// A file or its annotations changed: every window's links are checked again (one window's page can link

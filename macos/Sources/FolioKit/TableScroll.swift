@@ -10,7 +10,13 @@ public enum TableScroll {
 
     /// The offset that shows `x` (a place in the table, unscrolled) with `margin` beside it, moving as
     /// little as it can: the caret, typed or moved past the edge, stays in view.
-    public static func revealing(_ x: CGFloat, from offset: CGFloat, natural: CGFloat, visible: CGFloat, margin: CGFloat = 24) -> CGFloat {
+    public static func revealing(
+        _ x: CGFloat,
+        from offset: CGFloat,
+        natural: CGFloat,
+        visible: CGFloat,
+        margin: CGFloat = 24
+    ) -> CGFloat {
         var wanted = offset
         if x - offset < margin { wanted = x - margin }
         if x - offset > visible - margin { wanted = x - visible + margin }

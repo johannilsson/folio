@@ -77,12 +77,12 @@ public struct PlantUMLSettings: Equatable {
             return "Enter the address of a PlantUML server, such as https://plantuml.example.com/plantuml."
         case nil:
             return "PlantUML blocks show as code."
-        case .command(let words)?:
+        case .command(let words):
             guard let found = Self.locate(words[0], in: Self.searchPath(path), isExecutable: isExecutable) else {
                 return "\(words[0]) was not found. Install it with “brew install plantuml”, or enter the path to it."
             }
             return "Diagrams are drawn on this Mac by \(found)."
-        case .server(let url)?:
+        case .server(let url):
             guard let host = URL(string: url)?.host, url.hasPrefix("https://") || url.hasPrefix("http://") else {
                 return "The address starts with https:// or http://."
             }

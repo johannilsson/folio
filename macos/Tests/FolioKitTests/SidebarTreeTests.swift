@@ -1,68 +1,82 @@
-import Foundation
 import FolioKit
+import Foundation
 import Testing
 
 @Suite struct SidebarTreeTests {
     typealias Row = SidebarTree.Row
 
     @Test func filesInTheFolderHaveNoHeadings() {
-        #expect(SidebarTree.rows(["a.md", "b.md"]) == [
-            .file(index: 0, name: "a.md", depth: 0),
-            .file(index: 1, name: "b.md", depth: 0),
-        ])
+        #expect(
+            SidebarTree.rows(["a.md", "b.md"]) == [
+                .file(index: 0, name: "a.md", depth: 0),
+                .file(index: 1, name: "b.md", depth: 0),
+            ]
+        )
     }
 
     @Test func aSubfolderGetsAHeadingBeforeItsFirstFile() {
-        #expect(SidebarTree.rows(["a.md", "research/b.md", "research/c.md"]) == [
-            .file(index: 0, name: "a.md", depth: 0),
-            .folder(name: "research", path: "research", depth: 1, collapsed: false),
-            .file(index: 1, name: "b.md", depth: 1),
-            .file(index: 2, name: "c.md", depth: 1),
-        ])
+        #expect(
+            SidebarTree.rows(["a.md", "research/b.md", "research/c.md"]) == [
+                .file(index: 0, name: "a.md", depth: 0),
+                .folder(name: "research", path: "research", depth: 1, collapsed: false),
+                .file(index: 1, name: "b.md", depth: 1),
+                .file(index: 2, name: "c.md", depth: 1),
+            ]
+        )
     }
 
     @Test func nestedAndSiblingFoldersEachGetTheirHeadings() {
-        #expect(SidebarTree.rows(["archive/x.md", "research/z.md", "research/deep/y.md"]) == [
-            .folder(name: "archive", path: "archive", depth: 1, collapsed: false),
-            .file(index: 0, name: "x.md", depth: 1),
-            .folder(name: "research", path: "research", depth: 1, collapsed: false),
-            .file(index: 1, name: "z.md", depth: 1),
-            .folder(name: "deep", path: "research/deep", depth: 2, collapsed: false),
-            .file(index: 2, name: "y.md", depth: 2),
-        ])
+        #expect(
+            SidebarTree.rows(["archive/x.md", "research/z.md", "research/deep/y.md"]) == [
+                .folder(name: "archive", path: "archive", depth: 1, collapsed: false),
+                .file(index: 0, name: "x.md", depth: 1),
+                .folder(name: "research", path: "research", depth: 1, collapsed: false),
+                .file(index: 1, name: "z.md", depth: 1),
+                .folder(name: "deep", path: "research/deep", depth: 2, collapsed: false),
+                .file(index: 2, name: "y.md", depth: 2),
+            ]
+        )
     }
 
     @Test func aFolderWithOnlySubfoldersStillGetsItsHeading() {
-        #expect(SidebarTree.rows(["a/b/c.md"]) == [
-            .folder(name: "a", path: "a", depth: 1, collapsed: false),
-            .folder(name: "b", path: "a/b", depth: 2, collapsed: false),
-            .file(index: 0, name: "c.md", depth: 2),
-        ])
+        #expect(
+            SidebarTree.rows(["a/b/c.md"]) == [
+                .folder(name: "a", path: "a", depth: 1, collapsed: false),
+                .folder(name: "b", path: "a/b", depth: 2, collapsed: false),
+                .file(index: 0, name: "c.md", depth: 2),
+            ]
+        )
     }
 
     @Test func aFoldedFolderKeepsItsHeadingAndHidesItsFilesAndSubfolders() {
         let paths = ["a.md", "research/z.md", "research/deep/y.md", "todo/t.md"]
-        #expect(SidebarTree.rows(paths, collapsed: ["research"]) == [
-            .file(index: 0, name: "a.md", depth: 0),
-            .folder(name: "research", path: "research", depth: 1, collapsed: true),
-            .folder(name: "todo", path: "todo", depth: 1, collapsed: false),
-            .file(index: 3, name: "t.md", depth: 1),
-        ])
+        #expect(
+            SidebarTree.rows(paths, collapsed: ["research"]) == [
+                .file(index: 0, name: "a.md", depth: 0),
+                .folder(name: "research", path: "research", depth: 1, collapsed: true),
+                .folder(name: "todo", path: "todo", depth: 1, collapsed: false),
+                .file(index: 3, name: "t.md", depth: 1),
+            ]
+        )
     }
 
     @Test func foldingASubfolderLeavesItsParentsFilesShown() {
-        #expect(SidebarTree.rows(["research/z.md", "research/deep/y.md"], collapsed: ["research/deep"]) == [
-            .folder(name: "research", path: "research", depth: 1, collapsed: false),
-            .file(index: 0, name: "z.md", depth: 1),
-            .folder(name: "deep", path: "research/deep", depth: 2, collapsed: true),
-        ])
+        #expect(
+            SidebarTree.rows(["research/z.md", "research/deep/y.md"], collapsed: ["research/deep"]) == [
+                .folder(name: "research", path: "research", depth: 1, collapsed: false),
+                .file(index: 0, name: "z.md", depth: 1),
+                .folder(name: "deep", path: "research/deep", depth: 2, collapsed: true),
+            ]
+        )
     }
 
     @Test func aFolderWithOnlyAFoldedSubfolderShowsBothHeadings() {
-        #expect(SidebarTree.rows(["a/b/c.md", "a/b/d.md"], collapsed: ["a/b"]) == [
-            .folder(name: "a", path: "a", depth: 1, collapsed: false),
-            .folder(name: "b", path: "a/b", depth: 2, collapsed: true),
-        ])
+        #expect(
+            SidebarTree.rows(["a/b/c.md", "a/b/d.md"], collapsed: ["a/b"]) == [
+                .folder(name: "a", path: "a", depth: 1, collapsed: false),
+                .folder(name: "b", path: "a/b", depth: 2, collapsed: true),
+            ]
+        )
     }
 
     @Test func theFoldersAFileIsInOutermostFirst() {
@@ -102,7 +116,12 @@ import Testing
 
     @Test func aWorktreeSaysSoAndKeepsItsReposName() {
         let main = Checkout(root: "/work/payments-svc", repo: "payments-svc", branch: "main", worktree: false)
-        let linked = Checkout(root: "/work/payments-svc-logout", repo: "payments-svc", branch: "fix/logout", worktree: true)
+        let linked = Checkout(
+            root: "/work/payments-svc-logout",
+            repo: "payments-svc",
+            branch: "fix/logout",
+            worktree: true
+        )
         let titles = SidebarTree.headings([main, linked])
         #expect(titles["/work/payments-svc"] == "payments-svc · main")
         #expect(titles["/work/payments-svc-logout"] == "payments-svc · fix/logout · worktree")
@@ -131,9 +150,19 @@ import Testing
 
     @Test func theSubtitleNamesTheOtherBranchesTheSameFileIsOn() {
         let main = Checkout(root: "/work/payments-svc", repo: "payments-svc", branch: "main", worktree: false)
-        let linked = Checkout(root: "/work/payments-svc-logout", repo: "payments-svc", branch: "fix/logout", worktree: true)
-        let others = [(name: "docs/t.md", checkout: main), (name: "docs/t.md", checkout: linked), (name: "docs/api.md", checkout: linked)]
-        #expect(SidebarTree.subtitle(name: "docs/t.md", checkout: main, others: others) == "docs/t.md · also on fix/logout")
+        let linked = Checkout(
+            root: "/work/payments-svc-logout",
+            repo: "payments-svc",
+            branch: "fix/logout",
+            worktree: true
+        )
+        let others = [
+            (name: "docs/t.md", checkout: main), (name: "docs/t.md", checkout: linked),
+            (name: "docs/api.md", checkout: linked),
+        ]
+        #expect(
+            SidebarTree.subtitle(name: "docs/t.md", checkout: main, others: others) == "docs/t.md · also on fix/logout"
+        )
         #expect(SidebarTree.subtitle(name: "docs/api.md", checkout: linked, others: others) == "docs/api.md")
     }
 

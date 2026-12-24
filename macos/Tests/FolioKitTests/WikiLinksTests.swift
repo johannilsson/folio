@@ -1,5 +1,5 @@
-import Foundation
 import FolioKit
+import Foundation
 import Testing
 
 @Suite struct WikiLinksTests {
@@ -13,8 +13,14 @@ import Testing
 
     @Test func aHeadingAnAliasAndBoth() {
         #expect(links("[[requirements#R4]]") == [WikiLink(name: "requirements", heading: "R4")])
-        #expect(links("[[requirements|the requirements]]") == [WikiLink(name: "requirements", alias: "the requirements")])
-        #expect(links("[[research/rotation#Options|rotation]]") == [WikiLink(name: "research/rotation", heading: "Options", alias: "rotation")])
+        #expect(
+            links("[[requirements|the requirements]]") == [WikiLink(name: "requirements", alias: "the requirements")]
+        )
+        #expect(
+            links("[[research/rotation#Options|rotation]]") == [
+                WikiLink(name: "research/rotation", heading: "Options", alias: "rotation")
+            ]
+        )
     }
 
     @Test func severalLinksEachWithTheirPlace() {
@@ -50,7 +56,8 @@ import Testing
     }
 
     @Test func aLinkSurvivesItsUrl() {
-        for link in [WikiLink(name: "requirements"), WikiLink(name: "research/rotation options", heading: "R4 & more")] {
+        for link in [WikiLink(name: "requirements"), WikiLink(name: "research/rotation options", heading: "R4 & more")]
+        {
             #expect(WikiLink(url: link.url)?.name == link.name)
             #expect(WikiLink(url: link.url)?.heading == link.heading)
         }
@@ -60,7 +67,9 @@ import Testing
 
     // MARK: which file
 
-    let paths = ["index.md", "research/oauth.md", "research/deep/rotation-options.md", "rotation-options.md", "Requirements.md"]
+    let paths = [
+        "index.md", "research/oauth.md", "research/deep/rotation-options.md", "rotation-options.md", "Requirements.md",
+    ]
 
     @Test func aNameMeansTheFileWithoutItsExtension() {
         #expect(WikiLinks.resolve("index", among: paths) == 0)
@@ -81,7 +90,14 @@ import Testing
 
     @Test func ofSeveralTheShortestPathWins() {
         #expect(WikiLinks.resolve("rotation-options", among: paths) == 3)
-        #expect(WikiLinks.resolve("rotation-options", among: ["a/b/r.md", "c/r.md", "d/r.md"].map { $0.replacingOccurrences(of: "r.md", with: "rotation-options.md") }) == 1)
+        #expect(
+            WikiLinks.resolve(
+                "rotation-options",
+                among: ["a/b/r.md", "c/r.md", "d/r.md"].map {
+                    $0.replacingOccurrences(of: "r.md", with: "rotation-options.md")
+                }
+            ) == 1
+        )
     }
 
     @Test func aNameIsWholeSegmentsNotAnEndOfAWord() {

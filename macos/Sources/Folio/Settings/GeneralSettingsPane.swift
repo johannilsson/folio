@@ -18,9 +18,13 @@ final class GeneralSettingsPane: NSViewController {
         let grid = SettingsLayout.grid([
             [SettingsLayout.label("Theme:"), themePopup],
             [SettingsLayout.label("Comments:"), inlineBox],
-            [NSGridCell.emptyContentView, SettingsLayout.note(
-                "With the comments pane closed, every comment sits in the text under the line it is about, "
-                    + "instead of only the one in focus beside it. Also in View ▸ Comments Inline (⌥⌘I).")],
+            [
+                NSGridCell.emptyContentView,
+                SettingsLayout.note(
+                    "With the comments pane closed, every comment sits in the text under the line it is about, "
+                        + "instead of only the one in focus beside it. Also in View ▸ Comments Inline (⌥⌘I)."
+                ),
+            ],
         ])
         view = SettingsLayout.page(grid)
     }

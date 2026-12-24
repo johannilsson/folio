@@ -4,9 +4,15 @@ import AppKit
 /// round corners, no shadow.
 enum WindowPicture {
     static func write(_ window: NSWindow, to path: String) {
-        guard let image = CGWindowListCreateImage(
-                .null, .optionIncludingWindow, CGWindowID(window.windowNumber), [.boundsIgnoreFraming]),
-              let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:]) else { return }
+        guard
+            let image = CGWindowListCreateImage(
+                .null,
+                .optionIncludingWindow,
+                CGWindowID(window.windowNumber),
+                [.boundsIgnoreFraming]
+            ),
+            let png = NSBitmapImageRep(cgImage: image).representation(using: .png, properties: [:])
+        else { return }
         try? png.write(to: URL(fileURLWithPath: path))
     }
 }
