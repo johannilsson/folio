@@ -2,7 +2,7 @@ import AppKit
 import FolioKit
 import Testing
 
-@Suite struct PreviewTextTests {
+@Suite @MainActor struct PreviewTextTests {
     /// "A **bold** word" as the preview shows it, "A bold word": the bold marks are left out.
     let file = "A **bold** word" as NSString
     func bold() -> PreviewText {
@@ -20,7 +20,9 @@ import Testing
         let text = bold()
         let shown = (text.text.string as NSString).range(of: "bold word")
         #expect(text.sourceRange(forDisplay: shown) == file.range(of: "bold** word"))
-        #expect(text.displayRange(forSource: file.range(of: "bold")) == (text.text.string as NSString).range(of: "bold"))
+        #expect(
+            text.displayRange(forSource: file.range(of: "bold")) == (text.text.string as NSString).range(of: "bold")
+        )
     }
 
     @Test func theStartOfACellIsWhereItsTextStarts() {
@@ -82,11 +84,13 @@ import Testing
         #expect(text.sourceRange(forDisplay: NSRange(location: 4, length: 2)) == nil)
         let after = (text.text.string as NSString).range(of: "ld word")
         #expect(text.sourceRange(forDisplay: after) == file.range(of: "ld** word"))
-        #expect(text.displayRange(forSource: file.range(of: "word")) == (text.text.string as NSString).range(of: "word"))
+        #expect(
+            text.displayRange(forSource: file.range(of: "word")) == (text.text.string as NSString).range(of: "word")
+        )
     }
 }
 
-@Suite struct PreviewFrontmatterTests {
+@Suite @MainActor struct PreviewFrontmatterTests {
     let file = "---\ntitle: \"Hello\"\ntags:\n  - a\n  - b\n---\n# Heading\n"
 
     @Test func readsKeysAndValues() throws {

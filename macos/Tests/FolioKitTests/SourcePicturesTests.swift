@@ -1,9 +1,10 @@
-import Foundation
 import FolioKit
+import Foundation
 import Testing
 
 @Suite struct SourcePicturesTests {
-    let text = "# Title\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nSome words.\n\n![A jar](img/jar.png)\n\nThe end.\n"
+    let text =
+        "# Title\n\n```mermaid\nflowchart LR\n  A --> B\n```\n\nSome words.\n\n![A jar](img/jar.png)\n\nThe end.\n"
 
     @Test func aDiagramAndAnImageAreFound() throws {
         let found = SourcePictures.find(in: text)
@@ -36,7 +37,9 @@ import Testing
     @Test func theCaretOpensABlockOnlyInsideIt() throws {
         let found = SourcePictures.find(in: text)
         let diagram = try #require(found.first)
-        func opens(_ at: Int, _ length: Int = 0) -> Bool { SourcePictures.opens(diagram, selection: NSRange(location: at, length: length)) }
+        func opens(_ at: Int, _ length: Int = 0) -> Bool {
+            SourcePictures.opens(diagram, selection: NSRange(location: at, length: length))
+        }
         #expect(!opens(diagram.range.location - 1))
         #expect(opens(diagram.range.location))
         #expect(opens(diagram.range.upperBound - 1))
@@ -72,18 +75,42 @@ import Testing
     }
 
     @Test func aPictureIsItsOwnSizeUnlessTheTextIsNarrower() {
-        let small = SourcePictures.Fit(image: CGSize(width: 200, height: 100), diagram: true, captioned: false, width: 600, zoom: 1)
+        let small = SourcePictures.Fit(
+            image: CGSize(width: 200, height: 100),
+            diagram: true,
+            captioned: false,
+            width: 600,
+            zoom: 1
+        )
         #expect(small.size == CGSize(width: 200, height: 100))
         #expect(small.slot == 132)
-        let wide = SourcePictures.Fit(image: CGSize(width: 800, height: 400), diagram: false, captioned: true, width: 400, zoom: 1)
+        let wide = SourcePictures.Fit(
+            image: CGSize(width: 800, height: 400),
+            diagram: false,
+            captioned: true,
+            width: 400,
+            zoom: 1
+        )
         #expect(wide.size == CGSize(width: 400, height: 200))
         #expect(wide.slot == 230)
-        let zoomed = SourcePictures.Fit(image: CGSize(width: 200, height: 100), diagram: false, captioned: false, width: 600, zoom: 1.5)
+        let zoomed = SourcePictures.Fit(
+            image: CGSize(width: 200, height: 100),
+            diagram: false,
+            captioned: false,
+            width: 600,
+            zoom: 1.5
+        )
         #expect(zoomed.size == CGSize(width: 300, height: 150))
     }
 
     @Test func theRoomHasAtLeastTheLineNumbersHeight() {
-        let tiny = SourcePictures.Fit(image: CGSize(width: 20, height: 10), diagram: false, captioned: false, width: 600, zoom: 1)
+        let tiny = SourcePictures.Fit(
+            image: CGSize(width: 20, height: 10),
+            diagram: false,
+            captioned: false,
+            width: 600,
+            zoom: 1
+        )
         #expect(tiny.slot == SourcePictures.Fit.least)
     }
 }

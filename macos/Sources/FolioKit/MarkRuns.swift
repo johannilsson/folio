@@ -52,7 +52,10 @@ public enum MarkRuns {
         var result: [NSRange] = []
         for range in ranges.filter({ $0.length > 0 }).sorted(by: { $0.location < $1.location }) {
             if let last = result.last, range.location <= last.upperBound {
-                result[result.count - 1] = NSRange(location: last.location, length: max(last.upperBound, range.upperBound) - last.location)
+                result[result.count - 1] = NSRange(
+                    location: last.location,
+                    length: max(last.upperBound, range.upperBound) - last.location
+                )
             } else {
                 result.append(range)
             }

@@ -13,7 +13,8 @@ public enum Tokens {
     public static let themes: [Theme] = [
         // Folio's own: white paper and purple diagrams.
         Theme(
-            id: "folio", name: "Folio",
+            id: "folio",
+            name: "Folio",
             background: .init(0xFFFFFF, 0x1A1A1A),
             card: .init(0xF6F6F5, 0x252525),
             float: .init(0xFFFFFF, 0x2E2E2E),
@@ -35,7 +36,8 @@ public enum Tokens {
         ),
         // Warm paper, for long reading.
         Theme(
-            id: "sepia", name: "Sepia",
+            id: "sepia",
+            name: "Sepia",
             background: .init(0xF1E6CF, 0x2A2520),
             card: .init(0xE6D8BB, 0x342E27),
             float: .init(0xF8F1E3, 0x3B342C),
@@ -57,7 +59,8 @@ public enum Tokens {
         ),
         // Ethan Schoonover's Solarized palette.
         Theme(
-            id: "solarized", name: "Solarized",
+            id: "solarized",
+            name: "Solarized",
             background: .init(0xFDF6E3, 0x002B36),
             card: .init(0xEEE8D5, 0x073642),
             float: .init(0xFDF6E3, 0x0A3D4A),
@@ -79,7 +82,8 @@ public enum Tokens {
         ),
         // Cool arctic blues, after the Nord palette.
         Theme(
-            id: "nord", name: "Nord",
+            id: "nord",
+            name: "Nord",
             background: .init(0xECEFF4, 0x2E3440),
             card: .init(0xE5E9F0, 0x3B4252),
             float: .init(0xF4F6F9, 0x434C5E),
@@ -102,7 +106,12 @@ public enum Tokens {
     ]
 
     static func color(_ hex: UInt32) -> NSColor {
-        NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        NSColor(
+            srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
+            green: CGFloat((hex >> 8) & 0xFF) / 255,
+            blue: CGFloat(hex & 0xFF) / 255,
+            alpha: 1
+        )
     }
 
     private static func pair(_ light: UInt32, _ dark: UInt32) -> NSColor {

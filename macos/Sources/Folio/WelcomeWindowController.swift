@@ -24,8 +24,12 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
 
     init(app: AppDelegate) {
         self.app = app
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 760, height: 520),
-                              styleMask: [.titled, .closable, .fullSizeContentView], backing: .buffered, defer: false)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: 760, height: 520),
+            styleMask: [.titled, .closable, .fullSizeContentView],
+            backing: .buffered,
+            defer: false
+        )
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.title = "Welcome to Folio"
@@ -38,6 +42,7 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         build()
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     /// Brings the window forward with the lists as they are now, the first item selected.
@@ -64,18 +69,34 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         let icon = NSImageView(image: NSApp.applicationIconImage)
         icon.imageScaling = .scaleProportionallyUpOrDown
         icon.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([icon.widthAnchor.constraint(equalToConstant: 128), icon.heightAnchor.constraint(equalToConstant: 128)])
+        NSLayoutConstraint.activate([
+            icon.widthAnchor.constraint(equalToConstant: 128), icon.heightAnchor.constraint(equalToConstant: 128),
+        ])
 
         let name = NSTextField(labelWithString: "Folio")
         name.font = .systemFont(ofSize: 34, weight: .semibold)
-        let version = NSTextField(labelWithString: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String).map { "Version \($0)" } ?? "")
+        let version = NSTextField(
+            labelWithString: (Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String).map {
+                "Version \($0)"
+            } ?? ""
+        )
         version.font = .systemFont(ofSize: 13)
         version.textColor = .secondaryLabelColor
         version.isHidden = version.stringValue.isEmpty
 
-        let openFile = WelcomeActionButton(title: "Open File…", symbol: "doc.text", target: self, action: #selector(openFile(_:)))
+        let openFile = WelcomeActionButton(
+            title: "Open File…",
+            symbol: "doc.text",
+            target: self,
+            action: #selector(openFile(_:))
+        )
         openFile.setAccessibilityIdentifier("welcome-open")
-        let newSet = WelcomeActionButton(title: "New Set…", symbol: "rectangle.stack.badge.plus", target: self, action: #selector(newSet(_:)))
+        let newSet = WelcomeActionButton(
+            title: "New Set…",
+            symbol: "rectangle.stack.badge.plus",
+            target: self,
+            action: #selector(newSet(_:))
+        )
         newSet.setAccessibilityIdentifier("welcome-new-set")
         let hint = NSTextField(labelWithString: "Or drop markdown files here")
         hint.font = .systemFont(ofSize: 11)
@@ -186,13 +207,18 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
     /// (right after installing, the card says Installed instead of vanishing).
     func showSkill(_ status: SkillStatus?, keep: Bool = false) {
         skill = status
-        guard let status else { skillCard.isHidden = true; return }
+        guard let status else {
+            skillCard.isHidden = true
+            return
+        }
         skillCard.isHidden = !status.needsAttention && !keep
         skillBadge.stringValue = status.badge ?? ""
         skillBadge.isHidden = status.badge == nil
         skillPitch.stringValue = status.pitch
         skillButton.title = status.buttonTitle
-        skillButton.image = status.needsAttention ? nil : NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: nil)
+        skillButton.image =
+            status.needsAttention
+            ? nil : NSImage(systemSymbolName: "checkmark.circle.fill", accessibilityDescription: nil)
         skillButton.imagePosition = .imageLeading
         skillButton.isEnabled = status.needsAttention
     }
@@ -271,13 +297,25 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
 
     /// Return opens the selection, as a double-click does.
     func pressReturn() {
-        table.keyDown(with: NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: 0,
-                                             windowNumber: window?.windowNumber ?? 0, context: nil, characters: "\r",
-                                             charactersIgnoringModifiers: "\r", isARepeat: false, keyCode: 36)!)
+        let event = NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: [],
+            timestamp: 0,
+            windowNumber: window?.windowNumber ?? 0,
+            context: nil,
+            characters: "\r",
+            charactersIgnoringModifiers: "\r",
+            isARepeat: false,
+            keyCode: 36
+        )
+        if let event { table.keyDown(with: event) }
     }
 
     func select(_ row: Row) {
-        if let index = rows.firstIndex(of: row) { table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false) }
+        if let index = rows.firstIndex(of: row) {
+            table.selectRowIndexes(IndexSet(integer: index), byExtendingSelection: false)
+        }
     }
 
     // MARK: NSTableViewDataSource / Delegate
@@ -305,17 +343,36 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
                 label.bottomAnchor.constraint(equalTo: cell.bottomAnchor, constant: -4),
             ])
         case .set(let name, let files):
-            fill(cell, icon: NSImage(systemSymbolName: "rectangle.stack", accessibilityDescription: "Set") ?? NSImage(),
-                 tinted: true, title: name, detail: files == 1 ? "1 file" : "\(files) files", tip: name)
+            fill(
+                cell,
+                icon: NSImage(systemSymbolName: "rectangle.stack", accessibilityDescription: "Set") ?? NSImage(),
+                tinted: true,
+                title: name,
+                detail: files == 1 ? "1 file" : "\(files) files",
+                tip: name
+            )
         case .file(let url):
             let folder = (url.deletingLastPathComponent().path as NSString).abbreviatingWithTildeInPath
-            fill(cell, icon: NSWorkspace.shared.icon(forFile: url.path), tinted: false,
-                 title: url.lastPathComponent, detail: folder, tip: url.path)
+            fill(
+                cell,
+                icon: NSWorkspace.shared.icon(forFile: url.path),
+                tinted: false,
+                title: url.lastPathComponent,
+                detail: folder,
+                tip: url.path
+            )
         }
         return cell
     }
 
-    private func fill(_ cell: NSTableCellView, icon image: NSImage, tinted: Bool, title: String, detail: String, tip: String) {
+    private func fill(
+        _ cell: NSTableCellView,
+        icon image: NSImage,
+        tinted: Bool,
+        title: String,
+        detail: String,
+        tip: String
+    ) {
         let icon = NSImageView(image: image)
         if tinted {
             icon.symbolConfiguration = NSImage.SymbolConfiguration(pointSize: 18, weight: .regular)
@@ -365,10 +422,15 @@ final class WelcomeWindowController: NSWindowController, NSTableViewDataSource, 
         finder.target = self
         finder.representedObject = url
         menu.addItem(.separator())
-        let remove = menu.addItem(withTitle: "Remove from Recents", action: #selector(removeClicked(_:)), keyEquivalent: "")
+        let remove = menu.addItem(
+            withTitle: "Remove from Recents",
+            action: #selector(removeClicked(_:)),
+            keyEquivalent: ""
+        )
         remove.target = self
         remove.representedObject = url
-        menu.addItem(withTitle: "Clear All Recents", action: #selector(clearClicked(_:)), keyEquivalent: "").target = self
+        menu.addItem(withTitle: "Clear All Recents", action: #selector(clearClicked(_:)), keyEquivalent: "").target =
+            self
     }
 
     @objc private func showInFinder(_ sender: NSMenuItem) {
@@ -451,7 +513,10 @@ private final class WelcomeActionButton: NSControl {
     }
 
     override func performClick(_ sender: Any?) { sendAction(action, to: target) }
-    override func accessibilityPerformPress() -> Bool { performClick(nil); return true }
+    override func accessibilityPerformPress() -> Bool {
+        performClick(nil)
+        return true
+    }
 }
 
 /// The window's content: takes dropped markdown files, outlined in the accent color while they hover.
@@ -468,6 +533,7 @@ final class WelcomeDropView: NSView {
         highlight.isHidden = true
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override func layout() {
@@ -482,7 +548,9 @@ final class WelcomeDropView: NSView {
     }
 
     private func markdownURLs(_ info: NSDraggingInfo) -> [URL] {
-        let urls = info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true]) as? [URL] ?? []
+        let urls =
+            info.draggingPasteboard.readObjects(forClasses: [NSURL.self], options: [.urlReadingFileURLsOnly: true])
+            as? [URL] ?? []
         return urls.filter(Self.isMarkdown)
     }
 

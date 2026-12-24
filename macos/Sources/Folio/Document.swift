@@ -13,8 +13,13 @@ final class Document {
     let file: URL
     let sidecar: URL
 
-    /// Called with "md:changed" or "folio:changed" when the file or its sidecar changed on disk.
-    var onEvent: ((String) -> Void)?
+    /// What changed on disk.
+    enum Event {
+        case fileChanged, sidecarChanged
+    }
+
+    /// Called when the file or its sidecar changed on disk.
+    var onEvent: ((Event) -> Void)?
 
     private struct Stamp: Equatable {
         var modified: Date?
@@ -59,7 +64,10 @@ final class Document {
 
     /// Atomic (temp file, then rename), like `Sidecar::save`, so nobody reads a half-written sidecar.
     func writeSidecar(_ body: String) throws {
-        try FileManager.default.createDirectory(at: sidecar.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: sidecar.deletingLastPathComponent(),
+            withIntermediateDirectories: true
+        )
         try Data(body.utf8).write(to: sidecar, options: .atomic)
         sidecarStamp = Self.stamp(sidecar)
     }
@@ -70,10 +78,10 @@ final class Document {
         let result = try Rust.accept(doc: readFile(), sidecarJSON: readSidecar(), id: id)
         if let patched = result.doc {
             try writeFile(patched)
-            onEvent?("md:changed")
+            onEvent?(.fileChanged)
         }
         try writeSidecar(result.sidecar)
-        onEvent?("folio:changed")
+        onEvent?(.sidecarChanged)
     }
 
     /// Unresolved annotations, for the file menu badge.
@@ -100,12 +108,12 @@ final class Document {
         let nowFile = Self.stamp(file)
         if nowFile != fileStamp {
             fileStamp = nowFile
-            onEvent?("md:changed")
+            onEvent?(.fileChanged)
         }
         let nowSidecar = Self.stamp(sidecar)
         if nowSidecar != sidecarStamp {
             sidecarStamp = nowSidecar
-            onEvent?("folio:changed")
+            onEvent?(.sidecarChanged)
         }
     }
 
@@ -114,7 +122,10 @@ final class Document {
     private static func stamp(_ url: URL) -> Stamp {
         var info = stat()
         guard lstat(url.path, &info) == 0 else { return Stamp() }
-        let modified = Date(timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec) + TimeInterval(info.st_mtimespec.tv_nsec) / 1e9)
+        let modified = Date(
+            timeIntervalSince1970: TimeInterval(info.st_mtimespec.tv_sec) + TimeInterval(info.st_mtimespec.tv_nsec)
+                / 1e9
+        )
         return Stamp(modified: modified, size: Int(info.st_size), inode: Int(info.st_ino))
     }
 }

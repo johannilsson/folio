@@ -40,8 +40,12 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTo
     /// `installSkill` installs the agent skill and says where it went (`AppDelegate.installSkill()`).
     init(installSkill: @escaping @MainActor () throws -> SkillStatus) {
         agents = AgentSettingsPane(installSkill: installSkill)
-        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 200),
-                              styleMask: [.titled, .closable], backing: .buffered, defer: false)
+        let window = NSWindow(
+            contentRect: NSRect(x: 0, y: 0, width: Self.width, height: 200),
+            styleMask: [.titled, .closable],
+            backing: .buffered,
+            defer: false
+        )
         window.isReleasedWhenClosed = false
         window.isExcludedFromWindowsMenu = true
         window.toolbarStyle = .preference
@@ -55,6 +59,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTo
         select(.general)
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     /// Brings the window forward on `tab`, or on the tab last shown, with the settings as they are kept.
@@ -72,9 +77,15 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTo
         self.tab = tab
         let pane: NSViewController
         switch tab {
-        case .general: general.refresh(); pane = general
-        case .diagrams: diagrams.refresh(); pane = diagrams
-        case .agents: agents.refresh(); pane = agents
+        case .general:
+            general.refresh()
+            pane = general
+        case .diagrams:
+            diagrams.refresh()
+            pane = diagrams
+        case .agents:
+            agents.refresh()
+            pane = agents
         }
         window.toolbar?.selectedItemIdentifier = NSToolbarItem.Identifier(tab.rawValue)
         window.title = tab.title
@@ -123,8 +134,11 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTo
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { tabIDs }
     func toolbarSelectableItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { tabIDs }
 
-    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
-                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+    func toolbar(
+        _ toolbar: NSToolbar,
+        itemForItemIdentifier id: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
         guard let tab = Tab(rawValue: id.rawValue) else { return nil }
         let item = NSToolbarItem(itemIdentifier: id)
         item.label = tab.title
@@ -136,6 +150,7 @@ final class SettingsWindowController: NSWindowController, NSWindowDelegate, NSTo
 }
 
 /// The parts every tab is made of: a grid of right-aligned labels and their controls, with grey notes under them.
+@MainActor
 enum SettingsLayout {
     /// The width of the controls column.
     static let controlsWidth: CGFloat = 380

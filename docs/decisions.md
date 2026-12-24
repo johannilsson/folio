@@ -22,7 +22,7 @@ branches has two sets of annotations.
 The app and agents write the same sidecar at the same time. Every change is read, modified and
 written through libfolio (`edit.rs`) against what is on disk, so an agent's concurrent writes
 survive. Nothing in Swift trusts its copy in memory
-([where Swift code goes](architecture/app-layers.md), rule 4).
+([where code goes](architecture/app-layers.md#who-owns-what)).
 
 ## Anchor on rendered text
 

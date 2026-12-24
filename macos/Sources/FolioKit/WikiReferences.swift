@@ -35,3 +35,18 @@ public enum WikiReferences {
         (try? Rust.references(in: markdown)) ?? []
     }
 }
+
+/// A link as the engine lists it: its place in the page, and the link's own fields beside it.
+extension WikiReferences.Reference: Decodable {
+    private enum CodingKeys: CodingKey {
+        case line, context, label
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        line = try container.decode(Int.self, forKey: .line)
+        context = try container.decode(String.self, forKey: .context)
+        label = try container.decode(String.self, forKey: .label)
+        link = try FolioLink(from: decoder)
+    }
+}

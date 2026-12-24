@@ -1,5 +1,5 @@
-import Foundation
 import FolioKit
+import Foundation
 import Testing
 
 @Suite struct WikiReferencesTests {
@@ -23,7 +23,9 @@ import Testing
 
     @Test func aLinkTheEngineReadsIsABacklinkAsTheEngineReadsIt() {
         // The app takes the link as the engine read it, even one that is not a well-formed URL (`|`).
-        let found = WikiReferences.find(in: "See [it](folio://passage?repo=r&branch=main&path=a.md&q=a|b&before=We%20) here.")
+        let found = WikiReferences.find(
+            in: "See [it](folio://passage?repo=r&branch=main&path=a.md&q=a|b&before=We%20) here."
+        )
         #expect(found.count == 1)
         #expect(found.first?.link.target == .passage(text: "a|b", before: "We "))
         #expect(found.first?.link.repo == "r" && found.first?.link.branch == "main" && found.first?.link.path == "a.md")
@@ -31,7 +33,8 @@ import Testing
     }
 
     @Test func theContextIsTheHeadingTheLinkIsUnder() {
-        let page = "# Threat model\n\n## T3 · Token replay\n\nSee [it](\(annotation)).\n\n## T4 · Brute force\n\nNothing.\n"
+        let page =
+            "# Threat model\n\n## T3 · Token replay\n\nSee [it](\(annotation)).\n\n## T4 · Brute force\n\nNothing.\n"
         let found = WikiReferences.find(in: page)
         #expect(found.first?.context == "T3 · Token replay")
         #expect(found.first?.line == 5)
@@ -86,27 +89,47 @@ import Testing
     typealias Candidate = FolioLink.Candidate
     let main = Candidate(repo: "payments-svc", branch: "main", path: "docs/t.md")
 
-    func link(_ text: String) -> FolioLink { FolioLink(URL(string: text)!)! }
-
-    @Test func aLinkIsToTheFileByRepoBranchAndPath() {
-        #expect(link(annotation).points(to: main, file: "/x/docs/t.md"))
-        #expect(!link(annotation).points(to: Candidate(repo: "payments-svc", branch: "fix/logout", path: "docs/t.md"), file: "/x/docs/t.md"))
-        #expect(!link(annotation).points(to: Candidate(repo: "payments-svc", branch: "main", path: "docs/other.md"), file: "/x/docs/t.md"))
-        #expect(!link(annotation).points(to: Candidate(repo: "other", branch: "main", path: "docs/t.md"), file: "/x/docs/t.md"))
+    func link(_ text: String) throws -> FolioLink {
+        let url = try #require(URL(string: text))
+        return try #require(FolioLink(url))
     }
 
-    @Test func aLinkWithoutABranchIsToAnyCheckout() {
-        let anyBranch = link("folio://annotation/c3d4?repo=payments-svc&path=docs/t.md")
+    @Test func aLinkIsToTheFileByRepoBranchAndPath() throws {
+        #expect(try link(annotation).points(to: main, file: "/x/docs/t.md"))
+        #expect(
+            try !link(annotation).points(
+                to: Candidate(repo: "payments-svc", branch: "fix/logout", path: "docs/t.md"),
+                file: "/x/docs/t.md"
+            )
+        )
+        #expect(
+            try !link(annotation).points(
+                to: Candidate(repo: "payments-svc", branch: "main", path: "docs/other.md"),
+                file: "/x/docs/t.md"
+            )
+        )
+        #expect(
+            try !link(annotation).points(
+                to: Candidate(repo: "other", branch: "main", path: "docs/t.md"),
+                file: "/x/docs/t.md"
+            )
+        )
+    }
+
+    @Test func aLinkWithoutABranchIsToAnyCheckout() throws {
+        let anyBranch = try link("folio://annotation/c3d4?repo=payments-svc&path=docs/t.md")
         #expect(anyBranch.points(to: main, file: "/x"))
-        #expect(anyBranch.points(to: Candidate(repo: "payments-svc", branch: "fix/logout", path: "docs/t.md"), file: "/x"))
+        #expect(
+            anyBranch.points(to: Candidate(repo: "payments-svc", branch: "fix/logout", path: "docs/t.md"), file: "/x")
+        )
     }
 
-    @Test func aFileOutsideACheckoutIsNotWhatARepoLinkNames() {
-        #expect(!link(annotation).points(to: nil, file: "/x/docs/t.md"))
+    @Test func aFileOutsideACheckoutIsNotWhatARepoLinkNames() throws {
+        #expect(try !link(annotation).points(to: nil, file: "/x/docs/t.md"))
     }
 
-    @Test func anOlderLinkIsToTheFileWhereItWas() {
-        let older = link("folio://annotation/c3d4?file=/work/docs/t.md")
+    @Test func anOlderLinkIsToTheFileWhereItWas() throws {
+        let older = try link("folio://annotation/c3d4?file=/work/docs/t.md")
         #expect(older.points(to: nil, file: "/work/docs/t.md"))
         #expect(older.points(to: main, file: "/work/docs/t.md"))
         #expect(!older.points(to: main, file: "/elsewhere/docs/t.md"))

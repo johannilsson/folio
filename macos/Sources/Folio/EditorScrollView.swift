@@ -35,6 +35,7 @@ final class ToolbarBlurView: NSView {
         layer?.mask = fade
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override func layout() {
@@ -84,7 +85,8 @@ final class EditorScrollView: NSScrollView {
     private var gutterExtent: CGFloat = 0
 
     /// Blurs the text that scrolls up under the toolbar, fading out below it.
-    /// Blurs over the toolbar, each stronger than the one below and fading out sooner, so the text blurs more and more towards the top.
+    /// Blurs over the toolbar, each stronger than the one below and fading out sooner, so the text blurs more and more
+    /// towards the top.
     private let toolbarBlurs = [
         ToolbarBlurView(radius: 0.5, tint: 0.04, solid: 0, end: 1),
         ToolbarBlurView(radius: 1.4, tint: 0, solid: 0.12, end: 1),
@@ -119,6 +121,7 @@ final class EditorScrollView: NSScrollView {
         for blur in toolbarBlurs { addSubview(blur, positioned: .above, relativeTo: nil) }
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     /// Where things that float over the text go (the open card, the comment button, the form).
@@ -166,12 +169,18 @@ final class EditorScrollView: NSScrollView {
     }
 
     private func fit() {
-        let textHeight = mode == .source
+        let textHeight =
+            mode == .source
             ? source.layoutContent(width: textWidth, minHeight: contentSize.height)
             : preview.layoutContent(width: textWidth, minHeight: contentSize.height)
         let size = NSSize(width: contentSize.width, height: max(textHeight, gutterExtent))
         if canvas.frame.size != size { canvas.frame = NSRect(origin: .zero, size: size) }
-        gutter.frame = NSRect(x: contentSize.width - paneWidth, y: 0, width: AnnotationStyle.gutterWidth, height: size.height)
+        gutter.frame = NSRect(
+            x: contentSize.width - paneWidth,
+            y: 0,
+            width: AnnotationStyle.gutterWidth,
+            height: size.height
+        )
         gutter.isHidden = paneWidth <= 0
     }
 
@@ -193,7 +202,10 @@ final class EditorScrollView: NSScrollView {
         let start = Date()
         let duration = 0.25
         paneTimer = Timer.scheduledTimer(withTimeInterval: 1.0 / 60, repeats: true) { [weak self] timer in
-            guard let self else { timer.invalidate(); return }
+            guard let self else {
+                timer.invalidate()
+                return
+            }
             let t = min(1, Date().timeIntervalSince(start) / duration)
             // Ease in and out, like the sidebar.
             let eased = t < 0.5 ? 2 * t * t : 1 - pow(-2 * t + 2, 2) / 2
@@ -209,10 +221,19 @@ final class EditorScrollView: NSScrollView {
     /// Scroll so the lines at `top`...`bottom` (in the canvas's coordinates) are on screen, and with them
     /// `card`, an annotation's card, when both fit. The top margin is clear of the blur under the toolbar.
     func reveal(top: CGFloat, bottom: CGFloat, card: (top: CGFloat, bottom: CGFloat)? = nil) {
-        // The blur eases out 32 points below the toolbar (`layoutToolbarBlur`), which `visibleDocumentRect` starts under.
-        let delta = CardLayout.revealDelta(anchor: (top, bottom), card: card, visible: visibleDocumentRect, topMargin: 40, bottomMargin: 24)
+        // The blur eases out 32 points below the toolbar (`layoutToolbarBlur`), which `visibleDocumentRect` starts
+        // under.
+        let delta = CardLayout.revealDelta(
+            anchor: (top, bottom),
+            card: card,
+            visible: visibleDocumentRect,
+            topMargin: 40,
+            bottomMargin: 24
+        )
         guard delta != 0 else { return }
-        let target = contentView.constrainBoundsRect(NSRect(origin: NSPoint(x: 0, y: contentView.bounds.origin.y + delta), size: contentView.bounds.size))
+        let target = contentView.constrainBoundsRect(
+            NSRect(origin: NSPoint(x: 0, y: contentView.bounds.origin.y + delta), size: contentView.bounds.size)
+        )
         contentView.scroll(to: target.origin)
         reflectScrolledClipView(contentView)
     }
@@ -220,14 +241,18 @@ final class EditorScrollView: NSScrollView {
     /// Scrolls down by `delta` (up when negative), as far as the document goes.
     func scroll(by delta: CGFloat) {
         guard abs(delta) >= 0.5 else { return }
-        let target = contentView.constrainBoundsRect(NSRect(origin: NSPoint(x: 0, y: contentView.bounds.origin.y + delta), size: contentView.bounds.size))
+        let target = contentView.constrainBoundsRect(
+            NSRect(origin: NSPoint(x: 0, y: contentView.bounds.origin.y + delta), size: contentView.bounds.size)
+        )
         contentView.scroll(to: target.origin)
         reflectScrolledClipView(contentView)
     }
 
     var scrollOffset: CGFloat { contentView.bounds.origin.y + contentInsets.top }
 
-    private var scrollableHeight: CGFloat { max(0, canvas.frame.height - (contentSize.height - contentInsets.top - contentInsets.bottom)) }
+    private var scrollableHeight: CGFloat {
+        max(0, canvas.frame.height - (contentSize.height - contentInsets.top - contentInsets.bottom))
+    }
 
     /// Where the window is in the document, 0 at the top and 1 at the end. It carries a
     /// position across a change of layout (a file switch, the source/preview toggle).

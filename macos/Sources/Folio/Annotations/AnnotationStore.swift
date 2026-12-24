@@ -15,7 +15,8 @@ final class AnnotationStore {
         let after: [String: Any]?
 
         static func == (a: Entry, b: Entry) -> Bool {
-            a.id == b.id && (a.before as NSDictionary?) == (b.before as NSDictionary?) && (a.after as NSDictionary?) == (b.after as NSDictionary?)
+            a.id == b.id && (a.before as NSDictionary?) == (b.before as NSDictionary?)
+                && (a.after as NSDictionary?) == (b.after as NSDictionary?)
         }
     }
 
@@ -83,17 +84,16 @@ final class AnnotationStore {
     @discardableResult
     func resolve(_ id: String) throws -> Entry {
         let before = rawAnnotation(id)
-        try perform(["op": "resolve", "id": id])
+        try perform(.resolve(id: id))
         return record(id: id, before: before)
     }
 
     @discardableResult
     func addComment(contextBefore: String, target: String, comment: String) throws -> Entry {
-        let id = try perform([
-            "op": "add_comment", "context_before": contextBefore, "target": target,
-            "comment": comment, "author": "me", "source": "local",
-        ])
-        guard let id else { throw RustError(description: "the comment was added, but the library returned no id for it") }
+        let id = try perform(.addComment(contextBefore: contextBefore, target: target, comment: comment))
+        guard let id else {
+            throw RustError(description: "the comment was added, but the library returned no id for it")
+        }
         return record(id: id, before: nil)
     }
 
@@ -101,10 +101,10 @@ final class AnnotationStore {
     /// is never pending. `target` is nil for text that was taken out.
     @discardableResult
     func markReviewed(contextBefore: String, target: String?) throws -> Entry {
-        var edit: [String: Any] = ["op": "mark_reviewed", "context_before": contextBefore, "author": "me"]
-        if let target { edit["target"] = target }
-        let id = try perform(edit)
-        guard let id else { throw RustError(description: "the change was marked reviewed, but the library returned no id for it") }
+        let id = try perform(.markReviewed(contextBefore: contextBefore, target: target))
+        guard let id else {
+            throw RustError(description: "the change was marked reviewed, but the library returned no id for it")
+        }
         return record(id: id, before: nil)
     }
 
@@ -112,21 +112,21 @@ final class AnnotationStore {
     @discardableResult
     func unmarkReviewed(_ id: String) throws -> Entry {
         let before = rawAnnotation(id)
-        try perform(["op": "remove", "id": id])
+        try perform(.remove(id: id))
         return record(id: id, before: before)
     }
 
     @discardableResult
     func reply(to id: String, body: String) throws -> Entry {
         let before = rawAnnotation(id)
-        try perform(["op": "reply", "id": id, "body": body, "author": "me", "source": "local"])
+        try perform(.reply(id: id, body: body))
         return record(id: id, before: before)
     }
 
     @discardableResult
     func editComment(_ id: String, to comment: String) throws -> Entry {
         let before = rawAnnotation(id)
-        try perform(["op": "edit_comment", "id": id, "comment": comment])
+        try perform(.editComment(id: id, comment: comment))
         return record(id: id, before: before)
     }
 
@@ -142,11 +142,7 @@ final class AnnotationStore {
     /// these actions is dropped with it: what it holds would no longer match.
     func revert(_ entry: Entry) {
         do {
-            if let before = entry.before {
-                try perform(["op": "restore", "annotation": before])
-            } else {
-                try perform(["op": "remove", "id": entry.id])
-            }
+            try putBack(entry.id, as: entry.before)
         } catch {
             onError?(error)
             return
@@ -187,15 +183,24 @@ final class AnnotationStore {
     }
 
     @discardableResult
-    private func perform(_ edit: [String: Any]) throws -> String? {
+    private func perform(_ edit: SidecarEdit) throws -> String? {
         let result = try Rust.edit(sidecarJSON: document.readSidecar(), edit: edit)
         try document.writeSidecar(result.sidecar)
         lastSidecar = result.sidecar
         annotations = try Sidecar.parse(result.sidecar).annotations
         // The page reads the sidecar for its highlights; our own write is not reported back by the poller.
-        document.onEvent?("folio:changed")
+        document.onEvent?(.sidecarChanged)
         onChange?()
         return result.id
+    }
+
+    /// Makes the annotation `id` what it was; nil: it was not there.
+    private func putBack(_ id: String, as annotation: [String: Any]?) throws {
+        if let annotation {
+            try perform(.restore(annotation: annotation))
+        } else {
+            try perform(.remove(id: id))
+        }
     }
 
     private func record(id: String, before: [String: Any]?) -> Entry {
@@ -222,11 +227,7 @@ final class AnnotationStore {
     private func step(_ entry: Entry, undoing: Bool) {
         let target = undoing ? entry.before : entry.after
         do {
-            if let target {
-                try perform(["op": "restore", "annotation": target])
-            } else {
-                try perform(["op": "remove", "id": entry.id])
-            }
+            try putBack(entry.id, as: target)
         } catch {
             onError?(error)
             return

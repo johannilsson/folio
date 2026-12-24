@@ -26,7 +26,9 @@ public struct SourcePicture: Equatable {
         case .image(let path, _):
             if let url = URL(string: path), url.scheme != nil { return PreviewAsset(.image(url)) }
             guard let base else { return nil }
-            return PreviewAsset(.image(URL(fileURLWithPath: path.removingPercentEncoding ?? path, relativeTo: base).standardizedFileURL))
+            return PreviewAsset(
+                .image(URL(fileURLWithPath: path.removingPercentEncoding ?? path, relativeTo: base).standardizedFileURL)
+            )
         }
     }
 
@@ -54,10 +56,24 @@ public struct SourcePicture: Equatable {
 /// The rules for pictures in the source: which lines are one, when they show their text instead, and how big the
 /// picture is. The view only draws them (`SourceTextView`).
 public enum SourcePictures {
-    private static let opening = try! NSRegularExpression(pattern: "^ {0,3}(`{3,}|~{3,})[ \\t]*([^\\s`]*)")
-    private static let closing = try! NSRegularExpression(pattern: "^ {0,3}(`{3,}|~{3,})[ \\t]*$")
+    private static let opening = NSRegularExpression(constant: #"^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)"#)
+    private static let closing = NSRegularExpression(constant: #"^ {0,3}(`{3,}|~{3,})[ \t]*$"#)
     /// An image alone on its line: `![alt](path)`, with a title after the path if it has one.
-    private static let image = try! NSRegularExpression(pattern: "^ {0,3}!\\[([^\\]]*)\\]\\([ \\t]*([^)\\s]+)(?:[ \\t]+\"[^\"]*\")?[ \\t]*\\)[ \\t]*$")
+    private static let image = NSRegularExpression(
+        constant: #"^ {0,3}!\[([^\]]*)\]\([ \t]*([^)\s]+)(?:[ \t]+"[^"]*")?[ \t]*\)[ \t]*$"#
+    )
+
+    /// A fenced block being read.
+    private struct Fence {
+        /// The character of its marks, and how many there are.
+        let mark: unichar
+        let count: Int
+        /// Where it started, in the text and by line.
+        let start: Int
+        let line: Int
+        let language: String
+        var code: [String] = []
+    }
 
     /// The blocks of `text` that can be pictures: ` ```mermaid `, ` ```plantuml ` and images alone on a line, outside other
     /// fenced blocks. A fence that is never closed is not a block.
@@ -65,38 +81,59 @@ public enum SourcePictures {
         let string = text as NSString
         var found: [SourcePicture] = []
         var line = -1
-        // The fence being read: its character, its length, where it started, and the lines it holds.
-        var fence: (mark: unichar, count: Int, start: Int, line: Int, language: String, code: [String])?
-        string.enumerateSubstrings(in: NSRange(location: 0, length: string.length), options: [.byLines]) { substring, _, enclosing, _ in
+        var fence: Fence?
+        string.enumerateSubstrings(in: string.fullRange, options: .byLines) { substring, _, enclosing, _ in
             guard let substring else { return }
             line += 1
-            let whole = NSRange(location: 0, length: (substring as NSString).length)
+            let whole = (substring as NSString).fullRange
             if let open = fence {
                 guard let match = closing.firstMatch(in: substring, range: whole),
-                      (substring as NSString).substring(with: match.range(at: 1)).utf16.first == open.mark,
-                      match.range(at: 1).length >= open.count else {
+                    (substring as NSString).substring(with: match.range(at: 1)).utf16.first == open.mark,
+                    match.range(at: 1).length >= open.count
+                else {
                     fence?.code.append(substring)
                     return
                 }
                 let range = NSRange(location: open.start, length: enclosing.upperBound - open.start)
                 let code = open.code.joined(separator: "\n")
-                let kind: SourcePicture.Kind? = switch open.language {
-                case "mermaid": .mermaid(code)
-                case "plantuml": .plantuml(code)
-                default: nil
-                }
+                let kind: SourcePicture.Kind? =
+                    switch open.language {
+                    case "mermaid": .mermaid(code)
+                    case "plantuml": .plantuml(code)
+                    default: nil
+                    }
                 if let kind {
-                    found.append(SourcePicture(kind: kind, range: range, lines: open.line...line, endsWithBreak: endsWithBreak(range, in: string)))
+                    found.append(
+                        SourcePicture(
+                            kind: kind,
+                            range: range,
+                            lines: open.line...line,
+                            endsWithBreak: endsWithBreak(range, in: string)
+                        )
+                    )
                 }
                 fence = nil
             } else if let match = opening.firstMatch(in: substring, range: whole) {
                 let mark = (substring as NSString).substring(with: match.range(at: 1))
-                fence = (mark.utf16.first ?? 0, mark.utf16.count, enclosing.location, line,
-                         (substring as NSString).substring(with: match.range(at: 2)).lowercased(), [])
+                fence = Fence(
+                    mark: mark.utf16.first ?? 0,
+                    count: mark.utf16.count,
+                    start: enclosing.location,
+                    line: line,
+                    language: (substring as NSString).substring(with: match.range(at: 2)).lowercased()
+                )
             } else if let match = image.firstMatch(in: substring, range: whole) {
-                found.append(SourcePicture(kind: .image(path: (substring as NSString).substring(with: match.range(at: 2)),
-                                                        alt: (substring as NSString).substring(with: match.range(at: 1))),
-                                           range: enclosing, lines: line...line, endsWithBreak: endsWithBreak(enclosing, in: string)))
+                found.append(
+                    SourcePicture(
+                        kind: .image(
+                            path: (substring as NSString).substring(with: match.range(at: 2)),
+                            alt: (substring as NSString).substring(with: match.range(at: 1))
+                        ),
+                        range: enclosing,
+                        lines: line...line,
+                        endsWithBreak: endsWithBreak(enclosing, in: string)
+                    )
+                )
             }
         }
         return found

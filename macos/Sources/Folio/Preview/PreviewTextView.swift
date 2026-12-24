@@ -4,10 +4,20 @@ import FolioKit
 /// A layout manager whose text backgrounds (inline code, marks, suggestions) stay where the text is:
 /// the stock ones run to the edge of the line at a line break and a wrap, outside the text column.
 final class PreviewLayoutManager: NSLayoutManager {
-    override func fillBackgroundRectArray(_ rectArray: UnsafePointer<NSRect>, count rectCount: Int, forCharacterRange charRange: NSRange, color: NSColor) {
+    override func fillBackgroundRectArray(
+        _ rectArray: UnsafePointer<NSRect>,
+        count rectCount: Int,
+        forCharacterRange charRange: NSRange,
+        color: NSColor
+    ) {
         let color = AnnotationStyle.textBackground(color)
         // A table's cells are painted the same way and are not text: the stock fill.
-        let style = textStorage?.attribute(.paragraphStyle, at: min(charRange.location, max(0, (textStorage?.length ?? 1) - 1)), effectiveRange: nil) as? NSParagraphStyle
+        let style =
+            textStorage?.attribute(
+                .paragraphStyle,
+                at: min(charRange.location, max(0, (textStorage?.length ?? 1) - 1)),
+                effectiveRange: nil
+            ) as? NSParagraphStyle
         guard let container = textContainers.first, style?.textBlocks.isEmpty ?? true else {
             color.setFill()
             super.fillBackgroundRectArray(rectArray, count: rectCount, forCharacterRange: charRange, color: color)
@@ -20,9 +30,12 @@ final class PreviewLayoutManager: NSLayoutManager {
             let rect = rectArray[index]
             // One rectangle may cover several lines (and the empty ones between paragraphs): each line on its own.
             let local = rect.offsetBy(dx: -origin.x, dy: -origin.y)
-            enumerateLineFragments(forGlyphRange: glyphRange(forBoundingRect: local, in: container)) { line, used, _, _, _ in
-                let top = max(local.minY, line.minY), bottom = min(local.maxY, line.maxY)
-                let left = max(local.minX, used.minX), right = min(local.maxX, used.maxX)
+            let glyphs = glyphRange(forBoundingRect: local, in: container)
+            enumerateLineFragments(forGlyphRange: glyphs) { line, used, _, _, _ in
+                let top = max(local.minY, line.minY)
+                let bottom = min(local.maxY, line.maxY)
+                let left = max(local.minX, used.minX)
+                let right = min(local.maxX, used.maxX)
                 guard bottom > top, right > left else { return }
                 NSRect(x: left + origin.x, y: top + origin.y, width: right - left, height: bottom - top).fill()
             }
@@ -52,7 +65,7 @@ final class PreviewTextView: NSTextView {
 
     /// The text changed since the last commit (`PreviewChanges`): left of the column, a green bar beside text
     /// added, an orange one beside text changed, and a red wedge where text was taken out, as in the source.
-    var changes = PreviewChanges.none {
+    var changes = PreviewChanges.empty {
         didSet {
             guard changes != oldValue else { return }
             needsDisplay = true
@@ -96,6 +109,7 @@ final class PreviewTextView: NSTextView {
         setAccessibilityIdentifier("preview")
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     /// AppKit scrolls a text view's selection into view whenever the view is resized. This one is resized
@@ -117,34 +131,41 @@ final class PreviewTextView: NSTextView {
     /// the text itself cannot draw, found by the attributes the builder put on the text.
     override func drawBackground(in rect: NSRect) {
         super.drawBackground(in: rect)
-        guard let storage = textStorage, let layoutManager, let container = textContainer, storage.length > 0 else { return }
+        guard let storage = textStorage, let layoutManager, let container = textContainer, storage.length > 0 else {
+            return
+        }
         let origin = textContainerOrigin
-        let left = origin.x + columnInset, right = origin.x + container.size.width - columnInset
-        let whole = NSRange(location: 0, length: storage.length)
+        let left = origin.x + columnInset
+        let right = origin.x + container.size.width - columnInset
+        let whole = storage.fullRange
         func box(_ range: NSRange) -> NSRect {
-            var found = layoutManager.boundingRect(forGlyphRange: layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil), in: container)
+            var found = layoutManager.boundingRect(
+                forGlyphRange: layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil),
+                in: container
+            )
             found.origin.x += origin.x
             found.origin.y += origin.y
             return found
         }
         storage.enumerateAttribute(.folioBlock, in: whole) { value, range, _ in
-            guard let kind = value as? String else { return }
+            guard let block = PreviewBlock(attribute: value) else { return }
             let found = box(range)
-            switch kind {
-            case "code", "box":
+            switch block {
+            case .code, .box:
                 let pad: CGFloat = 10
-                // Both are the width of the text column: the bounding rect of a block can start further left (an empty line, a picture above).
+                // Both are the width of the text column: the bounding rect of a block can start further left (an empty
+                // line, a picture above).
                 let area = NSRect(x: left, y: found.minY - pad, width: 0, height: found.height + 2 * pad)
                 var drawn = area
                 drawn.size.width = right - drawn.minX
                 guard drawn.intersects(rect) else { return }
-                NSColor.labelColor.withAlphaComponent(kind == "box" ? 0.05 : 0.06).setFill()
-                NSBezierPath(roundedRect: drawn, xRadius: kind == "box" ? 10 : 6, yRadius: kind == "box" ? 10 : 6).fill()
-            case "rule":
+                NSColor.labelColor.withAlphaComponent(block == .box ? 0.05 : 0.06).setFill()
+                NSBezierPath(roundedRect: drawn, xRadius: block == .box ? 10 : 6, yRadius: block == .box ? 10 : 6)
+                    .fill()
+            case .rule:
                 guard found.insetBy(dx: -left, dy: -4).intersects(rect) else { return }
                 NSColor.separatorColor.setFill()
                 NSRect(x: left, y: found.midY - 0.5, width: right - left, height: 1).fill()
-            default: break
             }
         }
         storage.enumerateAttribute(.folioQuote, in: whole) { value, range, _ in
@@ -187,7 +208,7 @@ final class PreviewTextView: NSTextView {
         let x = origin.x + columnInset - 22
         var bars: [(run: PreviewChanges.Run, rect: NSRect)] = []
         for run in changes.runs where run.range.upperBound <= storage.length {
-            if run.kind == .deleted && run.range.length == 0 {
+            if run.kind == .deleted, run.range.length == 0 {
                 let atEnd = run.range.location >= storage.length
                 let glyph = layoutManager.glyphIndexForCharacter(at: atEnd ? storage.length - 1 : run.range.location)
                 let line = layoutManager.lineFragmentUsedRect(forGlyphAt: glyph, effectiveRange: nil)
@@ -204,7 +225,9 @@ final class PreviewTextView: NSTextView {
                 bar = (min(bar?.top ?? used.minY, used.minY), max(bar?.bottom ?? used.maxY, used.maxY))
             }
             if let found = bar {
-                bars.append((run, NSRect(x: x, y: found.top + origin.y, width: Self.barWidth, height: found.bottom - found.top)))
+                bars.append(
+                    (run, NSRect(x: x, y: found.top + origin.y, width: Self.barWidth, height: found.bottom - found.top))
+                )
             }
         }
         return bars
@@ -215,14 +238,24 @@ final class PreviewTextView: NSTextView {
     private func drawChanges(in rect: NSRect, left: CGFloat) {
         for (run, found) in changeBars() where found.insetBy(dx: -4, dy: -4).intersects(rect) {
             let open = openChanges.contains(run.id)
-            let emphasis: AnnotationStyle.Emphasis = open || run.id == hoveredChange ? .strong
+            let emphasis: AnnotationStyle.Emphasis =
+                open || run.id == hoveredChange
+                ? .strong
                 : (run.state != .unreviewed ? .faded : .rest)
             AnnotationStyle.bar(run.kind, open ? .strong : emphasis).setFill()
-            if run.kind == .deleted && run.range.length == 0 {
-                NSBezierPath(roundedRect: NSRect(x: found.minX, y: found.midY - 1, width: found.width, height: 2), xRadius: 1, yRadius: 1).fill()
+            if run.kind == .deleted, run.range.length == 0 {
+                NSBezierPath(
+                    roundedRect: NSRect(x: found.minX, y: found.midY - 1, width: found.width, height: 2),
+                    xRadius: 1,
+                    yRadius: 1
+                )
+                .fill()
             } else {
                 var bar = found
-                if open { bar.origin.x -= 1; bar.size.width = Self.openBarWidth }
+                if open {
+                    bar.origin.x -= 1
+                    bar.size.width = Self.openBarWidth
+                }
                 NSBezierPath(roundedRect: bar, xRadius: 1, yRadius: 1).fill()
             }
         }
@@ -256,8 +289,12 @@ final class PreviewTextView: NSTextView {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let hoverArea { removeTrackingArea(hoverArea) }
-        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
-                                  owner: self, userInfo: nil)
+        let area = NSTrackingArea(
+            rect: .zero,
+            options: [.mouseMoved, .mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect],
+            owner: self,
+            userInfo: nil
+        )
         addTrackingArea(area)
         hoverArea = area
     }
@@ -268,9 +305,11 @@ final class PreviewTextView: NSTextView {
         let index = TextSurface.character(at: point, in: self)
         onHover?(index)
         // A change's bar, or the text of one that is open.
-        let over = changeBar(at: point)?.id ?? index.flatMap { index in
-            changes.runs.first { openChanges.contains($0.id) && NSLocationInRange(index, $0.range) }?.id
-        }
+        let over =
+            changeBar(at: point)?.id
+            ?? index.flatMap { index in
+                changes.runs.first { openChanges.contains($0.id) && NSLocationInRange(index, $0.range) }?.id
+            }
         if over != overChange {
             overChange = over
             onHoverChange?(over)

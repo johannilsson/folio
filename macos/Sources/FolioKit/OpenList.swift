@@ -1,8 +1,9 @@
 import AppKit
 import Foundation
 
-/// A task item of a markdown file that is open work: `- [ ] … #waiting`. The file is the record; the list only reads it.
-public struct OpenItem: Equatable {
+/// A task item of a markdown file that is open work: `- [ ] … #waiting`. The file is the record; the list only reads
+/// it.
+public struct OpenItem: Equatable, Decodable {
     public let line: Int
     /// A tag the set lists (`OpenTag.name`).
     public let tag: String
@@ -66,11 +67,30 @@ public struct OpenTag: Equatable {
 
     /// What a set that lists none of its own has (src/wiki.rs `default_tags`): an answer to read first, then
     /// what is waited for, then what is still to look into.
-    public static let defaults = [OpenTag(name: "replied", colorName: "green"), OpenTag(name: "waiting", colorName: "orange"), OpenTag(name: "investigate")]
+    public static let defaults = [
+        OpenTag(name: "replied", colorName: "green"), OpenTag(name: "waiting", colorName: "orange"),
+        OpenTag(name: "investigate"),
+    ]
 
     /// The tag called `name` among `tags`; one that is not listed is plain.
     public static func find(_ name: String, in tags: [OpenTag]) -> OpenTag {
         tags.first { $0.name == name } ?? OpenTag(name: name)
+    }
+}
+
+/// A tag as a set's file lists it.
+extension OpenTag: Decodable {
+    private enum CodingKeys: CodingKey {
+        case name, label, color
+    }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(
+            name: try container.decode(String.self, forKey: .name),
+            label: try container.decode(String.self, forKey: .label),
+            colorName: try container.decode(String.self, forKey: .color)
+        )
     }
 }
 
@@ -85,7 +105,9 @@ public enum OpenList {
     /// is left out. Entries keep the order given.
     public static func byTag(_ entries: [OpenEntry], tags: [OpenTag] = OpenTag.defaults) -> [Group] {
         var order = tags
-        for entry in entries where !order.contains(where: { $0.name == entry.item.tag }) { order.append(OpenTag(name: entry.item.tag)) }
+        for entry in entries where !order.contains(where: { $0.name == entry.item.tag }) {
+            order.append(OpenTag(name: entry.item.tag))
+        }
         return order.compactMap { tag in
             let some = entries.filter { $0.item.tag == tag.name }
             return some.isEmpty ? nil : Group(title: tag.label, entries: some)
@@ -100,11 +122,12 @@ public enum OpenList {
     }
 
     /// An item is about the file on screen when its Folio link points at that file (`FolioLink.points(to:file:)`):
-    /// about an annotation of it when the link is to one, a passage when it is to one, else the document. Nil for any other item.
-    /// `candidate` is the file's checkout, nil when it is in none; `file` is its path on disk.
+    /// about an annotation of it when the link is to one, a passage when it is to one, else the document. Nil for any
+    /// other item. `candidate` is the file's checkout, nil when it is in none; `file` is its path on disk.
     public static func about(_ item: OpenItem, candidate: FolioLink.Candidate?, file: String) -> About? {
         guard let url = item.folio.flatMap({ URL(string: $0) }), let link = FolioLink(url),
-              link.points(to: candidate, file: file) else { return nil }
+            link.points(to: candidate, file: file)
+        else { return nil }
         switch link.target {
         case .annotation(let id): return .annotation(id)
         case .passage: return .passage
@@ -130,7 +153,9 @@ public enum OpenList {
 
     /// The rows of the Open pane, in the order given: every entry for the whole set, for this file only those
     /// about it (`about`). A row is marked when its item is about an annotation of the file on screen.
-    public static func paneRows(_ entries: [OpenEntry], scope: Scope, candidate: FolioLink.Candidate?, file: String) -> [PaneRow] {
+    public static func paneRows(_ entries: [OpenEntry], scope: Scope, candidate: FolioLink.Candidate?, file: String)
+        -> [PaneRow]
+    {
         entries.compactMap { entry in
             let found = Self.about(entry.item, candidate: candidate, file: file)
             if scope == .file, found == nil { return nil }

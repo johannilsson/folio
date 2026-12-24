@@ -128,8 +128,13 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         scrollHost.preview.onLink = { [weak self] url in self?.follow(url) }
         scrollHost.preview.onFileLink = { [weak self] url in self?.follow(file: url) }
         scrollHost.preview.load(currentDocument)
-        annotations = AnnotationController(owner: self, host: scrollHost, store: currentStore,
-                                           source: scrollHost.source, preview: scrollHost.preview)
+        annotations = AnnotationController(
+            owner: self,
+            host: scrollHost,
+            store: currentStore,
+            source: scrollHost.source,
+            preview: scrollHost.preview
+        )
         annotations.onPendingChange = { [weak self] in
             self?.syncButtons()
             // Resolved or put back here (our own writes are not reported by the poller): links to it follow.
@@ -141,10 +146,11 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         scrollHost.preview.textView.keyHandler = keys
         syncButtons()
 
-        workspace.onEvent = { [weak self] type, id in self?.workspaceEvent(type, id) }
+        workspace.onEvent = { [weak self] event, id in self?.workspaceEvent(event, id) }
         workspace.startWatching()
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     // MARK: links into Folio
@@ -177,7 +183,11 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     func follow(file link: URL) {
         guard let url = WikiLinks.file(for: link, relativeTo: currentDocument.file) else { return }
         guard FileManager.default.fileExists(atPath: url.path) else { return AppServer.tell("That file isn't here") }
-        if WelcomeDropView.isMarkdown(url) { _ = AppServer.reveal(url, annotation: nil) } else { NSWorkspace.shared.open(url) }
+        if WelcomeDropView.isMarkdown(url) {
+            _ = AppServer.reveal(url, annotation: nil)
+        } else {
+            NSWorkspace.shared.open(url)
+        }
     }
 
     /// A click on a live link in the preview.
@@ -190,7 +200,10 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     /// into Folio says why, as the preview does when the mouse rests on it.
     func follow(source url: URL) {
         if url.scheme == nil || url.isFileURL { return follow(file: url) }
-        guard url.scheme == "folio" else { NSWorkspace.shared.open(url); return }
+        guard url.scheme == "folio" else {
+            NSWorkspace.shared.open(url)
+            return
+        }
         if case .dead(let reason) = linkState(url) { return AppServer.tell(reason) }
         follow(url)
     }
@@ -219,19 +232,22 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     }
 
     /// A file changed: the text and the annotations follow. Subclasses also update what they show.
-    func workspaceEvent(_ type: String, _ id: String) {
-        if type == "folio:changed", let document = workspace.document(id: id) { store(for: document).reload() }
-        // The source follows the file it is showing, unless typing is waiting to be saved.
-        if type == "md:changed", mode == .source, workspace.document(id: id) === currentDocument {
-            scrollHost.source.reloadFromDisk()
-        }
-        if type == "md:changed", workspace.document(id: id) === currentDocument {
+    func workspaceEvent(_ event: Document.Event, _ id: String) {
+        let document = workspace.document(id: id)
+        switch event {
+        case .sidecarChanged:
+            if let document { store(for: document).reload() }
+        case .fileChanged where document === currentDocument:
+            // The source follows the file it is showing, unless typing is waiting to be saved.
+            if mode == .source { scrollHost.source.reloadFromDisk() }
             scrollHost.preview.reloadFromDisk()
             // A checkout changes the file and moves HEAD: the change marks compare with the new commit.
             refreshCommitted()
+        case .fileChanged:
+            break
         }
         // An annotation or a passage a link points at may have gone, or come back.
-        if type == "md:changed" || type == "folio:changed" { AppServer.refreshLinks() }
+        AppServer.refreshLinks()
     }
 
     func stopWatching() {
@@ -275,7 +291,9 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
             scrollHost.source.goToChange(forward: forward)
             return
         }
-        if let spot = scrollHost.preview.goToChange(forward: forward) { scrollHost.reveal(top: CGFloat(spot.top), bottom: CGFloat(spot.bottom)) }
+        if let spot = scrollHost.preview.goToChange(forward: forward) {
+            scrollHost.reveal(top: CGFloat(spot.top), bottom: CGFloat(spot.bottom))
+        }
     }
 
     /// Go ▸ Toggle Change: the change at the caret opens in place, or closes.
@@ -334,7 +352,14 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         let items = paletteFiles + paletteAnnotations + commands
         let area = scrollHost.convert(scrollHost.bounds, to: nil)
         let top = window.convertPoint(toScreen: NSPoint(x: area.midX, y: window.contentLayoutRect.maxY - 12))
-        palette.show(in: window, top: top, width: area.width, items: items, lines: Palette.lineCount(shownText), text: text)
+        palette.show(
+            in: window,
+            top: top,
+            width: area.width,
+            items: items,
+            lines: Palette.lineCount(shownText),
+            text: text
+        )
     }
 
     /// The files the palette offers: the recent ones, but the one on screen. A set window offers its own.
@@ -344,8 +369,13 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         return RecentFiles.list().filter { $0.resolvingSymlinksInPath() != here }.map { url in
             var path = url.path
             if path.hasPrefix(home + "/") { path = "~" + path.dropFirst(home.count) }
-            return Palette.Item(kind: .file, id: "url:" + url.path, title: url.lastPathComponent, searched: path,
-                                detail: (path as NSString).deletingLastPathComponent)
+            return Palette.Item(
+                kind: .file,
+                id: "url:" + url.path,
+                title: url.lastPathComponent,
+                searched: path,
+                detail: (path as NSString).deletingLastPathComponent
+            )
         }
     }
 
@@ -355,8 +385,15 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
             let words = (annotation.target ?? annotation.replacement ?? "").replacingOccurrences(of: "\n", with: " ")
             let title = words.count > 80 ? String(words.prefix(80)) + "…" : words
             var detail = annotation.kind.name + " · " + annotation.author
-            if let comment = annotation.comment, !comment.isEmpty { detail += ": " + comment.replacingOccurrences(of: "\n", with: " ") }
-            return Palette.Item(kind: .annotation, id: annotation.id, title: title.isEmpty ? annotation.summary : title, detail: detail)
+            if let comment = annotation.comment, !comment.isEmpty {
+                detail += ": " + comment.replacingOccurrences(of: "\n", with: " ")
+            }
+            return Palette.Item(
+                kind: .annotation,
+                id: annotation.id,
+                title: title.isEmpty ? annotation.summary : title,
+                detail: detail
+            )
         }
     }
 
@@ -375,10 +412,20 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
             menu.update()
             for (index, item) in menu.items.enumerated() {
                 let place = path + [index]
-                entries.append(Palette.MenuEntry(
-                    title: item.title, menus: menus, path: place, action: item.action.map { NSStringFromSelector($0) },
-                    keyEquivalent: item.keyEquivalent, modifiers: item.keyEquivalentModifierMask, enabled: item.isEnabled,
-                    hidden: item.isHidden, separator: item.isSeparatorItem, submenu: item.hasSubmenu))
+                entries.append(
+                    Palette.MenuEntry(
+                        title: item.title,
+                        menus: menus,
+                        path: place,
+                        action: item.action.map { NSStringFromSelector($0) },
+                        keyEquivalent: item.keyEquivalent,
+                        modifiers: item.keyEquivalentModifierMask,
+                        enabled: item.isEnabled,
+                        hidden: item.isHidden,
+                        separator: item.isSeparatorItem,
+                        submenu: item.hasSubmenu
+                    )
+                )
                 paletteCommands[place.map(String.init).joined(separator: ".")] = item
                 if let submenu = item.submenu { walk(submenu, menus: menus + [submenu.title], path: place) }
             }
@@ -413,7 +460,8 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     /// Puts the caret at the start of line `line` (from 1) of the file on screen, and brings it into view.
     func goTo(line: Int) {
         guard let offset = Palette.lineStart(line, in: shownText) else { return }
-        let spot = mode == .source ? scrollHost.source.select(offset: offset) : scrollHost.preview.select(offset: offset)
+        let spot =
+            mode == .source ? scrollHost.source.select(offset: offset) : scrollHost.preview.select(offset: offset)
         if let spot { scrollHost.reveal(top: CGFloat(spot.top), bottom: CGFloat(spot.bottom)) }
     }
 
@@ -481,7 +529,8 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
             item.title = !ids.isEmpty && open == ids ? "Hide All Changes" : "Show All Changes"
             return !ids.isEmpty
         case #selector(nextChange(_:)), #selector(previousChange(_:)), #selector(toggleChange(_:)):
-            return mode == .source ? !scrollHost.source.changes.changes.isEmpty : !scrollHost.preview.changes.runs.isEmpty
+            return mode == .source
+                ? !scrollHost.source.changes.changes.isEmpty : !scrollHost.preview.changes.runs.isEmpty
         case #selector(biggerText(_:)):
             return TextZoom.bigger(AppConfig.textZoom) != nil
         case #selector(smallerText(_:)):
@@ -543,15 +592,21 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     /// Slides the field out or folds it into the icon. `completion` runs once it has its width.
     func setFindExpanded(_ on: Bool, completion: (() -> Void)? = nil) {
         let width = on ? findItem.preferredWidthForSearchField : Self.collapsedFindWidth
-        guard findWidth.constant != width else { completion?(); return }
+        guard findWidth.constant != width else {
+            completion?()
+            return
+        }
         NSAnimationContext.runAnimationGroup { context in
             context.duration = 0.2
             context.allowsImplicitAnimation = true
             findWidth.animator().constant = width
-        } completionHandler: { completion?() }
+        } completionHandler: {
+            completion?()
+        }
     }
 
-    /// A field with nothing in it folds back into the icon once it is left; one with text stays, so Find Next keeps working.
+    /// A field with nothing in it folds back into the icon once it is left; one with text stays, so Find Next keeps
+    /// working.
     func controlTextDidEndEditing(_ notification: Notification) {
         guard notification.object as? NSSearchField === findItem.searchField else { return }
         let typed = (notification.userInfo?["NSFieldEditor"] as? NSText)?.string ?? findItem.searchField.stringValue
@@ -576,7 +631,9 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     // Clearing the field (its clear button, or deleting the text) ends the search but not the editing:
     // the cursor stays in the field. Esc leaves it for the text.
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
-        guard control === findItem.searchField, selector == #selector(NSResponder.cancelOperation(_:)) else { return false }
+        guard control === findItem.searchField, selector == #selector(NSResponder.cancelOperation(_:)) else {
+            return false
+        }
         window?.makeFirstResponder(textResponder)
         return true
     }
@@ -590,8 +647,10 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         // The toolbar draws every symbol at its own fixed size (point size, scale and
         // image size are ignored), so the visual weight is chosen by the symbol.
         // The document is "selected" while its rendered preview shows; clicking it switches to the source.
-        sourceItem.image = NSImage(systemSymbolName: sourceOn ? "doc.text" : "doc.text.fill",
-                                   accessibilityDescription: "Preview")
+        sourceItem.image = NSImage(
+            systemSymbolName: sourceOn ? "doc.text" : "doc.text.fill",
+            accessibilityDescription: "Preview"
+        )
         sourceItem.toolTip = sourceOn ? "Show the preview" : "Show the markdown source"
         commentsItem.image = commentsImage()
         commentsItem.toolTip = pendingCount == 0 ? "Comments" : "Comments (\(pendingCount))"
@@ -607,25 +666,36 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     /// (cut out of the filled one), so the count is a quiet detail of the icon itself.
     private func commentsImage() -> NSImage? {
         guard pendingCount > 0 else {
-            return NSImage(systemSymbolName: commentsOn ? "text.bubble.fill" : "text.bubble",
-                           accessibilityDescription: "Comments")
+            return NSImage(
+                systemSymbolName: commentsOn ? "text.bubble.fill" : "text.bubble",
+                accessibilityDescription: "Comments"
+            )
         }
         // The toolbar scales its own symbols up but draws this image as is, so it starts larger
         // to match the other icons.
-        guard let bubble = NSImage(systemSymbolName: commentsOn ? "bubble.fill" : "bubble",
-                                   accessibilityDescription: "Comments")?
-            .withSymbolConfiguration(.init(pointSize: 17.5, weight: .regular)) else { return nil }
+        guard
+            let bubble = NSImage(
+                systemSymbolName: commentsOn ? "bubble.fill" : "bubble",
+                accessibilityDescription: "Comments"
+            )?
+            .withSymbolConfiguration(.init(pointSize: 17.5, weight: .regular))
+        else { return nil }
         let text = pendingCount > 99 ? "99+" : String(pendingCount)
         let size = bubble.size
         let image = NSImage(size: size, flipped: false) { rect in
             bubble.draw(in: rect)
             let font = NSFont.systemFont(ofSize: rect.height * (text.count > 1 ? 0.36 : 0.44), weight: .semibold)
-            let attributed = NSAttributedString(string: text, attributes: [.font: font, .foregroundColor: NSColor.black])
+            let attributed = NSAttributedString(
+                string: text,
+                attributes: [.font: font, .foregroundColor: NSColor.black]
+            )
             // Digits are centered on their own height, not the line box (which has room for
             // descenders), and sit a little above the middle: the bubble's body is above its tail.
             let center = rect.midY + rect.height * 0.07
-            let origin = NSPoint(x: rect.midX - attributed.size().width / 2,
-                                 y: center - font.capHeight / 2 + font.descender)
+            let origin = NSPoint(
+                x: rect.midX - attributed.size().width / 2,
+                y: center - font.capHeight / 2 + font.descender
+            )
             NSGraphicsContext.current?.cgContext.setBlendMode(self.commentsOn ? .destinationOut : .normal)
             attributed.draw(at: origin)
             return true
@@ -638,15 +708,21 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     // MARK: NSToolbarDelegate
 
     func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-        leadingToolbarItems + [.flexibleSpace, Self.changesID, .space, Self.sourceID, .space, Self.commentsID, .space, Self.findID] + trailingToolbarItems
+        leadingToolbarItems + [
+            .flexibleSpace, Self.changesID, .space, Self.sourceID, .space, Self.commentsID, .space, Self.findID,
+        ]
+            + trailingToolbarItems
     }
 
     func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
         toolbarDefaultItemIdentifiers(toolbar)
     }
 
-    func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
-                 willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+    func toolbar(
+        _ toolbar: NSToolbar,
+        itemForItemIdentifier id: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
         switch id {
         case Self.changesID: return changesItem
         case Self.sourceID: return sourceItem
@@ -655,7 +731,6 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         default: return nil
         }
     }
-
 }
 
 /// The toolbar's search field. While it is folded into its icon it does not take the keyboard where
@@ -682,5 +757,6 @@ final class FolioWindowController: EditorWindowController {
         windowFrameAutosaveName = "FolioDocumentWindow"
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 }

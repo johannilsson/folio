@@ -21,7 +21,10 @@ final class AnnotationGutterView: NSView {
         let keep = Set(items.map { ObjectIdentifier($0.view) })
         for view in subviews where !keep.contains(ObjectIdentifier(view)) { view.removeFromSuperview() }
 
-        let stacked = CardLayout.stack(items.map { CardLayout.Card(anchor: $0.anchor, height: $0.view.frame.height) }, end: end)
+        let stacked = CardLayout.stack(
+            items.map { CardLayout.Card(anchor: $0.anchor, height: $0.view.frame.height) },
+            end: end
+        )
         for (index, top) in stacked.placed {
             let view = items[index].view
             if view.superview !== self { addSubview(view) }
@@ -49,9 +52,12 @@ final class CommentAdderView: NSView {
         AnnotationStyle.liftFloatingPill(layer)
         button.isBordered = false
         // The same text as the toast's message.
-        button.attributedTitle = NSAttributedString(string: "Comment", attributes: [
-            .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor,
-        ])
+        button.attributedTitle = NSAttributedString(
+            string: "Comment",
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 13), .foregroundColor: NSColor.labelColor,
+            ]
+        )
         button.target = self
         button.action = #selector(clicked)
         button.setAccessibilityIdentifier("comment")
@@ -61,6 +67,7 @@ final class CommentAdderView: NSView {
         isHidden = true
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override var isFlipped: Bool { true }
@@ -104,6 +111,7 @@ final class ToastView: NSView {
         isHidden = true
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
