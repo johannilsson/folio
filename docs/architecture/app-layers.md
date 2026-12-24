@@ -123,7 +123,6 @@ Older code that does not follow this page. Do not copy it; when you change it, m
 | The motion of the cards, and when an annotation has lost its place, are a dozen collections in `AnnotationController` | [#196](https://github.com/johannilsson/folio/issues/196), [#197](https://github.com/johannilsson/folio/issues/197) |
 | The room for inline cards is kept by each surface and shifted by hand | [#136](https://github.com/johannilsson/folio/issues/136) |
 | Resolving a `folio://` link, and why one is dead, is in Swift too | [#133](https://github.com/johannilsson/folio/issues/133) |
-| Which files a set folder lists is in `FolderWatch` too | [#198](https://github.com/johannilsson/folio/issues/198) |
 | MCP's `annotate` does not share the CLI's path | [#135](https://github.com/johannilsson/folio/issues/135) |
 | A set with a custom root has another sidecar in the app than in the CLI and MCP | [#134](https://github.com/johannilsson/folio/issues/134) |
 | The self-test checks rules, not only wiring | [#137](https://github.com/johannilsson/folio/issues/137) |

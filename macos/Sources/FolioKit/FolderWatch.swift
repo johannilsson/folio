@@ -25,15 +25,15 @@ public enum FolderWatch {
     /// The markdown files of `folder` after `events`, from `files` before them, and the folders under it to walk
     /// again (their files then replaced, `replacing`). A markdown file is there if `isFile` says so now; a folder
     /// that came, went or moved is walked again, as what is in it came, went or moved with it; anything else
-    /// (the files a build writes) changes nothing. What a walk skips (names starting with ".", `node_modules`)
-    /// is skipped here too.
+    /// (the files a build writes) changes nothing. Which files and folders count is the walk's rule
+    /// (`Rust.setListed`), so what it skips is skipped here too.
     public static func apply(_ events: [Event], to files: Set<String>, folder: String, isFile: (String) -> Bool)
         -> (files: Set<String>, rescan: Set<String>)
     {
         var files = files
         var rescan: Set<String> = []
         for event in events {
-            guard let relative = relative(event.path, in: folder) else {
+            guard isUnder(event.path, folder) else {
                 if event.lost { rescan.insert(folder) }
                 continue
             }
@@ -41,12 +41,11 @@ public enum FolderWatch {
                 rescan.insert(event.path)
                 continue
             }
-            guard !relative.contains(where: skipped) else { continue }
+            guard Rust.setListed(event.path, in: folder, isFolder: event.isFolder) else { continue }
             if event.isFolder {
                 if event.moved { rescan.insert(event.path) }
                 continue
             }
-            guard isMarkdown(event.path) else { continue }
             if isFile(event.path) { files.insert(event.path) } else { files.remove(event.path) }
         }
         // A folder walked again covers the folders in it.
@@ -67,18 +66,8 @@ public enum FolderWatch {
         return folder + path.dropFirst(realFolder.count)
     }
 
-    /// The names of the folders from `folder` down to `path`, and its own; nil when it is not under `folder`.
-    private static func relative(_ path: String, in folder: String) -> [Substring]? {
-        if path == folder { return [] }
-        guard path.hasPrefix(folder + "/") else { return nil }
-        return path.dropFirst(folder.count + 1).split(separator: "/")
-    }
-
-    /// Skipped, as by the walk (`set::scan_folder`).
-    private static func skipped(_ name: Substring) -> Bool { name.hasPrefix(".") || name == "node_modules" }
-
-    private static func isMarkdown(_ path: String) -> Bool {
-        let ext = (path as NSString).pathExtension.lowercased()
-        return ext == "md" || ext == "markdown"
+    /// Whether `path` is `folder` or under it.
+    private static func isUnder(_ path: String, _ folder: String) -> Bool {
+        path == folder || path.hasPrefix(folder + "/")
     }
 }

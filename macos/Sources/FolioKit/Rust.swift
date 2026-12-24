@@ -299,6 +299,12 @@ public enum Rust {
         return try answer(folio_scan_folder(folder), as: Answer.self).files
     }
 
+    /// Whether a set's `folder` lists the file at `path`, or, when `isFolder`, whether its walk reaches the folder
+    /// at `path` (`set::listed`, `set::walked`): by the path alone, as `scanFolder` would find it.
+    public static func setListed(_ path: String, in folder: String, isFolder: Bool) -> Bool {
+        folio_set_listed(folder, path, isFolder)
+    }
+
     /// Adds files to the set, creating it if needed. Files already in it are skipped.
     public static func setAdd(_ name: String, files: [URL]) throws {
         try run(folio_set_add(name, json(files.map(\.path)), nil))

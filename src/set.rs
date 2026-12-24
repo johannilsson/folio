@@ -340,6 +340,20 @@ fn scan_into(dir: &Path, wanted: &dyn Fn(&Path) -> bool, found: &mut Vec<PathBuf
     }
 }
 
+/// Whether the walk of `folder` reaches `path`: it is `folder` or in it, and neither it nor a folder between is
+/// skipped. For a folder, whether its files can be listed.
+#[must_use]
+pub fn walked(folder: &Path, path: &Path) -> bool {
+    path.strip_prefix(folder).is_ok_and(|relative| !relative.iter().any(|name| is_skipped(&name.to_string_lossy())))
+}
+
+/// Whether `folder` lists the file at `path` (`scan_folder`'s rules, by its path alone): a markdown file the
+/// walk reaches.
+#[must_use]
+pub fn listed(folder: &Path, path: &Path) -> bool {
+    path != folder && walked(folder, path) && is_markdown(path)
+}
+
 /// The extension of `path` in lower case.
 fn extension(path: &Path) -> Option<String> {
     path.extension().map(|e| e.to_string_lossy().to_lowercase())
@@ -363,8 +377,8 @@ pub struct FolderFile {
 }
 
 /// The markdown files of `folder` among `paths` (those the app knows are there, from watching the folder), in
-/// the order `scan_folder` lists them, so the folder is not walked again. Only paths in the folder count, by the
-/// scan's rules (markdown, nothing under a hidden folder or `node_modules`), each once.
+/// the order `scan_folder` lists them, so the folder is not walked again. Only the paths it lists count (`listed`),
+/// each once.
 #[must_use]
 pub fn known_files(folder: &Path, paths: &[PathBuf]) -> Vec<PathBuf> {
     /// One step on the way down to a file. In each folder its files come before its subfolders, each by name in lower
@@ -383,11 +397,11 @@ pub fn known_files(folder: &Path, paths: &[PathBuf]) -> Vec<PathBuf> {
     let mut known: Vec<Known> = paths
         .iter()
         .filter_map(|path| {
-            let names: Vec<String> = path.strip_prefix(folder).ok()?.iter().map(|n| n.to_string_lossy().to_string()).collect();
-            let (file, folders) = names.split_last()?;
-            if names.iter().any(|name| is_skipped(name)) || !is_markdown(path) {
+            if !listed(folder, path) {
                 return None;
             }
+            let names: Vec<String> = path.strip_prefix(folder).ok()?.iter().map(|n| n.to_string_lossy().to_string()).collect();
+            let (file, folders) = names.split_last()?;
             let mut steps: Vec<Step> = folders.iter().map(|name| Step::Folder(name.to_lowercase())).collect();
             steps.push(Step::File(file.to_lowercase()));
             Some(Known { steps, path: path.clone() })
@@ -814,6 +828,31 @@ mod tests {
         let names: Vec<String> =
             scan_folder(&tmp).iter().map(|p| p.strip_prefix(&tmp).unwrap().to_string_lossy().replace('\\', "/")).collect();
         assert_eq!(names, ["A.md", "b.md", "c.markdown", "archive/x.md", "research/z.md", "research/deep/y.md"]);
+    }
+
+    #[test]
+    fn a_folder_lists_markdown_files_its_walk_reaches() {
+        let folder = Path::new("/w/wiki");
+        for path in ["/w/wiki/a.md", "/w/wiki/area/b.MARKDOWN"] {
+            assert!(listed(folder, Path::new(path)), "{path}");
+        }
+        let not_listed = [
+            "/w/wiki",
+            "/w/wiki/notes.txt",
+            "/w/wiki/.obsidian/w.md",
+            "/w/wiki/.a.md",
+            "/w/wiki/node_modules/pkg/readme.md",
+            "/w/wikis/a.md",
+            "/elsewhere/a.md",
+        ];
+        for path in not_listed {
+            assert!(!listed(folder, Path::new(path)), "{path}");
+        }
+        // Folders: the walk goes into the folder itself and those under it, not into skipped ones.
+        assert!(walked(folder, folder) && walked(folder, Path::new("/w/wiki/area")));
+        for path in ["/w/wiki/.git", "/w/wiki/app/node_modules/pkg", "/w/wikis"] {
+            assert!(!walked(folder, Path::new(path)), "{path}");
+        }
     }
 
     #[test]

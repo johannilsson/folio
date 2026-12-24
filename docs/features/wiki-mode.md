@@ -231,7 +231,8 @@ Follows [where code goes](../architecture/app-layers.md). The engine (`sidecar.r
 - **The folder tree** belongs to the window controller beside the set's files (one owner, see
   [who owns what](../architecture/app-layers.md#who-owns-what)). It is walked once when the window opens, then followed from what
   the file system says changed (`FolderWatcher`, FSEvents down to single files; the rules for what a change means
-  are `FolderWatch` in FolioKit): a markdown file's change updates it, a folder that came, went or moved is walked
+  are `FolderWatch` in FolioKit, and which files and folders count is the walk's own rule, `set::listed` and
+  `set::walked`, through `folio_set_listed`): a markdown file's change updates it, a folder that came, went or moved is walked
   again, and the rest (the files a build writes) is ignored. Walking costs what the folder holds, and a folder
   that is a whole checkout can be tens of thousands of folders of build output; following changes costs what
   changed. The set is still read twice a second, off the main thread, for its manifest and branches, with the
