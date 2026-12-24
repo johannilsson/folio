@@ -473,13 +473,18 @@ fn home() -> Option<PathBuf> {
     env_path("HOME").or_else(|| env_path("USERPROFILE"))
 }
 
-/// An absolute path to a markdown file. Folio only works on those, and the tools write beside them.
-fn path_value(raw: &str) -> Result<PathBuf, String> {
-    let path = match (raw.strip_prefix("~/"), home()) {
+/// `raw` with a leading `~/` read as the home folder, as files and folders both take it.
+fn home_path(raw: &str) -> PathBuf {
+    match (raw.strip_prefix("~/"), home()) {
         (Some(rest), Some(home)) => home.join(rest),
         // Without a home folder a path in it is refused as not absolute.
         _ => PathBuf::from(raw),
-    };
+    }
+}
+
+/// An absolute path to a markdown file. Folio only works on those, and the tools write beside them.
+fn path_value(raw: &str) -> Result<PathBuf, String> {
+    let path = home_path(raw);
     if !path.is_absolute() {
         return Err(format!("give an absolute path, not {raw}"));
     }
@@ -512,7 +517,7 @@ fn folders_arg(args: &Value) -> Result<Vec<PathBuf>, String> {
         .iter()
         .map(|f| {
             let raw = f.as_str().ok_or("`folders` must hold strings")?;
-            let path = PathBuf::from(raw);
+            let path = home_path(raw);
             if !path.is_absolute() {
                 return Err(format!("give an absolute path, not {raw}"));
             }
@@ -1519,6 +1524,14 @@ mod tests {
         assert_eq!(ok(&NoApp, "set_list", json!({ "name": "review" }))["files"].as_array().unwrap().len(), 1);
         assert!(err(&NoApp, "set_list", json!({ "name": "../evil" })).contains("invalid set name"));
         assert!(err(&NoApp, "set_add", json!({ "name": "review", "files": [absolute("/etc/hosts")] })).contains("not a markdown file"));
+    }
+
+    #[test]
+    fn a_folder_may_start_with_the_home_folder_as_a_file_may() {
+        let home = home().unwrap();
+        assert_eq!(folders_arg(&json!({ "folders": ["~/"] })).unwrap(), vec![home.join("")]);
+        assert_eq!(path_value("~/doc.md").unwrap(), home.join("doc.md"));
+        assert!(folders_arg(&json!({ "folders": ["notes"] })).unwrap_err().contains("absolute"));
     }
 
     fn window(file: &Path, front: bool, focused: &Value) -> Value {
