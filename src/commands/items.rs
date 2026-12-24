@@ -1,6 +1,6 @@
 //! `folio items`: the open items of files or of a set.
 
-use super::Format;
+use super::{printable_line, Format};
 use crate::file;
 use crate::location::canonical;
 use crate::set;
@@ -65,18 +65,24 @@ pub fn run(named: &[PathBuf], set_name: Option<&str>, tag: Option<&str>, format:
         println!("{}", serde_json::to_string_pretty(&found)?);
         return Ok(());
     }
-    for Found { file, item } in &found {
-        println!("{:<11} {}:{}  {}", item.tag, file.display(), item.line, item.text);
-        for (label, value) in [("url", &item.url), ("link", &item.folio), ("note", &item.note)] {
-            if let Some(value) = value {
-                println!("{:<11} {}: {}", "", label, value);
-            }
-        }
+    for item in &found {
+        println!("{}", as_text(item));
     }
     if found.is_empty() {
         println!("No open items");
     }
     Ok(())
+}
+
+/// The item as lines for a person, safe to print.
+fn as_text(Found { file, item }: &Found) -> String {
+    let mut lines = vec![printable_line(&format!("{:<11} {}:{}  {}", item.tag, file.display(), item.line, item.text))];
+    for (label, value) in [("url", &item.url), ("link", &item.folio), ("note", &item.note)] {
+        if let Some(value) = value {
+            lines.push(printable_line(&format!("{:<11} {}: {}", "", label, value)));
+        }
+    }
+    lines.join("\n")
 }
 
 #[cfg(test)]
@@ -110,5 +116,18 @@ mod tests {
         assert_eq!(files(&[tmp.join("spec.md")], Some("s")).unwrap().len(), 3);
         let tags: Vec<_> = find(&[], Some("s"), None).unwrap().into_iter().map(|f| f.item.tag).collect();
         assert_eq!(tags, ["waiting", "investigate", "replied"]);
+    }
+
+    #[test]
+    fn an_item_cannot_send_escape_sequences_to_the_terminal() {
+        let tmp = temp_dir("items-escapes");
+        let evil = "\u{1b}]0;title\u{7}";
+        let file = tmp.join("a.md");
+        write(&file, &format!("- [ ] ask{evil} https://x.y/{evil} folio://document?file={evil} #waiting\n  - note{evil}\n"));
+        let found = find(&[file], None, None).unwrap();
+        assert!(found[0].item.url.is_some() && found[0].item.folio.is_some() && found[0].item.note.is_some());
+        let text = as_text(&found[0]);
+        assert_eq!(text.matches("\u{fffd}]0;title\u{fffd}").count(), 4, "{text:?}");
+        assert!(!text.contains(['\u{1b}', '\u{7}']), "{text:?}");
     }
 }
