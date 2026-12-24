@@ -1,5 +1,5 @@
-import Foundation
 import FolioKit
+import Foundation
 
 /// The committed text of the file a view shows (the source's or the preview's), read again only when HEAD
 /// has moved since it was read (a commit, a checkout): what its change marks compare with.
@@ -31,7 +31,7 @@ final class CommittedCopy {
             guard !Task.isCancelled, self.file == file else { return }
             self.head = head
             self.text = text
-            self.onChange()
+            onChange()
         }
     }
 }
@@ -54,7 +54,9 @@ enum CommittedText {
 
     /// `file` as it is in HEAD.
     static func text(of file: URL) async -> String? {
-        guard let output = await run(["show", "HEAD:./" + file.lastPathComponent], in: file.deletingLastPathComponent()) else { return nil }
+        guard
+            let output = await run(["show", "HEAD:./" + file.lastPathComponent], in: file.deletingLastPathComponent())
+        else { return nil }
         return String(data: output, encoding: .utf8)
     }
 

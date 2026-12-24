@@ -66,14 +66,21 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
     // sidebar button sits in its top strip, and the toolbar after the tracking separator
     // belongs to the editor.
     // Back and forward come first over the editor, as in Finder.
-    override var leadingToolbarItems: [NSToolbarItem.Identifier] { [.toggleSidebar, .sidebarTrackingSeparator, Self.backID, Self.forwardID] }
+    override var leadingToolbarItems: [NSToolbarItem.Identifier] {
+        [.toggleSidebar, .sidebarTrackingSeparator, Self.backID, Self.forwardID]
+    }
     // The Open pane is an inspector, as in Xcode: a second tracking separator follows its divider, so the
     // editor's buttons stay over the editor and the pane's button sits at the trailing edge, over the pane
     // while it is open.
-    override var trailingToolbarItems: [NSToolbarItem.Identifier] { [Self.openPaneSeparatorID, .flexibleSpace, Self.openPaneID] }
+    override var trailingToolbarItems: [NSToolbarItem.Identifier] {
+        [Self.openPaneSeparatorID, .flexibleSpace, Self.openPaneID]
+    }
 
-    override func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier,
-                          willBeInsertedIntoToolbar flag: Bool) -> NSToolbarItem? {
+    override func toolbar(
+        _ toolbar: NSToolbar,
+        itemForItemIdentifier id: NSToolbarItem.Identifier,
+        willBeInsertedIntoToolbar flag: Bool
+    ) -> NSToolbarItem? {
         if id == .sidebarTrackingSeparator, let split {
             return NSTrackingSeparatorToolbarItem(identifier: id, splitView: split.splitView, dividerIndex: 0)
         }
@@ -179,28 +186,29 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
         updateFileReferences()
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     // MARK: following the files
 
-    override func workspaceEvent(_ type: String, _ id: String) {
-        super.workspaceEvent(type, id)
+    override func workspaceEvent(_ event: Document.Event, _ id: String) {
+        super.workspaceEvent(event, id)
         // Annotations came or went in some file: its badge moves.
-        if type == "folio:changed" { sidebar.reload() }
+        if event == .sidecarChanged { sidebar.reload() }
         // A file changed: its open items may differ.
-        if type == "md:changed" {
+        if event == .fileChanged {
             pageItems[id] = nil
             updateOpenItems()
         }
         // A wiki page changed, or the file on screen: the backlinks may differ.
-        if type == "md:changed", workspace.entries.first(where: { $0.document.id == id })?.inFolder == true {
+        if event == .fileChanged, workspace.entries.first(where: { $0.document.id == id })?.inFolder == true {
             pageReferences[id] = nil
             updateBacklinks()
         } else if id == currentID {
             updateBacklinks()
         }
         // A file of the set's folders changed while another was shown: it gets its dot.
-        if type == "md:changed", id != currentID, let name = folderNames[id] {
+        if event == .fileChanged, id != currentID, let name = folderNames[id] {
             if marks[id] == nil { marks[id] = .changed }
             sidebar.reload()
             if let text = SidebarTree.notice(added: [], removed: [], changed: [name]) { sidebar.showNotice(text) }
@@ -252,7 +260,11 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
         let removed = folderNames.keys.filter { now[$0] == nil }.sorted()
         for id in added { marks[id] = .new }
         for id in removed { marks[id] = nil }
-        if let text = SidebarTree.notice(added: added.compactMap { now[$0] }, removed: removed.compactMap { folderNames[$0] }, changed: []) {
+        if let text = SidebarTree.notice(
+            added: added.compactMap { now[$0] },
+            removed: removed.compactMap { folderNames[$0] },
+            changed: []
+        ) {
             sidebar.showNotice(text)
         }
         folderNames = now
@@ -318,7 +330,11 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
         var entries: [OpenEntry] = []
         for entry in workspace.entries {
             let id = entry.document.id
-            if pageItems[id] == nil { pageItems[id] = (try? Rust.openItems(in: (try? entry.document.readFile()) ?? "", tags: workspace.tags.map(\.name))) ?? [] }
+            if pageItems[id] == nil {
+                pageItems[id] =
+                    (try? Rust.openItems(in: (try? entry.document.readFile()) ?? "", tags: workspace.tags.map(\.name)))
+                    ?? []
+            }
             entries += (pageItems[id] ?? []).map { OpenEntry(pageID: id, page: entry.name, item: $0) }
         }
         openEntries = entries
@@ -369,7 +385,12 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
         openPane.scope = openScope
         openPane.references = FileReferences.byPage(fileReferences)
         openPane.counts = (openEntries.count, fileReferences.count)
-        openPane.rows = OpenList.paneRows(openEntries, scope: openScope, candidate: here?.candidate, file: here?.file ?? "")
+        openPane.rows = OpenList.paneRows(
+            openEntries,
+            scope: openScope,
+            candidate: here?.candidate,
+            file: here?.file ?? ""
+        )
         syncOpenButton()
     }
 
@@ -382,19 +403,34 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
 
     private func openPaneImage(count: Int) -> NSImage? {
         let name = openPaneOn ? "checklist.checked" : "checklist.unchecked"
-        guard let symbol = NSImage(systemSymbolName: name, accessibilityDescription: "Open items")
-                ?? NSImage(systemSymbolName: "checklist", accessibilityDescription: "Open items") else { return nil }
+        guard
+            let symbol = NSImage(systemSymbolName: name, accessibilityDescription: "Open items")
+                ?? NSImage(systemSymbolName: "checklist", accessibilityDescription: "Open items")
+        else { return nil }
         guard count > 0 else { return symbol }
         // The toolbar scales its own symbols up but draws this image as is, so it starts larger to match.
         let glyph = symbol.withSymbolConfiguration(.init(pointSize: 15, weight: .regular)) ?? symbol
-        let text = NSAttributedString(string: count > 99 ? "99+" : String(count), attributes: [
-            .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.black,
-        ])
+        let text = NSAttributedString(
+            string: count > 99 ? "99+" : String(count),
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 12, weight: .semibold), .foregroundColor: NSColor.black,
+            ]
+        )
         let gap: CGFloat = 3
         let textSize = text.size()
-        let size = NSSize(width: ceil(glyph.size.width + gap + textSize.width), height: ceil(max(glyph.size.height, textSize.height)))
+        let size = NSSize(
+            width: ceil(glyph.size.width + gap + textSize.width),
+            height: ceil(max(glyph.size.height, textSize.height))
+        )
         let image = NSImage(size: size, flipped: false) { rect in
-            glyph.draw(in: NSRect(x: 0, y: (rect.height - glyph.size.height) / 2, width: glyph.size.width, height: glyph.size.height))
+            glyph.draw(
+                in: NSRect(
+                    x: 0,
+                    y: (rect.height - glyph.size.height) / 2,
+                    width: glyph.size.width,
+                    height: glyph.size.height
+                )
+            )
             text.draw(at: NSPoint(x: glyph.size.width + gap, y: (rect.height - textSize.height) / 2))
             return true
         }
@@ -414,32 +450,26 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
     /// holds. An item that is not on its line any more (the file changed since) is not ticked.
     override func tickOpenItem(_ entry: OpenEntry) {
         guard let document = workspace.document(id: entry.pageID) else { return }
-        let write: () -> Void = { [weak self] in
-            guard let self else { return }
-            do {
-                let text = try document.readFile()
-                if try Rust.openItems(in: text, tags: workspace.tags.map(\.name)).contains(where: { $0.line == entry.item.line && $0.text == entry.item.text }) {
-                    try document.writeFile(try Rust.tickItem(in: text, line: entry.item.line))
-                    // Our own write is not reported back by the poller.
-                    if document === currentDocument {
-                        scrollHost.preview.reloadFromDisk()
-                        if mode == .source { scrollHost.source.reloadFromDisk() }
-                    }
+        // What is typed in it is saved first, so the write does not drop it. Not saved, nothing is ticked.
+        if mode == .source, document === currentDocument, !scrollHost.source.flush() { return }
+        do {
+            let text = try document.readFile()
+            let isThere = try Rust.openItems(in: text, tags: workspace.tags.map(\.name)).contains {
+                $0.line == entry.item.line && $0.text == entry.item.text
+            }
+            if isThere {
+                try document.writeFile(try Rust.tickItem(in: text, line: entry.item.line))
+                // Our own write is not reported back by the poller.
+                if document === currentDocument {
+                    scrollHost.preview.reloadFromDisk()
+                    if mode == .source { scrollHost.source.reloadFromDisk() }
                 }
-            } catch {
-                NSApp.presentError(error)
             }
-            pageItems[entry.pageID] = nil
-            updateOpenItems()
+        } catch {
+            NSApp.presentError(error)
         }
-        if mode == .source, document === currentDocument {
-            // What is typed in it is saved first, so the write does not drop it. Not saved, nothing is ticked.
-            Task { @MainActor in
-                if await scrollHost.source.flush() { write() }
-            }
-        } else {
-            write()
-        }
+        pageItems[entry.pageID] = nil
+        updateOpenItems()
     }
 
     // MARK: backlinks
@@ -464,7 +494,9 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
 
     private func computeFileReferences() -> [FileReference] {
         guard let here = linkTarget() else { return [] }
-        let pages = workspace.entries.filter(\.inFolder).map { FileReferences.Page(id: $0.document.id, name: $0.name, references: links(in: $0)) }
+        let pages = workspace.entries.filter(\.inFolder).map {
+            FileReferences.Page(id: $0.document.id, name: $0.name, references: links(in: $0))
+        }
         return FileReferences.collect(pages, candidate: here.candidate, file: here.file)
     }
 
@@ -493,7 +525,8 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
         guard let here = linkTarget() else { return [:] }
         var found: [String: [OpenEntry]] = [:]
         for entry in openEntries {
-            guard case .annotation(let id) = OpenList.about(entry.item, candidate: here.candidate, file: here.file) else { continue }
+            guard case .annotation(let id) = OpenList.about(entry.item, candidate: here.candidate, file: here.file)
+            else { continue }
             found[id, default: []].append(entry)
         }
         return found
@@ -502,7 +535,10 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
     /// The file on screen as a link names it: its checkout (nil when it is in none) and its path on disk.
     private func linkTarget() -> (candidate: FolioLink.Candidate?, file: String)? {
         guard let current = workspace.entries.first(where: { $0.document.id == currentID }) else { return nil }
-        return (current.checkout.map { FolioLink.Candidate(repo: $0.repo, branch: $0.branch, path: current.name) }, current.document.file.path)
+        return (
+            current.checkout.map { FolioLink.Candidate(repo: $0.repo, branch: $0.branch, path: current.name) },
+            current.document.file.path
+        )
     }
 
     /// Opens the page at the link: the page, then the words of the link selected.
@@ -526,15 +562,25 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
     /// link to a passage to the annotations whose text it overlaps.
     private func computeBacklinks() -> [String: [Backlink]] {
         let pages = workspace.entries.filter(\.inFolder)
-        guard !pages.isEmpty, let current = workspace.entries.first(where: { $0.document.id == currentID }) else { return [:] }
-        let candidate = current.checkout.map { FolioLink.Candidate(repo: $0.repo, branch: $0.branch, path: current.name) }
+        guard !pages.isEmpty, let current = workspace.entries.first(where: { $0.document.id == currentID }) else {
+            return [:]
+        }
+        let candidate = current.checkout.map {
+            FolioLink.Candidate(repo: $0.repo, branch: $0.branch, path: current.name)
+        }
         let file = current.document.file.path
         var text: String?
         var placed: [String: NSRange]?
         var found: [String: [Backlink]] = [:]
         for page in pages {
             for reference in links(in: page) where reference.link.points(to: candidate, file: file) {
-                let backlink = Backlink(pageID: page.document.id, page: page.name, context: reference.context, label: reference.label, line: reference.line)
+                let backlink = Backlink(
+                    pageID: page.document.id,
+                    page: page.name,
+                    context: reference.context,
+                    label: reference.label,
+                    line: reference.line
+                )
                 switch reference.link.target {
                 case .document:
                     // Not on a card; the References tab lists it.
@@ -546,8 +592,11 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
                     text = markdown
                     let ranges = placed ?? TextSurface.anchor(currentStore.pending, in: markdown)
                     placed = ranges
-                    guard let passage = TextSurface.anchorPassage(text: words, before: before, in: markdown) else { continue }
-                    for (id, range) in ranges where NSIntersectionRange(range, passage).length > 0 || range.location == passage.location {
+                    guard let passage = TextSurface.anchorPassage(text: words, before: before, in: markdown) else {
+                        continue
+                    }
+                    for (id, range) in ranges
+                    where NSIntersectionRange(range, passage).length > 0 || range.location == passage.location {
                         found[id, default: []].append(backlink)
                     }
                 }
@@ -561,7 +610,9 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
     /// The file a `[[link]]` means: a page of the set's folders, else another file of the set.
     private func page(of link: WikiLink) -> Workspace.Entry? {
         let entries = workspace.entries
-        return WikiLinks.resolve(link.name, among: entries.map(\.name), inWiki: entries.map(\.inFolder)).map { entries[$0] }
+        return WikiLinks.resolve(link.name, among: entries.map(\.name), inWiki: entries.map(\.inFolder)).map {
+            entries[$0]
+        }
     }
 
     override func linkState(_ url: URL) -> PreviewBuilder.LinkState {
@@ -584,8 +635,13 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
     override var paletteFiles: [Palette.Item] {
         workspace.entries.filter { $0.document.id != currentID }.map { entry in
             let folder = (entry.name as NSString).deletingLastPathComponent
-            return Palette.Item(kind: .file, id: "set:" + entry.document.id, title: (entry.name as NSString).lastPathComponent,
-                                searched: entry.name, detail: folder.isEmpty ? entry.group : folder + " · " + entry.group)
+            return Palette.Item(
+                kind: .file,
+                id: "set:" + entry.document.id,
+                title: (entry.name as NSString).lastPathComponent,
+                searched: entry.name,
+                detail: folder.isEmpty ? entry.group : folder + " · " + entry.group
+            )
         }
     }
 
@@ -597,7 +653,8 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
 
     private func subtitle(of entry: Workspace.Entry) -> String {
         SidebarTree.subtitle(
-            name: entry.name, checkout: entry.checkout,
+            name: entry.name,
+            checkout: entry.checkout,
             others: workspace.entries.compactMap { other in other.checkout.map { (name: other.name, checkout: $0) } }
         )
     }
@@ -653,17 +710,18 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
     /// it is in the set because it is in the folder.
     func remove(_ id: String, completion: (() -> Void)? = nil) {
         guard workspace.entries.count > 1, let document = workspace.document(id: id),
-              workspace.entries.first(where: { $0.document.id == id })?.inFolder == false else {
+            workspace.entries.first(where: { $0.document.id == id })?.inFolder == false
+        else {
             completion?()
             return
         }
         let finish = { [weak self] in
             guard let self else { return }
             do {
-                try Rust.setRemove(self.setName, files: [document.file])
-                self.workspace.reload()
+                try Rust.setRemove(setName, files: [document.file])
+                workspace.reload()
             } catch {
-                self.present(error)
+                present(error)
             }
             completion?()
         }

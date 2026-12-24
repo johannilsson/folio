@@ -1,5 +1,5 @@
-import Foundation
 import FolioKit
+import Foundation
 import Testing
 
 @Suite struct WordDiffTests {
@@ -52,8 +52,10 @@ import Testing
 
     @Test func aRewrittenSentenceIsOneEditNotAScatterOfSharedWords() {
         // Two unrelated texts that share "Tokens", "expire", "after" and "Refresh them".
-        let old = "Tokens expire after one hour. Refresh them when a request returns 401. Old tokens can be reused for five minutes after a refresh.\n"
-        let now = "4. Store it in your secrets manager, never in the repository.\n\nTokens expire after 15 minutes. Refresh them with `POST /auth/refresh` before they run out.\n"
+        let old =
+            "Tokens expire after one hour. Refresh them when a request returns 401. Old tokens can be reused for five minutes after a refresh.\n"
+        let now =
+            "4. Store it in your secrets manager, never in the repository.\n\nTokens expire after 15 minutes. Refresh them with `POST /auth/refresh` before they run out.\n"
         let diff = WordDiff(committed: old, now: now)
         #expect(diff.removed.count <= 2, "\(diff.removed)")
         #expect(diff.added.count <= 2, "\(diff.added.map { (now as NSString).substring(with: $0) })")
@@ -76,7 +78,10 @@ import Testing
 
     @Test func aShortWordAlikeBetweenTwoLargeEditsIsPartOfThem() {
         // "the" alone between two rewritten halves is not a landmark.
-        let diff = WordDiff(committed: "alpha beta gamma the delta epsilon zeta\n", now: "one two three the four five six\n")
+        let diff = WordDiff(
+            committed: "alpha beta gamma the delta epsilon zeta\n",
+            now: "one two three the four five six\n"
+        )
         #expect(diff.removed.count == 1 && diff.added.count == 1)
     }
 

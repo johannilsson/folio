@@ -28,7 +28,8 @@ public enum FolderWatch {
     /// (the files a build writes) changes nothing. What a walk skips (names starting with ".", `node_modules`)
     /// is skipped here too.
     public static func apply(_ events: [Event], to files: Set<String>, folder: String, isFile: (String) -> Bool)
-        -> (files: Set<String>, rescan: Set<String>) {
+        -> (files: Set<String>, rescan: Set<String>)
+    {
         var files = files
         var rescan: Set<String> = []
         for event in events {

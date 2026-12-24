@@ -103,7 +103,7 @@ Mockups (option A was chosen): https://claude.ai/artifact/VgWe6RKLH4vdDF1xzrgtLu
 
 ## How it is built
 
-Follows [where Swift code goes](../architecture/app-layers.md). No Rust or sidecar changes.
+Follows [where code goes](../architecture/app-layers.md). No Rust or sidecar changes.
 
 ### State
 

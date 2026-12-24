@@ -31,6 +31,7 @@ swift run --package-path macos Folio notes.md
 ```bash
 cargo test                                               # Rust unit tests (anchoring, strip_markdown, sets, wiki, MCP)
 cargo fmt --check && cargo clippy --all-targets -- -D warnings   # format and lints, as verify.sh runs them
+scripts/swiftlint.sh                                     # the Swift lints; the first run downloads SwiftLint
 swift test --package-path macos                          # FolioKit's unit tests, no desktop session needed
 macos/.build/debug/Folio --self-test macos/selftest.md   # the real app against throwaway copies and the real CLI; needs a desktop session
 ./scripts/verify.sh                                      # everything; --skip-macos leaves the app out
@@ -45,9 +46,9 @@ macos/.build/debug/Folio --self-test macos/selftest.md --only wiki,sets   # only
 - **CI** uses `--changed` for a pull request, and everything on `main` and for a pull request with the `pictures` label. What a narrowed run misses (a change in one area breaking a check of another) is caught on `main`.
 - The first window's areas run in order on one document. If an area fails alone and passes in the full run, it relies on one before it: run both.
 
-Which kind of test a rule gets depends on its layer ([where Swift code goes](architecture/app-layers.md), rule 8):
+Which kind of test a rule gets depends on its layer ([where code goes](architecture/app-layers.md#tests)):
 
-- **A logic or layout rule** gets a unit test in `macos/Tests/FolioKitTests/`.
+- **A logic or layout rule** gets a unit test in `macos/Tests/FolioKitTests/`. A suite that builds styled text (`PreviewBuilder`, `MarkdownHighlighter`, `NSFont`) is `@MainActor`, as in the app: tests run in parallel, and the system's monospaced font once came back nil in CI, most likely because several threads asked for fonts at once.
 - **Wiring** gets a self-test check: windows, focus, files changing underneath, the CLI and MCP against the live app.
 
 Add a test for new behaviour instead of writing a throwaway script.

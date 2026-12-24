@@ -48,7 +48,7 @@
 
       Agent->>Disk: writes the sidecar
       Doc->>Disk: poll, every 0.3 s
-      Doc->>Win: "folio:changed"
+      Doc->>Win: sidecarChanged
       Win->>Store: reload()
       Store->>Store: forget the undo history
       Store->>Ctl: onChange

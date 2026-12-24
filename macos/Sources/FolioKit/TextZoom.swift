@@ -54,43 +54,45 @@ public enum TextZoom {
     /// `style` with its spacing, indents, line heights and tab stops at `scale`. The blocks of a table keep
     /// their borders and padding.
     public static func scaled(_ style: NSParagraphStyle, by scale: CGFloat) -> NSParagraphStyle {
-        guard let copy = style.mutableCopy() as? NSMutableParagraphStyle else { return style }
-        copy.lineSpacing = style.lineSpacing * scale
-        copy.paragraphSpacing = style.paragraphSpacing * scale
-        copy.paragraphSpacingBefore = style.paragraphSpacingBefore * scale
-        copy.headIndent = style.headIndent * scale
-        copy.firstLineHeadIndent = style.firstLineHeadIndent * scale
-        copy.tailIndent = style.tailIndent * scale
-        copy.minimumLineHeight = style.minimumLineHeight * scale
-        copy.maximumLineHeight = style.maximumLineHeight * scale
-        copy.defaultTabInterval = style.defaultTabInterval * scale
-        copy.tabStops = style.tabStops.map { NSTextTab(textAlignment: $0.alignment, location: $0.location * scale, options: $0.options) }
-        return copy
+        style.with { copy in
+            copy.lineSpacing = style.lineSpacing * scale
+            copy.paragraphSpacing = style.paragraphSpacing * scale
+            copy.paragraphSpacingBefore = style.paragraphSpacingBefore * scale
+            copy.headIndent = style.headIndent * scale
+            copy.firstLineHeadIndent = style.firstLineHeadIndent * scale
+            copy.tailIndent = style.tailIndent * scale
+            copy.minimumLineHeight = style.minimumLineHeight * scale
+            copy.maximumLineHeight = style.maximumLineHeight * scale
+            copy.defaultTabInterval = style.defaultTabInterval * scale
+            copy.tabStops = style.tabStops.map {
+                NSTextTab(textAlignment: $0.alignment, location: $0.location * scale, options: $0.options)
+            }
+        }
     }
 
     /// Scales every font and paragraph style of `text` by `scale`, in place. The characters stay as they are,
     /// so a map of where they came from still holds. At 1 nothing is touched.
     public static func apply(_ scale: CGFloat, to text: NSMutableAttributedString) {
         guard scale != 1, text.length > 0 else { return }
-        let whole = NSRange(location: 0, length: text.length)
+        let whole = text.fullRange
         // Many runs share one style or font: each is scaled once.
         var styles: [ObjectIdentifier: NSParagraphStyle] = [:]
         var fonts: [ObjectIdentifier: NSFont] = [:]
-        var changes: [(NSAttributedString.Key, Any, NSRange)] = []
+        var changes: [(attributes: [NSAttributedString.Key: Any], range: NSRange)] = []
         text.enumerateAttribute(.font, in: whole) { value, range, _ in
             guard let font = value as? NSFont else { return }
             let new = fonts[ObjectIdentifier(font)] ?? scaled(font, by: scale)
             fonts[ObjectIdentifier(font)] = new
-            changes.append((.font, new, range))
+            changes.append(([.font: new], range))
         }
         text.enumerateAttribute(.paragraphStyle, in: whole) { value, range, _ in
             guard let style = value as? NSParagraphStyle else { return }
             let new = styles[ObjectIdentifier(style)] ?? scaled(style, by: scale)
             styles[ObjectIdentifier(style)] = new
-            changes.append((.paragraphStyle, new, range))
+            changes.append(([.paragraphStyle: new], range))
         }
         text.beginEditing()
-        for (key, value, range) in changes { text.addAttribute(key, value: value, range: range) }
+        for change in changes { text.addAttributes(change.attributes, range: change.range) }
         text.endEditing()
     }
 }

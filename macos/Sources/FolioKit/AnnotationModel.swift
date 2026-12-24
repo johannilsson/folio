@@ -102,4 +102,6 @@ public struct Sidecar: Codable, Equatable {
 extension Array where Element == Annotation {
     /// The annotations still to be dealt with: the ones not resolved.
     public var pending: [Annotation] { filter { !$0.resolved } }
+    /// Each by its id; the first one where an agent gave two the same.
+    var byID: [String: Annotation] { Dictionary(map { ($0.id, $0) }, uniquingKeysWith: { first, _ in first }) }
 }

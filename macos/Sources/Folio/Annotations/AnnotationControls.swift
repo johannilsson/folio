@@ -37,9 +37,12 @@ final class GrowingTextView: NSTextView {
         let paragraph = NSMutableParagraphStyle()
         paragraph.minimumLineHeight = 18
         defaultParagraphStyle = paragraph
-        typingAttributes = [.font: AnnotationStyle.bodyFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph]
+        typingAttributes = [
+            .font: AnnotationStyle.bodyFont, .foregroundColor: NSColor.labelColor, .paragraphStyle: paragraph,
+        ]
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     func fittingHeight(width: CGFloat) -> CGFloat {
@@ -71,7 +74,7 @@ final class GrowingTextView: NSTextView {
     }
 
     private func isSubmit(_ event: NSEvent) -> Bool {
-        event.keyCode == 36 && !event.modifierFlags.intersection([.command, .control]).isEmpty
+        event.keyCode == 36 && !event.modifierFlags.isDisjoint(with: [.command, .control])
     }
 
     override func cancelOperation(_ sender: Any?) {
@@ -93,9 +96,12 @@ final class GrowingTextView: NSTextView {
     override func draw(_ dirtyRect: NSRect) {
         super.draw(dirtyRect)
         guard string.isEmpty, !placeholder.isEmpty else { return }
-        placeholder.draw(at: NSPoint(x: textContainerOrigin.x, y: textContainerOrigin.y), withAttributes: [
-            .font: AnnotationStyle.bodyFont, .foregroundColor: NSColor.placeholderTextColor,
-        ])
+        placeholder.draw(
+            at: NSPoint(x: textContainerOrigin.x, y: textContainerOrigin.y),
+            withAttributes: [
+                .font: AnnotationStyle.bodyFont, .foregroundColor: NSColor.placeholderTextColor,
+            ]
+        )
     }
 
     /// Takes the text away, and the height it had.
@@ -175,6 +181,7 @@ final class AvatarView: NSView {
         super.init(frame: NSRect(x: 0, y: 0, width: AnnotationStyle.avatarSize, height: AnnotationStyle.avatarSize))
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override var isFlipped: Bool { true }
@@ -183,9 +190,12 @@ final class AvatarView: NSView {
     override func draw(_ dirtyRect: NSRect) {
         AnnotationStyle.avatarColor(for: name).setFill()
         NSBezierPath(ovalIn: bounds).fill()
-        let text = NSAttributedString(string: AnnotationStyle.initials(for: name), attributes: [
-            .font: NSFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: NSColor.white,
-        ])
+        let text = NSAttributedString(
+            string: AnnotationStyle.initials(for: name),
+            attributes: [
+                .font: NSFont.systemFont(ofSize: 10, weight: .medium), .foregroundColor: NSColor.white,
+            ]
+        )
         let size = text.size()
         text.draw(at: NSPoint(x: (bounds.width - size.width) / 2, y: (bounds.height - size.height) / 2))
     }

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Builds everything and runs all checks: the generated design tokens, the frontend build, Rust format, tests and lints, and on macOS
-# the app's unit tests (FolioKit) and its self-test.
+# the Swift format and lints, the app's unit tests (FolioKit) and its self-test.
 # Runs every step even if one fails, then reports a summary.
 # Usage: scripts/verify.sh [--skip-macos] [--changed [<base>]]
 #   --changed runs only what the files changed since <base> (default origin/main) can affect; anything it
@@ -65,6 +65,8 @@ if ((run_rust)) && [[ "$OS" == "Windows_NT" ]]; then
 fi
 # The macOS app opens real windows, so it needs a logged-in desktop session.
 if [[ "$(uname)" == "Darwin" && " $* " != *" --skip-macos "* ]]; then
+  ((run_macos_build)) && step "swift format" swift format lint --strict --parallel --recursive macos/Sources macos/Tests macos/Package.swift macos/scripts
+  ((run_macos_build)) && step "swift lints" scripts/swiftlint.sh
   ((run_macos_build)) && step "macos build" bash -c 'cargo build --release && swift build --package-path macos'
   ((run_swift_tests)) && step "macos unit tests" swift test --package-path macos
   # The file goes before --only: after `--only <areas>` the run hung in CI before its first check, probably because AppKit

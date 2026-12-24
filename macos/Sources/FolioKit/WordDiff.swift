@@ -30,26 +30,42 @@ public struct WordDiff: Equatable, Sendable {
         self.added = added
     }
 
-    /// A token is a run of letters and digits, a run of white space, or one other character.
-    private static func tokens(_ text: String) -> [(text: String, at: Int)] {
-        var result: [(text: String, at: Int)] = []
+    /// A run of letters and digits, a run of white space, or one other character, and where it starts.
+    private struct Token {
+        let text: String
+        let at: Int
+    }
+
+    /// What a character makes a token with: neighbours of the same kind are one token, but `other`s are one each.
+    private enum Kind {
+        case word, space, other
+
+        init(_ character: Character) {
+            if character.isLetter || character.isNumber {
+                self = .word
+            } else {
+                self = character.isWhitespace ? .space : .other
+            }
+        }
+    }
+
+    private static func tokens(_ text: String) -> [Token] {
+        var result: [Token] = []
         var offset = 0
         var current = ""
         var currentAt = 0
-        var kind = 0 // 1 word, 2 space, 0 none
+        var kind = Kind.other
         func flush() {
-            if !current.isEmpty { result.append((current, currentAt)) }
+            if !current.isEmpty { result.append(Token(text: current, at: currentAt)) }
             current = ""
-            kind = 0
         }
         for character in text {
-            let next = character.isLetter || character.isNumber ? 1 : (character.isWhitespace ? 2 : 0)
-            if next == 0 || next != kind { flush() }
+            let next = Kind(character)
+            if next == .other || next != kind { flush() }
             if current.isEmpty { currentAt = offset }
             current.append(character)
             kind = next
-            if next == 0 { flush() }
-            offset += String(character).utf16.count
+            offset += character.utf16.count
         }
         flush()
         return result
@@ -57,14 +73,19 @@ public struct WordDiff: Equatable, Sendable {
 
     /// The difference between the `committed` text of a run and what is there `now`.
     public init(committed: String, now: String) {
-        let old = Self.tokens(committed), new = Self.tokens(now)
+        let old = Self.tokens(committed)
+        let new = Self.tokens(now)
         var ids: [String: Int] = [:]
-        func id(_ token: (text: String, at: Int)) -> Int {
+        func id(_ token: Token) -> Int {
             if let known = ids[token.text] { return known }
             ids[token.text] = ids.count
             return ids.count - 1
         }
-        let alike = Self.cleaned(LineChanges.matches(old.map(id), new.map(id)), old: old.map(\.text), new: new.map(\.text))
+        let alike = Self.cleaned(
+            LineChanges.matches(old.map(id), new.map(id)),
+            old: old.map(\.text),
+            new: new.map(\.text)
+        )
         var removed: [Removed] = []
         var added: [NSRange] = []
         let end = now.utf16.count
@@ -72,7 +93,13 @@ public struct WordDiff: Equatable, Sendable {
         var (fromA, fromB) = (0, 0)
         for (a, b) in alike + [(old.count, new.count)] {
             if a > fromA {
-                removed.append(Removed(text: old[fromA..<a].map(\.text).joined(), at: fromB < new.count ? new[fromB].at : end, was: old[fromA].at))
+                removed.append(
+                    Removed(
+                        text: old[fromA..<a].map(\.text).joined(),
+                        at: fromB < new.count ? new[fromB].at : end,
+                        was: old[fromA].at
+                    )
+                )
             }
             if b > fromB {
                 let from = new[fromB].at
@@ -100,17 +127,26 @@ public struct WordDiff: Equatable, Sendable {
             // Runs of words that are alike one after the other, as ranges of `pairs`.
             var runs: [Range<Int>] = []
             var start = 0
-            for index in 1...pairs.count where index == pairs.count || pairs[index].0 != pairs[index - 1].0 + 1 || pairs[index].1 != pairs[index - 1].1 + 1 {
+            for index in 1...pairs.count
+            where index == pairs.count || pairs[index].0 != pairs[index - 1].0 + 1
+                || pairs[index].1 != pairs[index - 1].1 + 1
+            {
                 runs.append(start..<index)
                 start = index
             }
             var drop: Range<Int>?
             for (number, run) in runs.enumerated() {
-                let first = pairs[run.lowerBound], last = pairs[run.upperBound - 1]
-                let before = number > 0 ? (pairs[runs[number - 1].upperBound - 1].0 + 1, pairs[runs[number - 1].upperBound - 1].1 + 1) : (0, 0)
+                let first = pairs[run.lowerBound]
+                let last = pairs[run.upperBound - 1]
+                let before =
+                    number > 0
+                    ? (pairs[runs[number - 1].upperBound - 1].0 + 1, pairs[runs[number - 1].upperBound - 1].1 + 1)
+                    : (0, 0)
                 let after = number + 1 < runs.count ? pairs[runs[number + 1].lowerBound] : (old.count, new.count)
-                let deletedBefore = length(old[before.0..<first.0]), insertedBefore = length(new[before.1..<first.1])
-                let deletedAfter = length(old[(last.0 + 1)..<after.0]), insertedAfter = length(new[(last.1 + 1)..<after.1])
+                let deletedBefore = length(old[before.0..<first.0])
+                let insertedBefore = length(new[before.1..<first.1])
+                let deletedAfter = length(old[(last.0 + 1)..<after.0])
+                let insertedAfter = length(new[(last.1 + 1)..<after.1])
                 guard deletedBefore + insertedBefore > 0, deletedAfter + insertedAfter > 0 else { continue }
                 // A line break that both have stays: the edits on either side of it are on different lines.
                 guard !old[first.0...last.0].contains(where: { $0.contains("\n") }) else { continue }
@@ -130,21 +166,15 @@ public struct WordDiff: Equatable, Sendable {
     /// under, which should not run along a line break to the edge of the text.
     public static func words(in ranges: [NSRange], of text: String) -> [NSRange] {
         let string = text as NSString
-        func blank(_ index: Int) -> Bool {
-            guard let scalar = Unicode.Scalar(string.character(at: index)) else { return false }
-            return CharacterSet.whitespacesAndNewlines.contains(scalar)
-        }
         var result: [NSRange] = []
         for range in ranges where range.upperBound <= string.length {
             var from = range.location
             while from < range.upperBound {
                 // One line of the range.
                 var to = from
-                while to < range.upperBound, string.character(at: to) != 0x0A { to += 1 }
-                var low = from, high = to
-                while low < high, blank(low) { low += 1 }
-                while high > low, blank(high - 1) { high -= 1 }
-                if high > low { result.append(NSRange(location: low, length: high - low)) }
+                while to < range.upperBound, string.character(at: to) != NSString.lineBreak { to += 1 }
+                let words = string.trimmingBlanks(NSRange(location: from, length: to - from))
+                if words.length > 0 { result.append(words) }
                 from = to + 1
             }
         }
@@ -157,7 +187,11 @@ public struct WordDiff: Equatable, Sendable {
     public static func shown(_ markdown: String) -> String {
         let lines = markdown.split(separator: "\n", omittingEmptySubsequences: false).map { line -> String in
             var text = String(line)
-            text = text.replacingOccurrences(of: #"^\s*(#{1,6}\s+|[-*+]\s+|>\s*|\d+\.\s+)"#, with: "", options: .regularExpression)
+            text = text.replacingOccurrences(
+                of: #"^\s*(#{1,6}\s+|[-*+]\s+|>\s*|\d+\.\s+)"#,
+                with: "",
+                options: .regularExpression
+            )
             for mark in ["**", "__", "`"] { text = text.replacingOccurrences(of: mark, with: "") }
             return text
         }

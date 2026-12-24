@@ -9,7 +9,9 @@ extension SelfTest {
         let host = controller.scrollHost
         replaceSidecar([])
         replaceFile((try? String(contentsOf: source, encoding: .utf8)) ?? "")
-        _ = await until { self.previewText.contains("The last paragraph.") && self.controller.currentStore.pending.isEmpty }
+        _ = await until {
+            self.previewText.contains("The last paragraph.") && self.controller.currentStore.pending.isEmpty
+        }
 
         await darkDiagramChecks()
         await themeChecks()
@@ -20,7 +22,9 @@ extension SelfTest {
         controller.findItem.searchField.stringValue = "last paragraph"
         controller.findNext(nil)
         await check("Find selects the match in the preview") {
-            await self.until { (self.previewText as NSString).substring(with: textView.selectedRange()) == "last paragraph" }
+            await self.until {
+                (self.previewText as NSString).substring(with: textView.selectedRange()) == "last paragraph"
+            }
         }
         controller.findItem.searchField.stringValue = "zzz-not-there"
         controller.findNext(nil)
@@ -29,17 +33,22 @@ extension SelfTest {
         }
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         // The preview of a suggestion is not in the file, so Find does not stop on it.
-        _ = cli(["annotate", name, "--kind", "replace", "--context-before", "vineyard and the ", "--target", "cellar",
-                 "--replacement", "zzghost", "--author", "agent", "--source", "agent"])
+        _ = cli([
+            "annotate", name, "--kind", "replace", "--context-before", "vineyard and the ", "--target", "cellar",
+            "--replacement", "zzghost", "--author", "agent", "--source", "agent",
+        ])
         _ = await until { self.previewText.contains("cellarzzghost") }
         await check("Find skips the text of a suggestion's preview") {
             !self.previewView.find("zzghost", backwards: false) && self.previewView.find("cellar", backwards: false)
         }
         replaceSidecar([])
         _ = await until { !self.previewText.contains("zzghost") }
-        // A suggestion of several paragraphs stays in the text column: every paragraph of it is indented like the one it goes into.
-        _ = cli(["annotate", name, "--kind", "replace", "--context-before", "vineyard and the ", "--target", "cellar",
-                 "--replacement", "zzfirst\n\nzzsecond\n\nzzthird", "--author", "agent", "--source", "agent"])
+        // A suggestion of several paragraphs stays in the text column: every paragraph of it is indented like the one
+        // it goes into.
+        _ = cli([
+            "annotate", name, "--kind", "replace", "--context-before", "vineyard and the ", "--target", "cellar",
+            "--replacement", "zzfirst\n\nzzsecond\n\nzzthird", "--author", "agent", "--source", "agent",
+        ])
         _ = await until { self.previewText.contains("zzthird") }
         await check("the paragraphs of a long suggestion are in the text column") {
             guard let storage = textView.textStorage else { return false }
@@ -47,19 +56,26 @@ extension SelfTest {
             func indent(_ word: String) -> CGFloat? {
                 let found = text.range(of: word)
                 guard found.location != NSNotFound else { return nil }
-                return (storage.attribute(.paragraphStyle, at: found.location, effectiveRange: nil) as? NSParagraphStyle)?.headIndent
+                return
+                    (storage.attribute(.paragraphStyle, at: found.location, effectiveRange: nil) as? NSParagraphStyle)?
+                    .headIndent
             }
-            guard let own = indent("Natural wine"), let second = indent("zzsecond"), let third = indent("zzthird") else { return false }
+            guard let own = indent("Natural wine"), let second = indent("zzsecond"), let third = indent("zzthird")
+            else { return false }
             return own > 0 && second == own && third == own
         }
-        if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] { await snapshot("\(base)-long-suggestion.png") }
+        if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] {
+            await snapshot("\(base)-long-suggestion.png")
+        }
         replaceSidecar([])
         _ = await until { !self.previewText.contains("zzthird") }
         textView.setSelectedRange(NSRange(location: 0, length: 0))
 
         // With the pane closed, clicking annotated text opens its card beside it; Esc closes it.
-        _ = cli(["annotate", name, "--kind", "comment", "--context-before", "The last ", "--target", "paragraph",
-                 "--comment", "Open card", "--author", "agent", "--source", "agent"])
+        _ = cli([
+            "annotate", name, "--kind", "comment", "--context-before", "The last ", "--target", "paragraph",
+            "--comment", "Open card", "--author", "agent", "--source", "agent",
+        ])
         _ = await until { self.previewView.ranges.count == 1 }
         if pane.commentsOn {
             send("toggleComments:")
@@ -93,7 +109,11 @@ extension SelfTest {
                 before = host.scrollFraction
                 return before > 0.3 && host.scrollOffset > 1000
             }
-            if !scrolled { print("    height \(host.contentHeight), offset \(host.scrollOffset), fraction \(host.scrollFraction), text \(self.previewText.prefix(40))") }
+            if !scrolled {
+                print(
+                    "    height \(host.contentHeight), offset \(host.scrollOffset), fraction \(host.scrollFraction), text \(self.previewText.prefix(40))"
+                )
+            }
             return scrolled
         }
         send("toggleSource:")
@@ -117,7 +137,9 @@ extension SelfTest {
         }
         controller.window?.appearance = NSAppearance(named: .aqua)
         _ = await until(seconds: 20) { background(self.previewView.picture("mermaid:")).map { $0 > 0.8 } ?? false }
-        await check("a diagram is drawn light in a light window") { background(self.previewView.picture("mermaid:")).map { $0 > 0.8 } ?? false }
+        await check("a diagram is drawn light in a light window") {
+            background(self.previewView.picture("mermaid:")).map { $0 > 0.8 } ?? false
+        }
         controller.window?.appearance = NSAppearance(named: .darkAqua)
         await check("and drawn again, dark, when the window turns dark") {
             await self.until(seconds: 20) { background(self.previewView.picture("mermaid:")).map { $0 < 0.3 } ?? false }
@@ -148,7 +170,10 @@ extension SelfTest {
         let settings = app.settings
         settings.show(.general)
         settings.general.choose(theme: Theme.named("solarized"))
-        report("the settings show the theme chosen", settings.general.shownTheme.id == "solarized" && AppConfig.theme.id == "solarized")
+        report(
+            "the settings show the theme chosen",
+            settings.general.shownTheme.id == "solarized" && AppConfig.theme.id == "solarized"
+        )
         var paper: NSColor?
         controller.window?.effectiveAppearance.performAsCurrentDrawingAppearance {
             paper = controller.window?.backgroundColor.usingColorSpace(.sRGB)
@@ -189,7 +214,8 @@ extension SelfTest {
             return
         }
         let preview = win.scrollHost.preview
-        let alphaID = win.sidebar.fileIDs[0], betaID = win.sidebar.fileIDs[1]
+        let alphaID = win.sidebar.fileIDs[0]
+        let betaID = win.sidebar.fileIDs[1]
         await check("the set opens on its first file, in the preview") {
             await self.until { preview.window != nil && preview.textView.string.contains("The last paragraph.") }
         }
@@ -214,11 +240,19 @@ extension SelfTest {
         }
         win.sidebar.choose(betaID)
         await check("coming back restores the scroll position") {
-            await self.until { preview.textView.string.hasPrefix("BETA MARKER") && abs(host.scrollOffset - scrolled) < 80 }
+            await self.until {
+                preview.textView.string.hasPrefix("BETA MARKER") && abs(host.scrollOffset - scrolled) < 80
+            }
         }
         // An annotation made on the file on screen goes to its own sidecar.
-        _ = cli(["annotate", beta.lastPathComponent, "--kind", "comment", "--context-before", "BETA MARKER", "--target", "Paragraph 1",
-                 "--comment", "In beta", "--author", "agent", "--source", "agent"], in: beta.deletingLastPathComponent())
+        _ = cli(
+            [
+                "annotate", beta.lastPathComponent, "--kind", "comment", "--context-before", "BETA MARKER", "--target",
+                "Paragraph 1",
+                "--comment", "In beta", "--author", "agent", "--source", "agent",
+            ],
+            in: beta.deletingLastPathComponent()
+        )
         await check("an annotation of the file on screen is anchored there") {
             await self.until(seconds: 8) { win.annotations.anchors.count == 1 && preview.ranges.count == 1 }
         }

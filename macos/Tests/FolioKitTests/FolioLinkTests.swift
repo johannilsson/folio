@@ -1,5 +1,5 @@
-import Foundation
 import FolioKit
+import Foundation
 import Testing
 
 @Suite struct FolioLinkTests {
@@ -10,8 +10,15 @@ import Testing
     // MARK: reading a link
 
     @Test func anAnnotationLinkNamesRepoBranchPathAndFile() {
-        let parsed = link("folio://annotation/ann_k7mx?repo=payments-svc&branch=fix/logout&path=docs/t.md&file=/work/payments-svc/docs/t.md")
-        #expect(parsed == link("folio://annotation/ann_k7mx?repo=payments-svc&branch=fix/logout&path=docs/t.md&file=/work/payments-svc/docs/t.md"))
+        let parsed = link(
+            "folio://annotation/ann_k7mx?repo=payments-svc&branch=fix/logout&path=docs/t.md&file=/work/payments-svc/docs/t.md"
+        )
+        #expect(
+            parsed
+                == link(
+                    "folio://annotation/ann_k7mx?repo=payments-svc&branch=fix/logout&path=docs/t.md&file=/work/payments-svc/docs/t.md"
+                )
+        )
         #expect(parsed?.target == .annotation("ann_k7mx"))
         #expect(parsed?.repo == "payments-svc")
         #expect(parsed?.branch == "fix/logout")
@@ -55,7 +62,10 @@ import Testing
     @Test func aBranchNoCheckoutIsOnAnyMoreIsGone() {
         let gone = link("folio://annotation/a?repo=payments-svc&branch=fix/login&path=docs/t.md")
         #expect(gone?.resolve(among: [main, linked]) == .branchGone("fix/login"))
-        #expect(FolioLink.message(for: .branchGone("fix/login"), repo: "payments-svc") == "fix/login isn't checked out any more")
+        #expect(
+            FolioLink.message(for: .branchGone("fix/login"), repo: "payments-svc")
+                == "fix/login isn't checked out any more"
+        )
     }
 
     @Test func aFileTheBranchLacksIsMissing() {
@@ -95,7 +105,9 @@ import Testing
         #expect(!link.targetFound(markdown: markdown, sidecar: sidecar(resolved: true)))
         #expect(!link.targetFound(markdown: markdown, sidecar: #"{"version":1,"annotations":[]}"#))
         // Its text edited away.
-        #expect(!link.targetFound(markdown: "# Tokens\n\nWe keep tokens for a day.\n", sidecar: sidecar(resolved: false)))
+        #expect(
+            !link.targetFound(markdown: "# Tokens\n\nWe keep tokens for a day.\n", sidecar: sidecar(resolved: false))
+        )
     }
 
     @Test func aPassageLinkFindsItsTargetWhileTheTextHasIt() throws {
