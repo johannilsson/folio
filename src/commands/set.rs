@@ -1,12 +1,23 @@
-use crate::set;
-use std::path::PathBuf;
+//! `folio set`: adds to, removes from and lists the named sets.
 
-pub fn add(name: &str, files: &[PathBuf], folders: &[PathBuf], root: Option<&PathBuf>, references: &[String]) -> anyhow::Result<()> {
+use super::{printable, printable_line, Format};
+use crate::set;
+use serde::Serialize;
+use std::path::{Path, PathBuf};
+
+/// Adds files and folders to the set `name`, creating it if needed. `references` are the extensions to list as
+/// reference files in those folders.
+///
+/// # Errors
+///
+/// When there are `references` but no folder, a path is missing or of the wrong kind, an extension is not valid, or
+/// the set cannot be read or written.
+pub fn add(name: &str, files: &[PathBuf], folders: &[PathBuf], root: Option<&Path>, references: &[String]) -> anyhow::Result<()> {
     if !references.is_empty() && folders.is_empty() {
         anyhow::bail!("--references needs --folder");
     }
     if !files.is_empty() {
-        let outcome = set::add_files(name, files, root.map(|r| r.as_path()))?;
+        let outcome = set::add_files(name, files, root)?;
         report(&outcome, "");
     }
     if !folders.is_empty() {
@@ -22,50 +33,61 @@ pub fn add(name: &str, files: &[PathBuf], folders: &[PathBuf], root: Option<&Pat
 
 fn report(outcome: &set::AddOutcome, what: &str) {
     for path in &outcome.added {
-        println!("Added {}{}", what, path.display());
+        println!("{}", printable_line(&format!("Added {}{}", what, path.display())));
     }
     for path in &outcome.already {
-        println!("Already in set: {}{}", what, path.display());
+        println!("{}", printable_line(&format!("Already in set: {}{}", what, path.display())));
     }
 }
 
+/// Removes files and folders from the set `name`, or deletes the set when none are given.
+///
+/// # Errors
+///
+/// When a path is not in the set, or the set cannot be read, written or deleted.
 pub fn rm(name: &str, files: &[PathBuf]) -> anyhow::Result<()> {
     if files.is_empty() {
         set::delete(name)?;
-        println!("Deleted set {}", name);
+        println!("Deleted set {name}");
         return Ok(());
     }
     for path in set::remove_files(name, files)? {
-        println!("Removed {}", path.display());
+        println!("{}", printable_line(&format!("Removed {}", path.display())));
     }
     Ok(())
 }
 
-pub fn list(name: Option<&str>, files: bool, json: bool) -> anyhow::Result<()> {
-    if (files || json) && name.is_none() {
-        anyhow::bail!("--files and --json need a set name");
+/// Prints the names of the sets.
+///
+/// # Errors
+///
+/// When the folder of the sets cannot be read.
+pub fn list() -> anyhow::Result<()> {
+    for name in set::list_names()? {
+        println!("{}", printable(&summary(&name, set::load(&name))));
     }
-    match name {
-        Some(name) if files => list_files(name, json)?,
-        Some(name) => {
-            let loaded = set::load(name)?;
-            for entry in &loaded.files {
-                println!("{}  {}  (root: {})", entry.id, entry.path.display(), set::resolve_root(entry).display());
-            }
-            for folder in &loaded.folders {
-                let count = set::folder_files(folder).len();
-                if folder.references.is_empty() {
-                    println!("{}  {}  (folder, {} files)", folder.id, folder.path.display(), count);
-                } else {
-                    let refs = set::reference_files(folder).len();
-                    println!("{}  {}  (folder, {} files, {} references)", folder.id, folder.path.display(), count, refs);
-                }
-            }
-        }
-        None => {
-            for name in set::list_names()? {
-                println!("{}", summary(&name, set::load(&name)));
-            }
+    Ok(())
+}
+
+/// Prints the files and folders in the set `name`.
+///
+/// # Errors
+///
+/// When the set cannot be read.
+pub fn show(name: &str) -> anyhow::Result<()> {
+    let loaded = set::load(name)?;
+    for entry in &loaded.files {
+        let line = format!("{}  {}  (root: {})", entry.id, entry.path.display(), set::resolve_root(entry).display());
+        println!("{}", printable_line(&line));
+    }
+    for folder in &loaded.folders {
+        let count = set::folder_files(folder).len();
+        let shown = printable_line(&format!("{}  {}", folder.id, folder.path.display()));
+        if folder.references.is_empty() {
+            println!("{shown}  (folder, {count} files)");
+        } else {
+            let refs = set::reference_files(folder).len();
+            println!("{shown}  (folder, {count} files, {refs} references)");
         }
     }
     Ok(())
@@ -76,68 +98,76 @@ fn summary(name: &str, loaded: anyhow::Result<set::Set>) -> String {
     match loaded {
         Ok(s) if !s.folders.is_empty() => format!("{}  ({} files, {} folders)", name, s.files.len(), s.folders.len()),
         Ok(s) => format!("{}  ({} files)", name, s.files.len()),
-        Err(e) => format!("{}  (unreadable: {})", name, e),
+        Err(e) => format!("{name}  (unreadable: {e})"),
     }
 }
 
-/// One entry per member and reference file of each folder: what `folio items --set` reads, and the reference files.
-fn list_files(name: &str, json: bool) -> anyhow::Result<()> {
-    let loaded = set::load(name)?;
+/// A file of one of the set's folders.
+#[derive(Debug, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum FolderEntry {
+    /// A markdown file: what `folio items --set` reads.
+    Member { id: String, path: PathBuf, from_folder: PathBuf, root: PathBuf, folio_path: PathBuf, missing: bool },
+    /// A reference file, never annotated.
+    Reference { id: String, path: PathBuf, from_folder: PathBuf, missing: bool },
+}
+
+/// Prints each member and reference file of the folders of the set `name`.
+///
+/// # Errors
+///
+/// When the set cannot be read.
+pub fn list_files(name: &str, format: Format) -> anyhow::Result<()> {
     let mut entries = Vec::new();
-    for folder in &loaded.folders {
+    for folder in &set::load(name)?.folders {
         for file in set::folder_files(folder) {
-            entries.push(serde_json::json!({
-                "kind": "member",
-                "id": file.id,
-                "path": file.path,
-                "from_folder": folder.path,
-                "root": file.described.root,
-                "folio_path": file.described.folio_path,
-                "missing": !file.path.exists(),
-            }));
+            entries.push(FolderEntry::Member {
+                id: file.id,
+                missing: !file.path.exists(),
+                path: file.path,
+                from_folder: folder.path.clone(),
+                root: file.described.root,
+                folio_path: file.described.folio_path,
+            });
         }
         for path in set::reference_files(folder) {
-            entries.push(serde_json::json!({
-                "kind": "reference",
-                "id": format!("r{}", set::path_id(&path)),
-                "path": path,
-                "from_folder": folder.path,
-                "missing": !path.exists(),
-            }));
+            let id = format!("r{}", set::path_id(&path));
+            entries.push(FolderEntry::Reference { id, missing: !path.exists(), path, from_folder: folder.path.clone() });
         }
     }
-    if json {
-        println!("{}", serde_json::to_string_pretty(&entries)?);
-    } else {
-        for e in &entries {
-            println!("{}  {}  {}", e["kind"].as_str().unwrap_or(""), e["id"].as_str().unwrap_or(""), e["path"].as_str().unwrap_or(""));
+    match format {
+        Format::Json => println!("{}", serde_json::to_string_pretty(&entries)?),
+        Format::Text => {
+            for entry in &entries {
+                let line = match entry {
+                    FolderEntry::Member { id, path, .. } => format!("member  {id}  {}", path.display()),
+                    FolderEntry::Reference { id, path, .. } => format!("reference  {id}  {}", path.display()),
+                };
+                println!("{}", printable_line(&line));
+            }
         }
     }
     Ok(())
 }
 
 /// Show, add and remove the reference extensions of a set folder.
-pub fn references(name: &str, folder: &PathBuf, add: &[String], remove: &[String]) -> anyhow::Result<()> {
-    let now = if add.is_empty() && remove.is_empty() {
-        let canonical = dunce::canonicalize(folder).unwrap_or_else(|_| folder.clone());
-        set::load(name)?
-            .folders
-            .into_iter()
-            .find(|f| f.path == canonical)
-            .ok_or_else(|| anyhow::anyhow!("{} is not a folder of set {}", folder.display(), name))?
-            .references
-    } else {
-        set::change_references(name, folder, add, remove)?
-    };
-    println!("{}", now.join(","));
+///
+/// # Errors
+///
+/// When `folder` is not in the set, an extension is not valid, or the set cannot be read or written.
+pub fn references(name: &str, folder: &Path, add: &[String], remove: &[String]) -> anyhow::Result<()> {
+    println!("{}", printable_line(&set::change_references(name, folder, add, remove)?.join(",")));
     Ok(())
 }
 
 /// The tags that make a set's task items open ones, with colours, after adding and removing some.
+///
+/// # Errors
+///
+/// When a tag or a colour is not valid, or the set cannot be read or written.
 pub fn tags(name: &str, add: &[String], remove: &[String]) -> anyhow::Result<()> {
-    let tags = if add.is_empty() && remove.is_empty() { set::load(name)?.open_tags() } else { set::change_tags(name, add, remove)? };
-    for tag in tags {
-        println!("#{}  {}  ({})", tag.name, tag.label, tag.color);
+    for tag in set::change_tags(name, add, remove)? {
+        println!("{}", printable_line(&format!("#{}  {}  ({})", tag.name, tag.label, tag.color)));
     }
     Ok(())
 }

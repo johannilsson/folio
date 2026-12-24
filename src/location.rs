@@ -3,20 +3,26 @@
 
 use std::path::{Component, Path, PathBuf};
 
+/// `path` in its canonical form when it exists, else as given: a file that is gone is still known by the path it was
+/// added with.
+pub(crate) fn canonical(path: &Path) -> PathBuf {
+    dunce::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
 /// The file as an absolute path: canonical when it exists.
 pub(crate) fn absolute(file: &Path) -> PathBuf {
-    dunce::canonicalize(file).unwrap_or_else(|_| {
-        if file.is_absolute() {
-            file.to_path_buf()
-        } else {
-            std::env::current_dir().expect("cannot read cwd").join(file)
-        }
-    })
+    let file = canonical(file);
+    if file.is_absolute() {
+        return file;
+    }
+    // Without a working folder (it was deleted) the file cannot be read either, and that error names it.
+    std::env::current_dir().map_or(file.clone(), |folder| folder.join(&file))
 }
 
 /// `<root>/.folio/<file relative to root>.folio`, where `root` is the file's git root (or its
 /// own folder when there is none). Sets and the macOS app use the same rule, so every entry
 /// point finds the same sidecar wherever the command is run from.
+#[must_use]
 pub fn folio_path(file: &Path) -> PathBuf {
     let file = absolute(file);
     folio_path_in(&detect_root(&file), &file)
@@ -26,11 +32,7 @@ pub fn folio_path(file: &Path) -> PathBuf {
 /// worktrees); falls back to the file's own directory.
 pub fn detect_root(file: &Path) -> PathBuf {
     let parent = file.parent().unwrap_or(Path::new("/")).to_path_buf();
-    parent
-        .ancestors()
-        .find(|dir| dir.join(".git").exists())
-        .map(Path::to_path_buf)
-        .unwrap_or(parent)
+    parent.ancestors().find(|dir| dir.join(".git").exists()).map(Path::to_path_buf).unwrap_or(parent)
 }
 
 /// Which repo a root is a checkout of, and what it has checked out. Wiki links and the set's
@@ -48,6 +50,7 @@ pub struct RepoIdentity {
 
 /// Reads `root`'s repo and branch from the files in `.git`, without running `git`. None when
 /// `root` is not a checkout (no `.git`).
+#[must_use]
 pub fn repo_identity(root: &Path) -> Option<RepoIdentity> {
     let dot_git = root.join(".git");
     let git_dir = if dot_git.is_dir() {
@@ -57,14 +60,16 @@ pub fn repo_identity(root: &Path) -> Option<RepoIdentity> {
         let text = std::fs::read_to_string(&dot_git).ok()?;
         let target = text.lines().find_map(|l| l.strip_prefix("gitdir:"))?.trim();
         let target = Path::new(target);
-        if target.is_absolute() { target.to_path_buf() } else { root.join(target) }
+        if target.is_absolute() {
+            target.to_path_buf()
+        } else {
+            root.join(target)
+        }
     };
     // A linked worktree's git directory names the shared one in `commondir`.
-    let common = std::fs::read_to_string(git_dir.join("commondir"))
-        .ok()
-        .map(|text| git_dir.join(text.trim()));
+    let common = std::fs::read_to_string(git_dir.join("commondir")).ok().map(|text| git_dir.join(text.trim()));
     let worktree = common.is_some();
-    let common = common.map(|c| dunce::canonicalize(&c).unwrap_or(c)).unwrap_or_else(|| git_dir.clone());
+    let common = common.map_or_else(|| git_dir.clone(), |c| canonical(&c));
 
     let branch = std::fs::read_to_string(git_dir.join("HEAD")).ok().and_then(|head| {
         let head = head.trim();
@@ -73,15 +78,12 @@ pub fn repo_identity(root: &Path) -> Option<RepoIdentity> {
                 let reference = reference.trim();
                 Some(reference.strip_prefix("refs/heads/").unwrap_or(reference).to_string())
             }
-            None if head.len() >= 7 => Some(head[..7].to_string()),
-            None => None,
+            None => head.get(..7).map(str::to_string),
         }
     });
 
-    let from_remote = std::fs::read_to_string(common.join("config"))
-        .ok()
-        .and_then(|config| origin_url(&config))
-        .and_then(|url| repo_from_url(&url));
+    let from_remote =
+        std::fs::read_to_string(common.join("config")).ok().and_then(|config| origin_url(&config)).and_then(|url| repo_from_url(&url));
     let repo = from_remote.or_else(|| {
         // The main checkout's folder: above its `.git`, or the bare repository's own name.
         let name = if common.file_name().is_some_and(|n| n == ".git") { common.parent()?.file_name()? } else { common.file_name()? };
@@ -118,6 +120,7 @@ fn repo_from_url(url: &str) -> Option<String> {
 /// `<root>/.folio/<file relative to root>.folio` — what `folio annotate` writes
 /// when run from `root`. Files outside `root` fall back to their absolute path
 /// under `.folio/`, like `folio_path`.
+#[must_use]
 pub fn folio_path_in(root: &Path, file: &Path) -> PathBuf {
     // Without its root (`/`, or `C:\` on Windows), or joining it would replace `root`.
     let relative: PathBuf = match file.strip_prefix(root) {
@@ -126,42 +129,21 @@ pub fn folio_path_in(root: &Path, file: &Path) -> PathBuf {
     };
     let dir = relative.parent().unwrap_or(Path::new(""));
     // A path with no file name (`/`, or one ending in `..`) must not panic the MCP server.
-    let name = relative.file_name().map(|n| n.to_string_lossy()).unwrap_or_default();
-    root.join(".folio").join(dir).join(format!("{}.folio", name))
+    let name = crate::file::name(&relative);
+    root.join(".folio").join(dir).join(format!("{name}.folio"))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "folio-location-{}-{}-{}",
-            tag,
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        dunce::canonicalize(dir).unwrap()
-    }
-
-    fn write(path: &Path, text: &str) {
-        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-        std::fs::write(path, text).unwrap();
-    }
+    use crate::testing::{temp_dir, write};
 
     #[test]
     fn a_checkout_is_named_after_its_origin_and_its_branch() {
         let tmp = temp_dir("identity");
         write(&tmp.join(".git/HEAD"), "ref: refs/heads/main\n");
         write(&tmp.join(".git/config"), "[core]\n\tbare = false\n[remote \"origin\"]\n\turl = git@github.com:team/payments-svc.git\n\tfetch = +refs/heads/*:refs/remotes/origin/*\n");
-        assert_eq!(
-            repo_identity(&tmp),
-            Some(RepoIdentity { repo: "payments-svc".into(), branch: Some("main".into()), worktree: false })
-        );
+        assert_eq!(repo_identity(&tmp), Some(RepoIdentity { repo: "payments-svc".into(), branch: Some("main".into()), worktree: false }));
     }
 
     #[test]
@@ -181,10 +163,7 @@ mod tests {
         write(&main.join(".git/worktrees/logout/HEAD"), "ref: refs/heads/fix/logout\n");
         write(&main.join(".git/worktrees/logout/commondir"), "../..\n");
         write(&linked.join(".git"), &format!("gitdir: {}\n", main.join(".git/worktrees/logout").display()));
-        assert_eq!(
-            repo_identity(&linked),
-            Some(RepoIdentity { repo: "svc".into(), branch: Some("fix/logout".into()), worktree: true })
-        );
+        assert_eq!(repo_identity(&linked), Some(RepoIdentity { repo: "svc".into(), branch: Some("fix/logout".into()), worktree: true }));
         assert_eq!(repo_identity(&main).unwrap().branch.as_deref(), Some("main"));
     }
 
@@ -206,6 +185,9 @@ mod tests {
         let tmp = temp_dir("detached");
         write(&tmp.join(".git/HEAD"), "0123456789abcdef0123456789abcdef01234567\n");
         assert_eq!(repo_identity(&tmp).unwrap().branch.as_deref(), Some("0123456"));
+        // Not a commit: no branch, even where the seventh byte is inside a character.
+        write(&tmp.join(".git/HEAD"), "abcdefåäö\n");
+        assert_eq!(repo_identity(&tmp).unwrap().branch, None);
     }
 
     #[test]
@@ -228,7 +210,9 @@ mod tests {
 
     #[test]
     fn urls_name_the_repo_by_their_last_segment() {
-        for url in ["git@github.com:team/repo.git", "https://host/team/repo.git/", "/srv/git/repo", "ssh://host/repo.git", "C:\\git\\repo.git"] {
+        for url in
+            ["git@github.com:team/repo.git", "https://host/team/repo.git/", "/srv/git/repo", "ssh://host/repo.git", "C:\\git\\repo.git"]
+        {
             assert_eq!(repo_from_url(url).as_deref(), Some("repo"), "{url}");
         }
         assert_eq!(repo_from_url(""), None);
@@ -285,14 +269,8 @@ mod tests {
     #[test]
     fn sidecar_path_is_relative_to_root() {
         let root = Path::new("/r/repo");
-        assert_eq!(
-            folio_path_in(root, Path::new("/r/repo/docs/spec.md")),
-            PathBuf::from("/r/repo/.folio/docs/spec.md.folio")
-        );
-        assert_eq!(
-            folio_path_in(root, Path::new("/r/repo/spec.md")),
-            PathBuf::from("/r/repo/.folio/spec.md.folio")
-        );
+        assert_eq!(folio_path_in(root, Path::new("/r/repo/docs/spec.md")), PathBuf::from("/r/repo/.folio/docs/spec.md.folio"));
+        assert_eq!(folio_path_in(root, Path::new("/r/repo/spec.md")), PathBuf::from("/r/repo/.folio/spec.md.folio"));
         // A file outside the root keeps its whole path, inside `.folio/`.
         let outside = if cfg!(windows) { r"C:\elsewhere\spec.md" } else { "/elsewhere/spec.md" };
         assert_eq!(folio_path_in(root, Path::new(outside)), root.join(".folio").join("elsewhere").join("spec.md.folio"));

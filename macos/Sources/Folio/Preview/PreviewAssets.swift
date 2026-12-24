@@ -16,7 +16,9 @@ enum SyntaxColors {
         switch scope {
         case "keyword", "selector-tag", "doctag", "deletion": return keyword
         case "string", "regexp", "addition", "template-variable", "selector-attr": return string
-        case "number", "literal", "symbol", "meta", "attr", "attribute", "variable", "property", "selector-id", "selector-class", "bullet": return number
+        case "number", "literal", "symbol", "meta", "attr", "attribute", "variable", "property", "selector-id",
+            "selector-class", "bullet":
+            return number
         case "comment", "quote": return comment
         case "title", "built_in", "type", "class", "function", "section": return title
         case "tag", "name": return name
@@ -36,8 +38,8 @@ extension PreviewAsset {
             return await Self.fetch(url)
         case .plantuml(let code):
             switch AppConfig.plantuml.renderer {
-            case .command(let command)?: return await Self.run(command, input: code)
-            case .server(let server)?:
+            case .command(let command): return await Self.run(command, input: code).flatMap(NSImage.init(data:))
+            case .server(let server):
                 guard let url = URL(string: "\(server)/png/\(PlantUML.encode(code))") else { return nil }
                 return await Self.fetch(url)
             case nil: return nil
@@ -54,10 +56,13 @@ extension PreviewAsset {
         case .image: return nil
         case .plantuml(let text), .mermaid(let text): code = text
         }
-        let text = NSAttributedString(string: code, attributes: [
-            .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
-            .foregroundColor: NSColor.secondaryLabelColor,
-        ])
+        let text = NSAttributedString(
+            string: code,
+            attributes: [
+                .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
+                .foregroundColor: NSColor.secondaryLabelColor,
+            ]
+        )
         let size = NSSize(width: ceil(text.size().width) + 24, height: ceil(text.size().height) + 24)
         return NSImage(size: size, flipped: false) { rect in
             NSColor.labelColor.withAlphaComponent(0.06).setFill()
@@ -67,10 +72,10 @@ extension PreviewAsset {
         }
     }
 
-    /// Runs `command -pipe -tpng` with the diagram on stdin and reads the PNG it writes. An app started
+    /// Runs `command -pipe -tpng` with the diagram on stdin and returns the PNG it writes. An app started
     /// from the Finder has a short PATH, so Homebrew's folders are added for the command (and the
     /// Graphviz it calls). A command that hangs is stopped after 30 seconds.
-    private static func run(_ command: [String], input: String) async -> NSImage? {
+    private static func run(_ command: [String], input: String) async -> Data? {
         await Task.detached {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: "/usr/bin/env")
@@ -78,7 +83,8 @@ extension PreviewAsset {
             var environment = ProcessInfo.processInfo.environment
             environment["PATH"] = PlantUMLSettings.searchPath(environment["PATH"]).joined(separator: ":")
             process.environment = environment
-            let stdin = Pipe(), stdout = Pipe()
+            let stdin = Pipe()
+            let stdout = Pipe()
             process.standardInput = stdin
             process.standardOutput = stdout
             process.standardError = FileHandle.nullDevice
@@ -88,7 +94,7 @@ extension PreviewAsset {
             try? stdin.fileHandleForWriting.close()
             let data = stdout.fileHandleForReading.readDataToEndOfFile()
             process.waitUntilExit()
-            return process.terminationStatus == 0 ? NSImage(data: data) : nil
+            return process.terminationStatus == 0 ? data : nil
         }.value
     }
 

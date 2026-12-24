@@ -1,33 +1,33 @@
-import Foundation
 import FolioKit
+import Foundation
 import Testing
 
 @Suite struct SidecarTests {
     /// The annotation from docs/reference/sidecar-format.md, as an agent writes it.
     let json = """
-    {
-      "version": 1,
-      "annotations": [{
-        "id": "ann_lf4k2a9x",
-        "kind": "replace",
-        "source": "agent",
-        "author": "claude",
-        "context_before": "limits are stored in Redis and shared across",
-        "target": "all gateway replicas",
-        "replacement": "all gateway replicas and survive restarts",
-        "comment": "The original omitted restart durability, which is a key property.",
-        "created": "2026-05-29T10:00:00Z",
-        "resolved": false,
-        "replies": [{
-          "id": "reply-1748908800000",
-          "author": "me",
-          "source": "local",
-          "body": "Good catch — I'll check with the infra team first.",
-          "created": "2026-06-01T08:00:00Z"
-        }]
-      }]
-    }
-    """
+        {
+          "version": 1,
+          "annotations": [{
+            "id": "ann_lf4k2a9x",
+            "kind": "replace",
+            "source": "agent",
+            "author": "claude",
+            "context_before": "limits are stored in Redis and shared across",
+            "target": "all gateway replicas",
+            "replacement": "all gateway replicas and survive restarts",
+            "comment": "The original omitted restart durability, which is a key property.",
+            "created": "2026-05-29T10:00:00Z",
+            "resolved": false,
+            "replies": [{
+              "id": "reply-1748908800000",
+              "author": "me",
+              "source": "local",
+              "body": "Good catch — I'll check with the infra team first.",
+              "created": "2026-06-01T08:00:00Z"
+            }]
+          }]
+        }
+        """
 
     @Test func parsesTheSpecExample() throws {
         let sidecar = try Sidecar.parse(json)

@@ -1,0 +1,5 @@
+# The self-test drives the real app, in one long script for each part of it, and a crash there is a failed run.
+disabled_rules:
+  - cyclomatic_complexity
+  - force_unwrapping
+  - function_body_length

@@ -28,7 +28,8 @@ public enum FolderWatch {
     /// (the files a build writes) changes nothing. Which files and folders count is the walk's rule
     /// (`Rust.setListed`), so what it skips is skipped here too.
     public static func apply(_ events: [Event], to files: Set<String>, folder: String, isFile: (String) -> Bool)
-        -> (files: Set<String>, rescan: Set<String>) {
+        -> (files: Set<String>, rescan: Set<String>)
+    {
         var files = files
         var rescan: Set<String> = []
         for event in events {

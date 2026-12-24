@@ -88,6 +88,8 @@ Always set `source` to `"agent"` and `resolved` to `false`.
 | `comment` | — | — | Attach a note after `context_before` (use `comment` field) |
 | `highlight` | required | — | Flag `target` for the reviewer's attention |
 
+The app also writes entries of kind `reviewed` (the reader kept a change in the file). They are already resolved: leave them as they are and never write one yourself.
+
 ---
 
 ## Replying to an existing annotation

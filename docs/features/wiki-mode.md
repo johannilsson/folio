@@ -206,7 +206,7 @@ Code and over MCP.
 
 ## How it is built
 
-Follows [where Swift code goes](../architecture/app-layers.md). The engine (`sidecar.rs`, `edit.rs`, `accept.rs`,
+Follows [where code goes](../architecture/app-layers.md). The engine (`sidecar.rs`, `edit.rs`, `accept.rs`,
 `location.rs`) gains only the repo-and-branch lookup; links and items are desktop code.
 
 ### Rust
@@ -227,7 +227,7 @@ Follows [where Swift code goes](../architecture/app-layers.md). The engine (`sid
 ### App
 
 - **The folder tree** belongs to the window controller beside the set's files (one owner, see
-  [rule 3](../architecture/app-layers.md)). It is walked once when the window opens, then followed from what
+  [who owns what](../architecture/app-layers.md#who-owns-what)). It is walked once when the window opens, then followed from what
   the file system says changed (`FolderWatcher`, FSEvents down to single files; the rules for what a change means
   are `FolderWatch` in FolioKit, and which files and folders count is the walk's own rule, `set::listed` and
   `set::walked`, through `folio_set_listed`): a markdown file's change updates it, a folder that came, went or moved is walked

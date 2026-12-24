@@ -19,6 +19,8 @@ jobs:
         # Windows has no app; it keeps the Rust crate building and passing there for a future client.
         os: [ubuntu-24.04, macos-15, windows-2025]
     runs-on: ${{ matrix.os }}
+    # A run takes under ten minutes; a self-test that hangs would hold a macOS runner for six hours.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
         with:
@@ -35,8 +37,6 @@ jobs:
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
 
-      - uses: dtolnay/rust-toolchain@stable
-
       - uses: Swatinem/rust-cache@v2
 
       - name: Install frontend dependencies
@@ -48,9 +48,9 @@ jobs:
         working-directory: frontend
         run: pnpm dedupe --check
 
-      # Frontend build, cargo build/test; the macOS app steps only run on macOS. A pull request runs only
-      # what its files can affect (--changed); main, and a pull request with the `pictures` label (which
-      # needs the whole app built), run everything.
+      # Frontend build, cargo fmt/build/test/clippy; swift format, SwiftLint and the app only on macOS. A pull
+      # request runs only what its files can affect (--changed); main, and a pull request with the `pictures`
+      # label (which needs the whole app built), run everything.
       - name: Verify
         shell: bash
         env:

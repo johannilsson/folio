@@ -2,7 +2,7 @@ import AppKit
 import FolioKit
 import Testing
 
-@Suite struct PreviewTextTests {
+@Suite @MainActor struct PreviewTextTests {
     /// "A **bold** word" as the preview shows it, "A bold word": the bold marks are left out.
     let file = "A **bold** word" as NSString
     func bold() -> PreviewText {
@@ -20,7 +20,27 @@ import Testing
         let text = bold()
         let shown = (text.text.string as NSString).range(of: "bold word")
         #expect(text.sourceRange(forDisplay: shown) == file.range(of: "bold** word"))
-        #expect(text.displayRange(forSource: file.range(of: "bold")) == (text.text.string as NSString).range(of: "bold"))
+        #expect(
+            text.displayRange(forSource: file.range(of: "bold")) == (text.text.string as NSString).range(of: "bold")
+        )
+    }
+
+    @Test func theStartOfACellIsWhereItsTextStarts() {
+        // "| Team | 600 |" as a row of two cells with a line break after each: a word taken out at the start of the
+        // second cell goes in the second, and not at the end of the first.
+        var text = PreviewText()
+        text.text = NSMutableAttributedString(string: "Team\n1200\n")
+        text.segments = [
+            .init(display: NSRange(location: 0, length: 4), source: NSRange(location: 2, length: 4), linear: true),
+            .init(display: NSRange(location: 4, length: 1), source: nil, linear: false),
+            .init(display: NSRange(location: 5, length: 4), source: NSRange(location: 9, length: 4), linear: true),
+            .init(display: NSRange(location: 9, length: 1), source: nil, linear: false),
+        ]
+        #expect(text.startsShownText(atSource: 9))
+        #expect(!text.startsShownText(atSource: 10))
+        #expect(text.displayLocation(forSource: 9, end: false) == 5)
+        // The end of the first cell is where the old way put it.
+        #expect(text.displayLocation(forSource: 9, end: true) == 4)
     }
 
     @Test func aPositionInsideMarksSnapsToTheShownText() {
@@ -64,11 +84,13 @@ import Testing
         #expect(text.sourceRange(forDisplay: NSRange(location: 4, length: 2)) == nil)
         let after = (text.text.string as NSString).range(of: "ld word")
         #expect(text.sourceRange(forDisplay: after) == file.range(of: "ld** word"))
-        #expect(text.displayRange(forSource: file.range(of: "word")) == (text.text.string as NSString).range(of: "word"))
+        #expect(
+            text.displayRange(forSource: file.range(of: "word")) == (text.text.string as NSString).range(of: "word")
+        )
     }
 }
 
-@Suite struct PreviewFrontmatterTests {
+@Suite @MainActor struct PreviewFrontmatterTests {
     let file = "---\ntitle: \"Hello\"\ntags:\n  - a\n  - b\n---\n# Heading\n"
 
     @Test func readsKeysAndValues() throws {

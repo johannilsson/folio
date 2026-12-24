@@ -8,7 +8,8 @@ import FolioKit
 ///   tool and shows what to run or paste for it (`Rust.mcpSnippets`); Copy puts the shown text on the pasteboard.
 ///   For a tool whose config Folio can write (Claude Desktop, Codex), Add for Me writes the same entry into that
 ///   file, which the line under it names, and says what it did. It waits for Allow MCP Clients.
-/// - **Agent skill**: installs the skill this version ships, updates it, or puts it back (`AppDelegate.installSkill()`).
+/// - **Agent skill**: installs the skill this version ships, updates it, or puts it back
+///   (`AppDelegate.installSkill()`).
 @MainActor
 final class AgentSettingsPane: NSViewController {
     private let installSkill: @MainActor () throws -> SkillStatus
@@ -31,6 +32,7 @@ final class AgentSettingsPane: NSViewController {
         super.init(nibName: nil, bundle: nil)
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override func loadView() {
@@ -52,7 +54,10 @@ final class AgentSettingsPane: NSViewController {
         textView.isVerticallyResizable = true
         textView.isHorizontallyResizable = false
         textView.autoresizingMask = [.width]
-        textView.textContainer?.containerSize = NSSize(width: SettingsLayout.controlsWidth, height: .greatestFiniteMagnitude)
+        textView.textContainer?.containerSize = NSSize(
+            width: SettingsLayout.controlsWidth,
+            height: .greatestFiniteMagnitude
+        )
         textView.textContainer?.widthTracksTextView = true
         scroll.documentView = textView
 
@@ -68,9 +73,13 @@ final class AgentSettingsPane: NSViewController {
 
         let grid = SettingsLayout.grid([
             [SettingsLayout.label("MCP:"), allowBox],
-            [NSGridCell.emptyContentView, SettingsLayout.note(
-                "Lets MCP clients such as Claude Code, Claude Desktop and Codex read and annotate your documents. "
-                    + "Off until you turn it on; you can turn it off again at any time.")],
+            [
+                NSGridCell.emptyContentView,
+                SettingsLayout.note(
+                    "Lets MCP clients such as Claude Code, Claude Desktop and Codex read and annotate your documents. "
+                        + "Off until you turn it on; you can turn it off again at any time."
+                ),
+            ],
             [SettingsLayout.label("Connect:"), popup],
             [NSGridCell.emptyContentView, hint],
             [NSGridCell.emptyContentView, scroll],
@@ -166,7 +175,8 @@ final class AgentSettingsPane: NSViewController {
         addButton.isHidden = snippet.client == nil
         addButton.isEnabled = Rust.mcpAllowed
         status.textColor = .secondaryLabelColor
-        status.stringValue = snippet.client == nil
+        status.stringValue =
+            snippet.client == nil
             ? ""
             : "Add for Me writes this into \(snippet.config ?? "its config"), keeping everything else in the file."
     }
@@ -186,9 +196,9 @@ final class AgentSettingsPane: NSViewController {
         do {
             let result = try AppServer.connect(client: client)
             switch result.change {
-            case "unchanged": status.stringValue = "Already in \(result.config); nothing changed."
-            case "added": status.stringValue = "Added to \(result.config). Restart \(snippet.name) to use it."
-            default: status.stringValue = "Updated in \(result.config). Restart \(snippet.name) to use it."
+            case .unchanged: status.stringValue = "Already in \(result.config); nothing changed."
+            case .added: status.stringValue = "Added to \(result.config). Restart \(snippet.name) to use it."
+            case .updated: status.stringValue = "Updated in \(result.config). Restart \(snippet.name) to use it."
             }
             status.textColor = .labelColor
         } catch {
@@ -202,11 +212,13 @@ final class AgentSettingsPane: NSViewController {
         do {
             let skill = try installSkill()
             skillButton.title = skill.actionTitle
-            skillLine.stringValue = "Installed for \(skill.agents):\n"
+            skillLine.stringValue =
+                "Installed for \(skill.agents):\n"
                 + skill.places.map { ($0.file as NSString).abbreviatingWithTildeInPath }.joined(separator: "\n")
                 + "\nStart a new session in the agent to pick it up."
         } catch {
-            skillLine.stringValue = "Folio could not install the skill: "
+            skillLine.stringValue =
+                "Folio could not install the skill: "
                 + ((error as? RustError)?.description ?? error.localizedDescription)
         }
     }
