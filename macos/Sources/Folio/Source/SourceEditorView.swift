@@ -671,7 +671,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         return (spot.top, spot.bottom)
     }
 
-    func flush() async {
+    func flush() async -> Bool {
         flushSave()
     }
 
