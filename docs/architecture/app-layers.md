@@ -119,7 +119,7 @@ Older code that does not follow this page. Do not copy it; when you change it, m
 
 | What | Issue |
 |---|---|
-| The motion of the cards, and when an annotation has lost its place, are a dozen collections in `AnnotationController` | [#196](https://github.com/johannilsson/folio/issues/196), [#197](https://github.com/johannilsson/folio/issues/197) |
+| The motion of the cards, and when an annotation has lost its place, are a dozen collections in `AnnotationController` | [#196](https://github.com/johannilsson/folio/issues/196) |
 | The room for inline cards is kept by each surface and shifted by hand | [#136](https://github.com/johannilsson/folio/issues/136) |
 | Resolving a `folio://` link, and why one is dead, is in Swift too | [#133](https://github.com/johannilsson/folio/issues/133) |
 | MCP's `annotate` does not share the CLI's path | [#135](https://github.com/johannilsson/folio/issues/135) |

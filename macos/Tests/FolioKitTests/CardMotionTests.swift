@@ -76,6 +76,40 @@ import Testing
         #expect(lost == ["b"])
     }
 
+    @Test func anAnnotationAcceptedInTimeIsNotLost() {
+        // The sidecar saying it is resolved came before the grace ended: it is no longer pending.
+        let lost = CardMotion.confirmedLost(ids: ["a", "b"], suspects: ["a", "b"], pending: ["b"], reported: [])
+        #expect(lost == ["b"])
+    }
+
+    @Test func anAnnotationWhoseWordsCameBackIsNotLost() {
+        // The words were back in the text before the grace ended (an undo, an edit put back).
+        let lost = CardMotion.confirmedLost(
+            ids: ["a", "b"],
+            suspects: ["a", "b"],
+            pending: ["a", "b"],
+            reported: ["a"]
+        )
+        #expect(lost == ["b"])
+    }
+
+    @Test func anAnnotationStillPendingAndMissingIsLost() {
+        let lost = CardMotion.confirmedLost(ids: ["a"], suspects: ["a"], pending: ["a"], reported: ["c"])
+        #expect(lost == ["a"])
+    }
+
+    @Test func onlyTheSuspectsStillWaitingCanBeLost() {
+        // "b" was already settled by an earlier grace (no longer a suspect).
+        let lost = CardMotion.confirmedLost(ids: ["a", "b"], suspects: ["a"], pending: ["a", "b"], reported: [])
+        #expect(lost == ["a"])
+    }
+
+    @Test func anAnnotationWhoseOwnGraceIsStillRunningIsNotLost() {
+        // The words of "b" went after those of "a": the end of the grace of "a" says nothing about "b".
+        let lost = CardMotion.confirmedLost(ids: ["a"], suspects: ["a", "b"], pending: ["a", "b"], reported: [])
+        #expect(lost == ["a"])
+    }
+
     @Test func theRoomForInlineCardsOnlyMovesThem() {
         // The room moved the text while the cards were being placed: the same annotations, somewhere else.
         #expect(CardMotion.onlyMoved(before: ["a", "b"], after: ["a", "b"], lost: [], known: true, placing: true))

@@ -51,10 +51,9 @@ final class AnnotationController {
     /// Annotations being accepted here: their words go from the text before the store hears they are resolved.
     private var accepting: Set<String> = []
     /// What the surface last said, and the annotations whose words just went from it: they keep their last
-    /// place for `lostGrace` (the document polls every 0.3 s; an agent writes the text, then the sidecar).
+    /// place for `CardMotion.lostGrace` (the document polls every 0.3 s; an agent writes the text, then the sidecar).
     private var reported: [String: AnchorRect] = [:]
     private var suspects: Set<String> = []
-    private static let lostGrace: TimeInterval = 0.7
     /// The room for inline cards is being handed to the surface (`setRoom`), which reports where the text
     /// went; and a report then only moved the anchors, so the inline cards are placed again (`placeInline`).
     private var placing = false
@@ -284,7 +283,9 @@ final class AnnotationController {
         // is still pending once the sidecar has had time to come.
         if !lost.isEmpty {
             suspects.formUnion(lost)
-            DispatchQueue.main.asyncAfter(deadline: .now() + Self.lostGrace) { [weak self] in self?.confirmLost(lost) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + CardMotion.lostGrace) { [weak self] in
+                self?.confirmLost(lost)
+            }
         }
         for id in suspects.intersection(pending) where latest[id] == nil { latest[id] = anchors[id] }
         guard latest != anchors || !anchorsKnown else { return }
@@ -312,7 +313,12 @@ final class AnnotationController {
     /// in the text lost their place. Their cards glide to the end, where they are parked ("Not found in
     /// document"), and the toast says so too, as the card may be out of sight.
     private func confirmLost(_ ids: Set<String>) {
-        let lost = ids.intersection(suspects).intersection(Set(store.pending.map(\.id))).filter { reported[$0] == nil }
+        let lost = CardMotion.confirmedLost(
+            ids: ids,
+            suspects: suspects,
+            pending: Set(store.pending.map(\.id)),
+            reported: Set(reported.keys)
+        )
         suspects.subtract(ids)
         guard !lost.isEmpty else { return }
         let before = panePlaces()

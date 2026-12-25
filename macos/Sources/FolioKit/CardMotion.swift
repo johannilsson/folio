@@ -279,6 +279,22 @@ public enum CardMotion {
         before.subtracting(after).intersection(pending).subtracting(accepting)
     }
 
+    /// How long an annotation whose words went keeps its last place before it is lost (`confirmedLost`): the
+    /// document polls every 0.3 s, and an agent's `folio accept` writes the text before the sidecar.
+    public static let lostGrace: TimeInterval = 0.7
+
+    /// The annotations whose words went (`ids`, `lostAnchors`) that, after `lostGrace`, really lost their
+    /// place: still suspected, still pending (one accepted in time is resolved by now), and still not
+    /// reported in the text (their words came back).
+    public static func confirmedLost(
+        ids: Set<String>,
+        suspects: Set<String>,
+        pending: Set<String>,
+        reported: Set<String>
+    ) -> Set<String> {
+        ids.intersection(suspects).intersection(pending).subtracting(reported)
+    }
+
     /// Whether a report of where the annotations are only moved the ones already placed, so the cards need
     /// placing again but not updating: it came while they were being placed (the room left for inline cards
     /// moves the text), their places were known, and none came, went or lost its place.
