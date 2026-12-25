@@ -283,7 +283,9 @@ final class AnnotationController {
         // is still pending once the sidecar has had time to come.
         if !lost.isEmpty {
             suspects.formUnion(lost)
-            DispatchQueue.main.asyncAfter(deadline: .now() + CardMotion.lostGrace) { [weak self] in self?.confirmLost(lost) }
+            DispatchQueue.main.asyncAfter(deadline: .now() + CardMotion.lostGrace) { [weak self] in
+                self?.confirmLost(lost)
+            }
         }
         for id in suspects.intersection(pending) where latest[id] == nil { latest[id] = anchors[id] }
         guard latest != anchors || !anchorsKnown else { return }
@@ -311,8 +313,12 @@ final class AnnotationController {
     /// in the text lost their place. Their cards glide to the end, where they are parked ("Not found in
     /// document"), and the toast says so too, as the card may be out of sight.
     private func confirmLost(_ ids: Set<String>) {
-        let lost = CardMotion.confirmedLost(ids: ids, suspects: suspects, pending: Set(store.pending.map(\.id)),
-                                            reported: Set(reported.keys))
+        let lost = CardMotion.confirmedLost(
+            ids: ids,
+            suspects: suspects,
+            pending: Set(store.pending.map(\.id)),
+            reported: Set(reported.keys)
+        )
         suspects.subtract(ids)
         guard !lost.isEmpty else { return }
         let before = panePlaces()

@@ -286,7 +286,12 @@ public enum CardMotion {
     /// The annotations whose words went (`ids`, `lostAnchors`) that, after `lostGrace`, really lost their
     /// place: still suspected, still pending (one accepted in time is resolved by now), and still not
     /// reported in the text (their words came back).
-    public static func confirmedLost(ids: Set<String>, suspects: Set<String>, pending: Set<String>, reported: Set<String>) -> Set<String> {
+    public static func confirmedLost(
+        ids: Set<String>,
+        suspects: Set<String>,
+        pending: Set<String>,
+        reported: Set<String>
+    ) -> Set<String> {
         ids.intersection(suspects).intersection(pending).subtracting(reported)
     }
 
