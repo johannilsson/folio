@@ -337,12 +337,16 @@ extension SelfTest {
         }
         win.setMode(.source)
         _ = await until { win.sourceOn && source.runs.runs.count == 2 }
-        win.toggleAllChanges(nil)
-        let opened = source.textView.removedBlocks.count == 2
+        // Whatever the preview left open: this starts from closed.
+        win.annotations.closeChanges()
+        await check("Show All Changes in the source opens the changes of the file on screen") {
+            win.toggleAllChanges(nil)
+            return source.textView.removedBlocks.count == 2
+        }
         win.sidebar.choose(firstID)
-        await check("and in the source") {
+        await check("another file of the set starts with every change closed, in the source") {
             let found = await self.until { win.currentID == firstID && source.runs.runs.count == 2 }
-            return opened && found && source.textView.removedBlocks.isEmpty && source.textView.removedWords.isEmpty
+            return found && source.textView.removedBlocks.isEmpty && source.textView.removedWords.isEmpty
         }
         win.window?.close()
     }
