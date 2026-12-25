@@ -304,8 +304,9 @@ extension SelfTest {
         await changeBelowPictureChecks(git: git)
     }
 
-    /// Next Change, and going to a passage, from the line of an image taller than the window: the image folds back into
-    /// its picture as the caret leaves, which moves the text below it far down, and the window has to follow.
+    /// Next Change, and going to a passage or an annotation, from the line of an image taller than the window: the image
+    /// folds back into its picture as the caret leaves, which moves the text below it far down, and the window and the
+    /// Comment button have to follow.
     private func changeBelowPictureChecks(git: String) async {
         let text = "# Jars\n\n![A tall jar](tall.png)\n\nThe skins stay in for weeks.\n"
         let tall = NSImage(size: NSSize(width: 100, height: 3000), flipped: false) { rect in
@@ -356,6 +357,29 @@ extension SelfTest {
         await check("going to a passage from the line of a tall image shows the passage below it") {
             let unfolded = view.swapped.isEmpty
             return window.annotations.reveal(passage: "The skins stay", before: "") && unfolded && showsBelow()
+        }
+        await check("the Comment button is above the passage, where it is now") {
+            guard let spot = TextSurface.position(of: below, in: view), let button = window.annotations.adderFrame
+            else {
+                return false
+            }
+            return button.maxY <= CGFloat(spot.top) && button.maxY > CGFloat(spot.top) - 20
+        }
+        let added = cli(
+            ["annotate", file.lastPathComponent, "--kind", "comment", "--context-before", "", "--target", "The skins"]
+                + ["--comment", "How long?", "--author", "agent", "--source", "agent"],
+            in: file.deletingLastPathComponent()
+        )
+        await check("an annotation below the image is placed in the source") {
+            let placed = await self.until { window.annotations.anchors.count == 1 }
+            return added.status == 0 && placed
+        }
+        view.setSelectedRange(image)
+        window.scrollHost.scroll(toFraction: 0)
+        await check("going to an annotation from the line of a tall image shows the annotation below it") {
+            guard let id = window.annotations.anchors.keys.first else { return false }
+            let unfolded = view.swapped.isEmpty
+            return window.annotations.reveal(annotation: id) && unfolded && showsBelow()
         }
         source.flushSave()
         (window.document as? NSDocument)?.close()

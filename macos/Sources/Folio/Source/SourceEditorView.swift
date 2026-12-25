@@ -733,9 +733,10 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
-        reportSelection()
         // The caret going into a diagram or an image gives its lines back; coming out puts the picture back.
         showPictures()
+        // After the pictures, which move the text: the report says where the selection is, for the Comment button.
+        reportSelection()
     }
 
     private func annotation(hovering index: Int?) -> String? {

@@ -1382,10 +1382,12 @@ final class AnnotationController {
     /// Focuses an annotation and brings it into view. False when it is not pending or not placed in the text yet.
     @discardableResult
     func reveal(annotation id: String) -> Bool {
-        guard store.pending.contains(where: { $0.id == id }), let anchor = anchors[id] else { return false }
+        guard store.pending.contains(where: { $0.id == id }), anchors[id] != nil else { return false }
         markSeen(id)
         changingFocus { focusedID = id }
         surface.select(annotation: id)
+        // Where it is now: selecting can fold or unfold a picture, which moves the text.
+        guard let anchor = anchors[id] else { return false }
         // Its card too, in the pane or open beside the text, when both fit.
         let card = cards[id].flatMap { $0.superview == nil ? nil : (top: $0.frame.minY, bottom: $0.frame.maxY) }
         host.reveal(top: CGFloat(anchor.top), bottom: CGFloat(anchor.bottom), card: card)
