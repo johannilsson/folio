@@ -224,17 +224,12 @@ extension SelfTest {
         replaceSidecar([])
     }
 
-    /// The change marks: a file in a real repository of its own, committed, then typed in. Skipped with a
-    /// note where there is no git.
-    func changeMarkChecks() async {
-        guard let git = GitBinary.find(exists: { FileManager.default.isExecutableFile(atPath: $0) }) else {
-            print("SKIP  the change marks: no git (Homebrew's or Apple's developer tools)")
-            return
-        }
+    /// `text` in a file called `name`, committed in a real repository of its own; nil when that fails.
+    private func committedFile(_ name: String, _ text: String, git: String) -> URL? {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("folio-selftest-\(UUID().uuidString)").resolvingSymlinksInPath()
         dirs.append(folder)
-        let file = folder.appendingPathComponent("changes.md")
+        let file = folder.appendingPathComponent(name)
         func runGit(_ arguments: [String]) -> Bool {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: git)
@@ -252,9 +247,21 @@ extension SelfTest {
         }
         let committed =
             (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil
-            && (try? "# Changes\n\nOne.\n\nTwo.\n".write(to: file, atomically: true, encoding: .utf8)) != nil
-            && runGit(["init", "-q"]) && runGit(["add", "changes.md"]) && runGit(["commit", "-q", "-m", "start"])
-        guard committed, let window = await app.openForSelfTest(file) else {
+            && (try? text.write(to: file, atomically: true, encoding: .utf8)) != nil
+            && runGit(["init", "-q"]) && runGit(["add", name]) && runGit(["commit", "-q", "-m", "start"])
+        return committed ? file : nil
+    }
+
+    /// The change marks: a file in a real repository of its own, committed, then typed in. Skipped with a
+    /// note where there is no git.
+    func changeMarkChecks() async {
+        guard let git = GitBinary.find(exists: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+            print("SKIP  the change marks: no git (Homebrew's or Apple's developer tools)")
+            return
+        }
+        guard let file = committedFile("changes.md", "# Changes\n\nOne.\n\nTwo.\n", git: git),
+            let window = await app.openForSelfTest(file)
+        else {
             report("a committed file opens for the change marks", false)
             return
         }
@@ -294,27 +301,70 @@ extension SelfTest {
         }
         source.flushSave()
         (window.document as? NSDocument)?.close()
-        await setChangeChecks(in: folder, runGit: runGit)
+        await changeBelowPictureChecks(git: git)
+        await setChangeChecks(git: git)
     }
 
-    /// A set of two files with two changes each, in the repository in `folder`: which changes are open does not carry
-    /// over from one file to the other.
-    private func setChangeChecks(in folder: URL, runGit: ([String]) -> Bool) async {
+    /// Next Change from the line of an image taller than the window: the image folds back into its picture as the caret
+    /// leaves, which moves the change below it far down, and the window has to follow.
+    private func changeBelowPictureChecks(git: String) async {
+        let text = "# Jars\n\n![A tall jar](tall.png)\n\nThe skins stay in for weeks.\n"
+        let tall = NSImage(size: NSSize(width: 100, height: 3000), flipped: false) { rect in
+            NSColor(calibratedRed: 0.63, green: 0.44, blue: 0.31, alpha: 1).setFill()
+            rect.fill()
+            return true
+        }
+        guard let file = committedFile("below.md", text, git: git),
+            let png = tall.tiffRepresentation.flatMap({ NSBitmapImageRep(data: $0) })?.representation(
+                using: .png,
+                properties: [:]
+            ),
+            (try? png.write(to: file.deletingLastPathComponent().appendingPathComponent("tall.png"))) != nil,
+            (try? text.replacingOccurrences(of: "weeks", with: "months").write(
+                to: file,
+                atomically: true,
+                encoding: .utf8
+            )) != nil,
+            let window = await app.openForSelfTest(file)
+        else {
+            report("a file with a change below an image opens", false)
+            return
+        }
+        window.setMode(.source)
+        let source = window.scrollHost.source
+        let view = source.textView
+        await check("an image above a change is drawn in the source") {
+            await self.until { window.sourceOn && view.swapped.count == 1 && source.changes.changes.count == 1 }
+        }
+        let string = view.string as NSString
+        view.setSelectedRange(NSRange(location: string.range(of: "![A tall").location, length: 0))
+        await check("Next Change from the line of a tall image shows the change below it") {
+            let unfolded = view.swapped.isEmpty
+            window.nextChange(nil)
+            let change = string.range(of: "The skins").location
+            guard let spot = TextSurface.position(of: change, in: view) else { return false }
+            let visible = window.scrollHost.visibleDocumentRect
+            return unfolded && view.swapped.count == 1 && view.selectedRange().location == change
+                && CGFloat(spot.top) >= visible.minY && CGFloat(spot.bottom) <= visible.maxY
+        }
+        source.flushSave()
+        (window.document as? NSDocument)?.close()
+    }
+
+    /// A set of two files with two changes each, both in git: which changes are open does not carry over from one file
+    /// to the other.
+    private func setChangeChecks(git: String) async {
         let config = FileManager.default.temporaryDirectory
             .appendingPathComponent("folio-selftest-config-\(UUID().uuidString)").resolvingSymlinksInPath()
         dirs.append(config)
         setenv("FOLIO_CONFIG_DIR", config.path, 1)
         defer { unsetenv("FOLIO_CONFIG_DIR") }
-        let first = folder.appendingPathComponent("first.md")
-        let second = folder.appendingPathComponent("second.md")
-        func write(_ one: String, _ two: String) -> Bool {
-            [first, second].allSatisfy { file in
-                let text = "# Fruit\n\n\(one)\n\nA line that stays.\n\n\(two)\n"
-                return (try? text.write(to: file, atomically: true, encoding: .utf8)) != nil
-            }
-        }
-        guard write("Apples", "Pears"), runGit(["add", "first.md", "second.md"]),
-            runGit(["commit", "-q", "-m", "fruit"]), write("Plums", "Figs"),
+        func text(_ one: String, _ two: String) -> String { "# Fruit\n\n\(one)\n\nA line that stays.\n\n\(two)\n" }
+        guard let first = committedFile("first.md", text("Apples", "Pears"), git: git),
+            let second = committedFile("second.md", text("Apples", "Pears"), git: git),
+            [first, second].allSatisfy({
+                (try? text("Plums", "Figs").write(to: $0, atomically: true, encoding: .utf8)) != nil
+            }),
             (try? Rust.setAdd("changes", files: [first, second])) != nil,
             let win = app.openSet("changes"), win.sidebar.fileIDs.count == 2
         else {

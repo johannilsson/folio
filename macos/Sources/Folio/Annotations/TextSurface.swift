@@ -185,14 +185,14 @@ enum TextSurface {
     }
 
     /// Puts the caret at the start of the run `id` of `runs` and says where that is, or nil when it is not there.
+    /// Measured after the caret is there: in the source, moving it folds and unfolds pictures, which moves the text.
     static func select(change id: Int, of runs: PreviewChanges, in textView: NSTextView)
         -> (top: Double, bottom: Double)?
     {
-        guard let run = runs.run(id: id), let spot = position(of: run.range.location, in: textView) else {
-            return nil
-        }
+        guard let run = runs.run(id: id) else { return nil }
         textView.window?.makeFirstResponder(textView)
         textView.setSelectedRange(NSRange(location: run.range.location, length: 0))
+        guard let spot = position(of: run.range.location, in: textView) else { return nil }
         return (spot.top, spot.bottom)
     }
 
