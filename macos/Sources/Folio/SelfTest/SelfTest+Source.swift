@@ -224,17 +224,11 @@ extension SelfTest {
         replaceSidecar([])
     }
 
-    /// The change marks: a file in a real repository of its own, committed, then typed in. Skipped with a
-    /// note where there is no git.
-    func changeMarkChecks() async {
-        guard let git = GitBinary.find(exists: { FileManager.default.isExecutableFile(atPath: $0) }) else {
-            print("SKIP  the change marks: no git (Homebrew's or Apple's developer tools)")
-            return
-        }
+    /// A folder with `files` (their text by name), committed in a real repository of its own; nil when that fails.
+    func committedFolder(_ files: [String: String], git: String) -> URL? {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("folio-selftest-\(UUID().uuidString)").resolvingSymlinksInPath()
         dirs.append(folder)
-        let file = folder.appendingPathComponent("changes.md")
         func runGit(_ arguments: [String]) -> Bool {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: git)
@@ -250,11 +244,26 @@ extension SelfTest {
             process.waitUntilExit()
             return process.terminationStatus == 0
         }
-        let committed =
-            (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil
-            && (try? "# Changes\n\nOne.\n\nTwo.\n".write(to: file, atomically: true, encoding: .utf8)) != nil
-            && runGit(["init", "-q"]) && runGit(["add", "changes.md"]) && runGit(["commit", "-q", "-m", "start"])
-        guard committed, let window = await app.openForSelfTest(file) else {
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            for (name, text) in files {
+                try text.write(to: folder.appendingPathComponent(name), atomically: true, encoding: .utf8)
+            }
+        } catch { return nil }
+        let committed = runGit(["init", "-q"]) && runGit(["add", "."]) && runGit(["commit", "-q", "-m", "start"])
+        return committed ? folder : nil
+    }
+
+    /// The change marks: a file in a real repository of its own, committed, then typed in. Skipped with a
+    /// note where there is no git.
+    func changeMarkChecks() async {
+        guard let git = GitBinary.find(exists: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+            print("SKIP  the change marks: no git (Homebrew's or Apple's developer tools)")
+            return
+        }
+        guard let folder = committedFolder(["changes.md": "# Changes\n\nOne.\n\nTwo.\n"], git: git),
+            let window = await app.openForSelfTest(folder.appendingPathComponent("changes.md"))
+        else {
             report("a committed file opens for the change marks", false)
             return
         }

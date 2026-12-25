@@ -135,7 +135,10 @@ final class SelfTest {
             await check("the first window kept its document") { self.controller.files.file == copy }
         }
 
-        if runs(.sets) { await setScenario() }
+        if runs(.sets) {
+            await setScenario()
+            await setChangeChecks()
+        }
         if runs(.wiki) {
             await wikiScenario()
             await documentLinkScenario()

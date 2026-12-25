@@ -271,4 +271,78 @@ extension SelfTest {
         }
         await check("deleting the set leaves the files") { FileManager.default.fileExists(atPath: alpha.path) }
     }
+
+    /// Which changes are open is kept by number, so another file of the set must not open its own changes of the same
+    /// numbers: two files with two changes each, in a git repository. Skipped with a note where there is no git.
+    func setChangeChecks() async {
+        guard let git = GitBinary.find(exists: { FileManager.default.isExecutableFile(atPath: $0) }) else {
+            print("SKIP  the changes of a set's files: no git (Homebrew's or Apple's developer tools)")
+            return
+        }
+        let config = FileManager.default.temporaryDirectory
+            .appendingPathComponent("folio-selftest-config-\(UUID().uuidString)").resolvingSymlinksInPath()
+        dirs.append(config)
+        setenv("FOLIO_CONFIG_DIR", config.path, 1)
+        defer { unsetenv("FOLIO_CONFIG_DIR") }
+
+        let committed = "Before.\n\nKept.\n\nEarlier.\n"
+        let changed = "Now.\n\nKept.\n\nLater.\n"
+        let names = ["one.md", "two.md"]
+        guard
+            let folder = committedFolder(
+                Dictionary(uniqueKeysWithValues: names.map { ($0, "# \($0)\n\n" + committed) }),
+                git: git
+            )
+        else {
+            report("the set's files are committed", false)
+            return
+        }
+        let files = names.map { folder.appendingPathComponent($0) }
+        do {
+            for file in files {
+                try "# \(file.lastPathComponent)\n\n\(changed)".write(to: file, atomically: true, encoding: .utf8)
+            }
+            try Rust.setAdd("changes", files: files)
+        } catch {
+            report("the set of changed files is created: \(error)", false)
+            return
+        }
+        guard let win = app.openSet("changes"), win.sidebar.fileIDs.count == 2 else {
+            report("the set of changed files opens", false)
+            return
+        }
+        let preview = win.scrollHost.preview
+        let source = win.scrollHost.source
+        let oneID = win.sidebar.fileIDs[0]
+        let twoID = win.sidebar.fileIDs[1]
+
+        await check("Show All Changes opens both changes of a set's file") {
+            let marked = await self.until { preview.runs.runs.count == 2 }
+            win.toggleAllChanges(nil)
+            return marked && preview.openChanges.count == 2 && preview.textView.string.contains("Before")
+        }
+        win.sidebar.choose(twoID)
+        await check("the next file of the set starts with its changes closed in the preview") {
+            let marked = await self.until {
+                preview.textView.string.contains("two.md") && preview.runs.runs.count == 2
+            }
+            return marked && preview.openChanges.isEmpty && !preview.textView.string.contains("Before")
+                && !preview.textView.string.contains("Earlier")
+        }
+        win.setMode(.source)
+        await check("Show All Changes opens both changes in the source") {
+            let marked = await self.until { win.sourceOn && source.runs.runs.count == 2 }
+            win.toggleAllChanges(nil)
+            return marked && source.openChanges.count == 2 && source.textView.removedBlocks.count == 2
+        }
+        win.sidebar.choose(oneID)
+        await check("the next file of the set starts with its changes closed in the source") {
+            let marked = await self.until {
+                source.textView.string.contains("one.md") && source.runs.runs.count == 2
+            }
+            return marked && source.openChanges.isEmpty && source.textView.removedBlocks.isEmpty
+                && source.textView.removedWords.isEmpty
+        }
+        win.window?.close()
+    }
 }
