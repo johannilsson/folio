@@ -104,6 +104,12 @@ import Testing
         #expect(lost == ["a"])
     }
 
+    @Test func anAnnotationWhoseOwnGraceIsStillRunningIsNotLost() {
+        // The words of "b" went after those of "a": the end of the grace of "a" says nothing about "b".
+        let lost = CardMotion.confirmedLost(ids: ["a"], suspects: ["a", "b"], pending: ["a", "b"], reported: [])
+        #expect(lost == ["a"])
+    }
+
     @Test func theRoomForInlineCardsOnlyMovesThem() {
         // The room moved the text while the cards were being placed: the same annotations, somewhere else.
         #expect(CardMotion.onlyMoved(before: ["a", "b"], after: ["a", "b"], lost: [], known: true, placing: true))
