@@ -224,12 +224,11 @@ extension SelfTest {
         replaceSidecar([])
     }
 
-    /// `text` in a file called `name`, committed in a real repository of its own; nil when that fails.
-    private func committedFile(_ name: String, _ text: String, git: String) -> URL? {
+    /// A folder with `files` (their text by name), committed in a real repository of its own; nil when that fails.
+    func committedFolder(_ files: [String: String], git: String) -> URL? {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("folio-selftest-\(UUID().uuidString)").resolvingSymlinksInPath()
         dirs.append(folder)
-        let file = folder.appendingPathComponent(name)
         func runGit(_ arguments: [String]) -> Bool {
             let process = Process()
             process.executableURL = URL(fileURLWithPath: git)
@@ -245,11 +244,19 @@ extension SelfTest {
             process.waitUntilExit()
             return process.terminationStatus == 0
         }
-        let committed =
-            (try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)) != nil
-            && (try? text.write(to: file, atomically: true, encoding: .utf8)) != nil
-            && runGit(["init", "-q"]) && runGit(["add", name]) && runGit(["commit", "-q", "-m", "start"])
-        return committed ? file : nil
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            for (name, text) in files {
+                try text.write(to: folder.appendingPathComponent(name), atomically: true, encoding: .utf8)
+            }
+        } catch { return nil }
+        let committed = runGit(["init", "-q"]) && runGit(["add", "."]) && runGit(["commit", "-q", "-m", "start"])
+        return committed ? folder : nil
+    }
+
+    /// `text` in a file called `name`, committed as `committedFolder` does; nil when that fails.
+    private func committedFile(_ name: String, _ text: String, git: String) -> URL? {
+        committedFolder([name: text], git: git)?.appendingPathComponent(name)
     }
 
     /// The change marks: a file in a real repository of its own, committed, then typed in. Skipped with a

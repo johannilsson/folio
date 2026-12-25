@@ -3,8 +3,9 @@ import FolioKit
 
 /// What the two text surfaces, the markdown source and the preview, do the same way on their
 /// `NSTextView`: anchor annotations in the markdown, draw them as marks, say where a character is, build
-/// the selection the annotation UI needs, find and flash. What differs (how the text is edited, how a
-/// position in the text is a position in the file) stays in the surfaces.
+/// the selection the annotation UI needs, go to a change and say where the open ones are, find and flash.
+/// What differs (how the text is edited, how a position in the text is a position in the file) stays in
+/// the surfaces.
 @MainActor
 enum TextSurface {
     /// The text column. A window wider than it leaves the rest at the sides, which only the preview's tables and
@@ -286,6 +287,54 @@ enum TextSurface {
         let box = layoutManager.boundingRect(forGlyphRange: NSRange(location: glyph, length: 1), in: container)
         guard box.contains(local) else { return nil }
         return layoutManager.characterIndexForGlyph(at: glyph)
+    }
+
+    /// Gives the text the keyboard with the caret at the start of the run `id` of `changes`, and says where that is; nil
+    /// when it is not there. Measured after the caret is there: in the source, moving it folds and unfolds pictures,
+    /// which moves the text.
+    static func select(change id: Int, of changes: PreviewChanges, in textView: NSTextView)
+        -> (top: Double, bottom: Double)?
+    {
+        guard let run = changes.run(id: id) else { return nil }
+        textView.window?.makeFirstResponder(textView)
+        textView.setSelectedRange(NSRange(location: run.range.location, length: 0))
+        guard let spot = position(of: run.range.location, in: textView) else { return nil }
+        return (spot.top, spot.bottom)
+    }
+
+    /// Selects the words of the run `id` of `changes`. Returns whether it has any.
+    static func selectWords(ofChange id: Int, of changes: PreviewChanges, in textView: NSTextView) -> Bool {
+        guard let run = changes.run(id: id), run.kind != .deleted, run.range.length > 0 else { return false }
+        textView.setSelectedRange(run.range)
+        return true
+    }
+
+    /// Where the open runs of `surface` are in its `textView`, for their cards. `explanations` is what it found that
+    /// explains them.
+    static func changeAnchors(
+        of surface: AnnotationSurface,
+        in textView: NSTextView,
+        explanations: ChangeExplanations
+    ) -> [ChangeAnchor] {
+        let runs = surface.runs.runs
+        return runs.enumerated().compactMap { index, run in
+            guard surface.openChanges.contains(run.id), let first = position(of: run.range.location, in: textView),
+                let last = position(of: max(run.range.location, run.range.upperBound - 1), in: textView)
+            else { return nil }
+            return ChangeAnchor(
+                id: run.id,
+                kind: run.kind,
+                top: first.top,
+                bottom: last.bottom,
+                left: first.left,
+                from: run.source.location,
+                line: run.line,
+                number: index + 1,
+                total: runs.count,
+                summary: run.summary,
+                state: explanations.state(of: run, in: surface.markdown)
+            )
+        }
     }
 
     /// Selects the next (or previous) match of `text`, wrapping round, and shows it. A match for which
