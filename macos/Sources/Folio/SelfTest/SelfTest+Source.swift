@@ -304,8 +304,8 @@ extension SelfTest {
         await changeBelowPictureChecks(git: git)
     }
 
-    /// Next Change from the line of an image taller than the window: the image folds back into its picture as the caret
-    /// leaves, which moves the change below it far down, and the window has to follow.
+    /// Next Change, and going to a passage, from the line of an image taller than the window: the image folds back into
+    /// its picture as the caret leaves, which moves the text below it far down, and the window has to follow.
     private func changeBelowPictureChecks(git: String) async {
         let text = "# Jars\n\n![A tall jar](tall.png)\n\nThe skins stay in for weeks.\n"
         let tall = NSImage(size: NSSize(width: 100, height: 3000), flipped: false) { rect in
@@ -336,15 +336,26 @@ extension SelfTest {
             await self.until { window.sourceOn && view.swapped.count == 1 && source.changes.changes.count == 1 }
         }
         let string = view.string as NSString
-        view.setSelectedRange(NSRange(location: string.range(of: "![A tall").location, length: 0))
+        let image = NSRange(location: string.range(of: "![A tall").location, length: 0)
+        let below = string.range(of: "The skins").location
+        /// Whether the image is a picture again, and the text below it is selected and on screen.
+        func showsBelow() -> Bool {
+            guard let spot = TextSurface.position(of: below, in: view) else { return false }
+            let visible = window.scrollHost.visibleDocumentRect
+            return view.swapped.count == 1 && view.selectedRange().location == below
+                && CGFloat(spot.top) >= visible.minY && CGFloat(spot.bottom) <= visible.maxY
+        }
+        view.setSelectedRange(image)
         await check("Next Change from the line of a tall image shows the change below it") {
             let unfolded = view.swapped.isEmpty
             window.nextChange(nil)
-            let change = string.range(of: "The skins").location
-            guard let spot = TextSurface.position(of: change, in: view) else { return false }
-            let visible = window.scrollHost.visibleDocumentRect
-            return unfolded && view.swapped.count == 1 && view.selectedRange().location == change
-                && CGFloat(spot.top) >= visible.minY && CGFloat(spot.bottom) <= visible.maxY
+            return unfolded && showsBelow()
+        }
+        view.setSelectedRange(image)
+        window.scrollHost.scroll(toFraction: 0)
+        await check("going to a passage from the line of a tall image shows the passage below it") {
+            let unfolded = view.swapped.isEmpty
+            return window.annotations.reveal(passage: "The skins stay", before: "") && unfolded && showsBelow()
         }
         source.flushSave()
         (window.document as? NSDocument)?.close()
