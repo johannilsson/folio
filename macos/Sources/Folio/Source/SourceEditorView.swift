@@ -471,35 +471,11 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
 
     private func reportChanges() {
         guard !replacingText else { return }
-        let total = runs.runs.count
-        let open: [ChangeAnchor] = runs.runs.enumerated().compactMap { index, run in
-            guard openChanges.contains(run.id), let first = TextSurface.position(of: run.source.location, in: textView),
-                let last = TextSurface.position(of: max(run.source.location, run.range.upperBound - 1), in: textView)
-            else { return nil }
-            return ChangeAnchor(
-                id: run.id,
-                kind: run.kind,
-                top: first.top,
-                bottom: last.bottom,
-                left: first.left,
-                from: run.source.location,
-                line: run.line,
-                number: index + 1,
-                total: total,
-                summary: run.summary,
-                state: found.state(of: run, in: textView.string)
-            )
-        }
-        onChanges?(open)
+        onChanges?(TextSurface.changeAnchors(of: self, found: found, in: textView))
     }
 
     func select(change id: Int) -> (top: Double, bottom: Double)? {
-        guard let run = runs.run(id: id), let spot = TextSurface.position(of: run.range.location, in: textView) else {
-            return nil
-        }
-        window?.makeFirstResponder(textView)
-        textView.setSelectedRange(NSRange(location: run.range.location, length: 0))
-        return (spot.top, spot.bottom)
+        TextSurface.select(change: id, of: runs, in: textView)
     }
 
     /// Puts the run's lines back as committed, as typing would: one step of the text's own history, so Undo puts the
@@ -541,9 +517,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     }
 
     func selectWords(ofChange id: Int) -> Bool {
-        guard let run = runs.run(id: id), run.kind != .deleted, run.range.length > 0 else { return false }
-        textView.setSelectedRange(run.range)
-        return true
+        TextSurface.selectWords(ofChange: id, of: runs, in: textView)
     }
 
     /// Leaves the space for the words in `words` after the character before each: an extra advance (`kern`) on it,

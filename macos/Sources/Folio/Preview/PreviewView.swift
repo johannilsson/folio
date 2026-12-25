@@ -234,12 +234,7 @@ final class PreviewView: NSView, AnnotationSurface {
     var caret: Int { textView.selectedRange().location }
 
     func select(change id: Int) -> (top: Double, bottom: Double)? {
-        guard let run = runs.run(id: id), let spot = TextSurface.position(of: run.range.location, in: textView) else {
-            return nil
-        }
-        window?.makeFirstResponder(textView)
-        textView.setSelectedRange(NSRange(location: run.range.location, length: 0))
-        return (spot.top, spot.bottom)
+        TextSurface.select(change: id, of: runs, in: textView)
     }
 
     /// Writes the file with the lines of the run put back as committed.
@@ -251,33 +246,12 @@ final class PreviewView: NSView, AnnotationSurface {
     }
 
     func selectWords(ofChange id: Int) -> Bool {
-        guard let run = runs.run(id: id), run.kind != .deleted, run.range.length > 0 else { return false }
-        textView.setSelectedRange(run.range)
-        return true
+        TextSurface.selectWords(ofChange: id, of: runs, in: textView)
     }
 
     /// Tells where the open runs are, for their cards.
     private func reportChanges() {
-        let total = runs.runs.count
-        let open: [ChangeAnchor] = runs.runs.enumerated().compactMap { index, run in
-            guard openChanges.contains(run.id), let first = TextSurface.position(of: run.range.location, in: textView),
-                let last = TextSurface.position(of: max(run.range.location, run.range.upperBound - 1), in: textView)
-            else { return nil }
-            return ChangeAnchor(
-                id: run.id,
-                kind: run.kind,
-                top: first.top,
-                bottom: last.bottom,
-                left: first.left,
-                from: run.source.location,
-                line: run.line,
-                number: index + 1,
-                total: total,
-                summary: run.summary,
-                state: found.state(of: run, in: markdown)
-            )
-        }
-        onChanges?(open)
+        onChanges?(TextSurface.changeAnchors(of: self, found: found, in: textView))
     }
 
     /// The file changed (an agent, an accept, the source editor): take the new text. Returns whether it changed.

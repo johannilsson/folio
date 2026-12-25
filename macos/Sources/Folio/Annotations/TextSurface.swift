@@ -184,6 +184,53 @@ enum TextSurface {
         )
     }
 
+    /// Puts the caret at the start of the run `id` of `runs` and says where that is, or nil when it is not there.
+    static func select(change id: Int, of runs: PreviewChanges, in textView: NSTextView)
+        -> (top: Double, bottom: Double)?
+    {
+        guard let run = runs.run(id: id), let spot = position(of: run.range.location, in: textView) else {
+            return nil
+        }
+        textView.window?.makeFirstResponder(textView)
+        textView.setSelectedRange(NSRange(location: run.range.location, length: 0))
+        return (spot.top, spot.bottom)
+    }
+
+    /// Selects the words of the run `id` of `runs`, for a comment on them. Returns whether it has any.
+    static func selectWords(ofChange id: Int, of runs: PreviewChanges, in textView: NSTextView) -> Bool {
+        guard let run = runs.run(id: id), run.kind != .deleted, run.range.length > 0 else { return false }
+        textView.setSelectedRange(run.range)
+        return true
+    }
+
+    /// Where the open runs of `surface` are in its `textView`, for their cards; `found` is what explains them. A run
+    /// is placed by its `range`, which in the source is its lines in the file without the last line break.
+    static func changeAnchors(of surface: AnnotationSurface, found: ChangeExplanations, in textView: NSTextView)
+        -> [ChangeAnchor]
+    {
+        let runs = surface.runs.runs
+        let open = surface.openChanges
+        let markdown = surface.markdown
+        return runs.enumerated().compactMap { index, run in
+            guard open.contains(run.id), let first = position(of: run.range.location, in: textView),
+                let last = position(of: max(run.range.location, run.range.upperBound - 1), in: textView)
+            else { return nil }
+            return ChangeAnchor(
+                id: run.id,
+                kind: run.kind,
+                top: first.top,
+                bottom: last.bottom,
+                left: first.left,
+                from: run.source.location,
+                line: run.line,
+                number: index + 1,
+                total: runs.count,
+                summary: run.summary,
+                state: found.state(of: run, in: markdown)
+            )
+        }
+    }
+
     /// The row that ends with the character at `end`, which inline cards go under: where its text ends
     /// (`below` further down, for what is painted round it) and where the text after it starts without
     /// the room `room` leaves after it.
