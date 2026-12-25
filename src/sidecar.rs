@@ -633,9 +633,9 @@ fn strip_from(doc: &str, position: Position) -> Stripped {
                 out.push_literal(&chars[content..close.start]);
                 i = close.end;
             } else {
-                let end = line_end(&chars, content);
-                out.push_literal(&chars[i..end]);
-                i = end;
+                // Nothing closes it: only the marker is literal, and what follows is still markdown.
+                out.push_literal(&chars[i..content]);
+                i = content;
             }
             continue;
         }
@@ -644,17 +644,14 @@ fn strip_from(doc: &str, position: Position) -> Stripped {
         if ch == '*' || ch == '_' {
             let content = skip_while(&chars, i, |c| c == ch);
             let len = content - i;
-            if len > 3 {
-                // Not a formatting marker — emit as literal
-                out.push_literal(&chars[i..content]);
-                i = content;
-            } else if let Some(close) = closing_run(&chars, content, ch, len) {
+            let close = if len > 3 { None } else { closing_run(&chars, content, ch, len) };
+            if let Some(close) = close {
                 out.push_inline(doc, bytes(content..close.start));
                 i = close.end;
             } else {
-                let end = line_end(&chars, content);
-                out.push_literal(&chars[i..end]);
-                i = end;
+                // Not a formatting marker, or nothing closes it (`max_size`, `2 * 3`): emit as literal
+                out.push_literal(&chars[i..content]);
+                i = content;
             }
             continue;
         }
@@ -668,8 +665,8 @@ fn strip_from(doc: &str, position: Position) -> Stripped {
                 out.push_inline(doc, bytes(content..close));
                 i = close + 2;
             } else {
-                out.push_literal(&chars[i..end]);
-                i = end;
+                out.push_literal(&chars[i..content]);
+                i = content;
             }
             continue;
         }
@@ -1482,6 +1479,23 @@ mod tests {
     fn strip_markdown_link_to_text() {
         let s = strip_markdown("see [REF-001](docs/other.md) for details").text;
         assert_eq!(s, "see REF-001 for details");
+    }
+
+    #[test]
+    fn a_marker_nothing_closes_leaves_the_rest_of_the_line_as_markdown() {
+        for marker in ["max_size", "2 * 3", "a ** b", "a ` b", "a `` b", "~~ b"] {
+            let doc = format!("{marker}, see [the docs](u) &amp; more.\n");
+            assert_eq!(render_plain_text(&doc), format!("{marker}, see the docs & more."));
+        }
+    }
+
+    #[test]
+    fn a_target_after_an_underscore_and_a_link_anchors_by_its_rendered_text() {
+        let doc = "Set max_size, see [the docs](https://example.com) for the limits.\n";
+        let (start, end) = ann("Set max_size, see the docs for ", Some("the limits")).anchor(doc).unwrap();
+        assert_eq!(&doc[start..end], "the limits");
+        let (start, end) = ann("Set max_size, see ", Some("the docs")).anchor(doc).unwrap();
+        assert_eq!(&doc[start..end], "the docs");
     }
 
     #[test]

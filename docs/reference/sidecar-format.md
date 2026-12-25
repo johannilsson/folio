@@ -236,7 +236,7 @@ Annotations are anchored to their position in the source using `context_before` 
 **Matching algorithm:**
 
 1. Concatenate `context_before + target` into a search string.
-2. Case-insensitive search — first against raw markdown bytes, then (if that fails) against inline-stripped plain text (bold/italic/code markers removed, list/heading markers removed from line starts). This means producers may write plain rendered text in `context_before` and `target` without markdown syntax.
+2. Case-insensitive search — first against raw markdown bytes, then (if that fails) against inline-stripped plain text (bold/italic/code markers removed, list/heading markers removed from line starts; a marker that nothing closes on its line, as in `max_size`, stays as text). This means producers may write plain rendered text in `context_before` and `target` without markdown syntax.
 3. If found, the target span begins at `indexOf(context_before) + len(context_before)`.
 4. If not found with exact concat, a single space is tried between `context_before` and `target`.
 5. If still not found, the annotation is shown as unresolvable in the UI (the source has diverged).
