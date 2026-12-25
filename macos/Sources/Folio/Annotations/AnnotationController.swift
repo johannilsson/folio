@@ -97,11 +97,19 @@ final class AnnotationController {
     /// The annotation under the mouse, in the text or as a card.
     private var hoveredID: String?
     private(set) var cards: [String: AnnotationCardView] = [:]
-    /// The runs of changes open in the preview, where they are, and their cards.
-    private var previewChangeAnchors: [ChangeAnchor] = []
-    private var sourceChangeAnchors: [ChangeAnchor] = []
-    /// The open changes of the view that is showing: each gets a card in the pane, in either mode.
-    private var changeAnchors: [ChangeAnchor] { surface === preview ? previewChangeAnchors : sourceChangeAnchors }
+    /// The file as last committed, which both surfaces compare their text with.
+    private let committed = CommittedCopy()
+    /// Which changes since the last commit are open: the same in both surfaces, so it follows the reader from one to
+    /// the other.
+    private var review = ChangeReview() {
+        didSet {
+            guard review != oldValue else { return }
+            preview.openChanges = review.open
+            source.openChanges = review.open
+        }
+    }
+    /// Where the open changes are in the surface that is showing: each gets a card in the pane, in either mode.
+    private var changeAnchors: [ChangeAnchor] = []
     private var changeCards: [Int: ChangeCardView] = [:]
     /// Change cards moving, on the window's clock like the annotations' (`CardMotion`): one that opens comes in,
     /// one that is clicked grows or shrinks, one whose run closed fades and closes up where it was.
@@ -153,27 +161,12 @@ final class AnnotationController {
         host.onScroll = { [weak self] in self?.refreshHover() }
         listen(to: source)
         listen(to: preview)
-        // Each view reports its open changes; those of the one that is not showing are not about what is on screen.
-        preview.onChanges = { [weak self] list in
+        committed.onChange = { [weak self] in
             guard let self else { return }
-            previewChangeAnchors = list
-            if surface === preview { layout() }
-        }
-        source.onChanges = { [weak self] list in
-            guard let self else { return }
-            sourceChangeAnchors = list
-            if surface === source { layout() }
+            preview.committedText = committed.text
+            source.committedText = committed.text
         }
         source.onHoverChange = { [weak self] id in self?.hoveredChange = id }
-        // What is open in one view is open in the other: the runs have the same ids in both.
-        preview.onOpenChanges = { [weak self] open in
-            guard let source = self?.source, source.openChanges != open else { return }
-            source.openChanges = open
-        }
-        source.onOpenChanges = { [weak self] open in
-            guard let preview = self?.preview, preview.openChanges != open else { return }
-            preview.openChanges = open
-        }
         preview.textView.onHoverChange = { [weak self] id in self?.hoveredChange = id }
         attach(store)
         refresh()
@@ -198,6 +191,12 @@ final class AnnotationController {
             hover(pointed)
             markSeen(pointed)
         }
+        candidate.onChanges = { [weak self, weak candidate] list in
+            guard let self, let candidate, candidate === surface else { return }
+            changeAnchors = list
+            layout()
+        }
+        candidate.onToggleChange = { [weak self] id in self?.review.toggle(id) }
         candidate.onPointer = { [weak self, weak candidate] in
             if let self, let candidate, candidate === surface { pointerDown() }
         }
@@ -728,23 +727,64 @@ final class AnnotationController {
         source.explanations = explained
     }
 
-    /// Keep: the change is marked reviewed in the sidecar, and the next one nothing explains opens.
+    /// Reads `file` as committed again if it is another file, or HEAD has moved since it was read: on showing a file,
+    /// on a change on disk, and when the window comes forward.
+    func refreshCommitted(_ file: URL) {
+        committed.refresh(file)
+    }
+
+    /// The runs of changes in the surface that is showing.
+    private var runs: PreviewChanges { surface.runs }
+
+    /// Whether the file has changes since the last commit, for the menu.
+    var hasChanges: Bool { !runs.runs.isEmpty }
+
+    /// Whether every change is open: the menu then offers to hide them.
+    var isShowingAllChanges: Bool { review.isShowingAll(runs) }
+
+    /// Opens the run `id` and closes the others, with the caret at its start, in view.
+    private func openChange(_ id: Int) {
+        review.openOnly(id)
+        // Opening moves the text: the run is where it is now.
+        if let spot = surface.select(change: id) { host.reveal(top: CGFloat(spot.top), bottom: CGFloat(spot.bottom)) }
+    }
+
+    /// Go ▸ Next Change and Previous Change: the next (or previous) run opens and the one left closes, round from the
+    /// last to the first.
+    func goToChange(forward: Bool) {
+        if let run = review.step(runs, caret: surface.caret, forward: forward) { openChange(run.id) }
+    }
+
+    /// Go ▸ Toggle Change: the change at the caret opens in place, or closes; the others stay as they are.
+    func toggleChangeAtCaret() {
+        if let run = changeAtCaret { review.toggle(run.id) }
+    }
+
+    /// View ▸ Show All Changes: every change opens in place, or, when they all are open, they shut.
+    func toggleAllChanges() { review.toggleAll(runs) }
+
+    /// Keep: the change is marked reviewed in the sidecar, and the next one nothing explains opens. With none left they
+    /// all close.
     private func keep(_ id: Int) {
-        let mark = preview === surface ? preview.reviewMark(for: id) : source.reviewMark(for: id)
-        let here = preview === surface ? preview.shownLocation(ofChange: id) : source.shownLocation(ofChange: id)
-        guard let mark, let here else { return }
+        guard let run = runs.run(id: id), let mark = PreviewChanges.reviewMark(of: run, in: surface.markdown) else {
+            return
+        }
         do { try store.markReviewed(contextBefore: mark.contextBefore, target: mark.target) } catch {
             fail(error)
             return
         }
-        let spot =
-            preview === surface ? preview.openNextUnreviewed(after: here) : source.openNextUnreviewed(after: here)
-        if let spot { host.reveal(top: CGFloat(spot.top), bottom: CGFloat(spot.bottom)) }
+        if let next = ChangeReview.nextUnreviewed(runs, after: run.range.location) {
+            openChange(next.id)
+        } else {
+            review.closeAll()
+        }
     }
 
     /// The change at the caret in the view that is showing (or the next one after it), for Go ▸ Keep Change and
     /// Revert Change: they act on it open or not.
-    var changeAtCaret: PreviewChanges.Run? { preview === surface ? preview.runAtCaret() : source.runAtCaret() }
+    var changeAtCaret: PreviewChanges.Run? {
+        ChangeReview.atCaret(surface.caret, in: runs, place: surface.changePlace)
+    }
 
     /// Go ▸ Keep Change: as the card's Keep, for a change nothing explains yet.
     func keepChangeAtCaret() {
@@ -756,14 +796,10 @@ final class AnnotationController {
         if let run = changeAtCaret { revert(run.id) }
     }
 
-    /// Revert: the change's lines are put back as committed, in the view that is showing.
+    /// Revert: the change's lines are put back as committed, in the view that is showing, and what takes its place
+    /// opens.
     private func revert(_ id: Int) {
-        if preview === surface { preview.revertChange(id) } else { source.revertChange(id) }
-    }
-
-    /// Comment…: the words of the change are selected, to comment on them. Returns whether it has any.
-    private func selectChange(_ id: Int) -> Bool {
-        preview === surface ? preview.selectChange(id) : source.selectChange(id)
+        if surface.revertChange(id) { review.openOnly(id) }
     }
 
     private func makeChangeCard(_ anchor: ChangeAnchor) -> ChangeCardView {
@@ -780,7 +816,7 @@ final class AnnotationController {
         }
         card.onRevert = { [weak self] in self?.revert(id) }
         card.onComment = { [weak self] in
-            guard let self, selectChange(id) else { return }
+            guard let self, surface.selectWords(ofChange: id) else { return }
             startForm()
         }
         changeCards[id] = card
@@ -1309,9 +1345,9 @@ final class AnnotationController {
                 changingFocus { focusedID = nil }
                 return true
             }
-            // Last, Esc shuts the changes that are open in place (the preview's set is the source's too).
-            if !preview.openChanges.isEmpty {
-                preview.openChanges = []
+            // Last, Esc shuts the changes that are open in place.
+            if !review.open.isEmpty {
+                review.closeAll()
                 return true
             }
         }

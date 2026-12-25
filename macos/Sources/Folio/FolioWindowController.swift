@@ -145,6 +145,7 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         scrollHost.source.textView.onLink = { [weak self] url in self?.follow(source: url) }
         scrollHost.preview.textView.keyHandler = keys
         syncButtons()
+        refreshCommitted()
 
         workspace.onEvent = { [weak self] event, id in self?.workspaceEvent(event, id) }
         workspace.startWatching()
@@ -282,48 +283,24 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
     // MARK: change marks
 
     /// Go ▸ Next Change and Previous Change: the caret goes to the next run of lines changed since the last
-    /// commit (`SourceEditorView.goToChange`, `PreviewView.goToChange`).
-    @objc func nextChange(_ sender: Any?) { goToChange(forward: true) }
-    @objc func previousChange(_ sender: Any?) { goToChange(forward: false) }
-
-    private func goToChange(forward: Bool) {
-        guard mode == .preview else {
-            scrollHost.source.goToChange(forward: forward)
-            return
-        }
-        if let spot = scrollHost.preview.goToChange(forward: forward) {
-            scrollHost.reveal(top: CGFloat(spot.top), bottom: CGFloat(spot.bottom))
-        }
-    }
+    /// commit, which opens in place.
+    @objc func nextChange(_ sender: Any?) { annotations.goToChange(forward: true) }
+    @objc func previousChange(_ sender: Any?) { annotations.goToChange(forward: false) }
 
     /// Go ▸ Toggle Change: the change at the caret opens in place, or closes.
-    @objc func toggleChange(_ sender: Any?) {
-        if mode == .source { scrollHost.source.toggleChangeAtCaret() } else { scrollHost.preview.toggleChangeAtCaret() }
-    }
+    @objc func toggleChange(_ sender: Any?) { annotations.toggleChangeAtCaret() }
 
     /// Go ▸ Keep Change and Revert Change: what the card's buttons do, for the change at the caret, open or not.
     @objc func keepChange(_ sender: Any?) { annotations.keepChangeAtCaret() }
     @objc func revertChange(_ sender: Any?) { annotations.revertChangeAtCaret() }
 
     /// View ▸ Show All Changes: every change since the last commit opens in place, or, when they all are open, they
-    /// shut. What is open is shared by the preview and the source (`AnnotationController`), so setting it on the one
-    /// that is showing is enough.
-    @objc func toggleAllChanges(_ sender: Any?) {
-        if mode == .source {
-            scrollHost.source.openChanges = ChangeReview.showingAll(scrollHost.source.openChanges, of: allChangeIDs)
-        } else {
-            scrollHost.preview.openChanges = ChangeReview.showingAll(scrollHost.preview.openChanges, of: allChangeIDs)
-        }
-    }
-
-    private var allChangeIDs: [Int] {
-        mode == .source ? scrollHost.source.runs.runs.map(\.id) : scrollHost.preview.changes.runs.map(\.id)
-    }
+    /// shut.
+    @objc func toggleAllChanges(_ sender: Any?) { annotations.toggleAllChanges() }
 
     /// Reads the committed file again for the change marks of the source and the preview, if HEAD moved.
     func refreshCommitted() {
-        scrollHost.source.refreshCommitted()
-        scrollHost.preview.refreshCommitted()
+        annotations.refreshCommitted(currentDocument.file)
     }
 
     // MARK: command palette
@@ -522,12 +499,10 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
         case #selector(revertChange(_:)):
             return annotations.changeAtCaret != nil
         case #selector(toggleAllChanges(_:)):
-            let open = mode == .source ? scrollHost.source.openChanges : scrollHost.preview.openChanges
-            item.title = ChangeReview.isShowingAll(open, of: allChangeIDs) ? "Hide All Changes" : "Show All Changes"
-            return !allChangeIDs.isEmpty
+            item.title = annotations.isShowingAllChanges ? "Hide All Changes" : "Show All Changes"
+            return annotations.hasChanges
         case #selector(nextChange(_:)), #selector(previousChange(_:)), #selector(toggleChange(_:)):
-            return mode == .source
-                ? !scrollHost.source.changes.changes.isEmpty : !scrollHost.preview.changes.runs.isEmpty
+            return annotations.hasChanges
         case #selector(biggerText(_:)):
             return TextZoom.bigger(AppConfig.textZoom) != nil
         case #selector(smallerText(_:)):
@@ -554,6 +529,7 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
             switch new {
             case .source:
                 scrollHost.source.load(currentDocument)
+                refreshCommitted()
             case .preview:
                 // The preview shows the file: unsaved typing would be lost on the way back.
                 guard scrollHost.source.flushSave() else { return }
@@ -656,7 +632,7 @@ class EditorWindowController: NSWindowController, NSToolbarDelegate, NSSearchFie
 
     private func syncChangesPill() {
         // The preview knows which are explained; it keeps working them out behind the source.
-        changesPill.count = scrollHost.preview.changes.unreviewed
+        changesPill.count = scrollHost.preview.runs.unreviewed
     }
 
     /// The comments bubble; with pending annotations, a plain bubble with their number inside

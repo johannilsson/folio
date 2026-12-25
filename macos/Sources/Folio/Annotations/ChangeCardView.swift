@@ -2,7 +2,7 @@ import AppKit
 import FolioKit
 
 /// An open run of changes since the last commit, where it is on screen and what its card says
-/// (`PreviewView.onChanges`).
+/// (`AnnotationSurface.onChanges`).
 struct ChangeAnchor: Equatable {
     let id: Int
     let kind: LineChange.Kind

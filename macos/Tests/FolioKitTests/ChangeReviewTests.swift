@@ -25,20 +25,43 @@ import Testing
         ])
     }
 
+    /// A review with the runs `ids` open.
+    private func opened(_ ids: Int...) -> ChangeReview {
+        var review = ChangeReview()
+        for id in ids { review.toggle(id) }
+        return review
+    }
+
     @Test func togglingOpensOrClosesOneRun() {
-        #expect(ChangeReview.toggled([], 1) == [1])
-        #expect(ChangeReview.toggled([0, 1], 1) == [0])
-        #expect(ChangeReview.toggled([0], 1) == [0, 1])
+        var review = ChangeReview()
+        #expect(review.open.isEmpty)
+        review.toggle(1)
+        #expect(review.open == [1])
+        review.toggle(0)
+        #expect(review.open == [0, 1])
+        review.toggle(1)
+        #expect(review.open == [0])
+    }
+
+    @Test func openingOneRunClosesTheOthers() {
+        var review = opened(0, 1)
+        review.openOnly(1)
+        #expect(review.open == [1])
+        review.closeAll()
+        #expect(review.open.isEmpty)
     }
 
     @Test func showingAllOpensEveryRunOrClosesThemWhenAllAreOpen() {
-        #expect(ChangeReview.showingAll([], of: [0, 1]) == [0, 1])
-        #expect(ChangeReview.showingAll([1], of: [0, 1]) == [0, 1])
-        #expect(ChangeReview.showingAll([0, 1], of: [0, 1]).isEmpty)
-        #expect(ChangeReview.isShowingAll([0, 1], of: [0, 1]))
-        #expect(!ChangeReview.isShowingAll([1], of: [0, 1]))
+        let runs = changes()
+        var review = opened(1)
+        #expect(!review.isShowingAll(runs))
+        review.toggleAll(runs)
+        #expect(review.open == [0, 1])
+        #expect(review.isShowingAll(runs))
+        review.toggleAll(runs)
+        #expect(review.open.isEmpty)
         // With no runs nothing is shown, so the menu offers to show them.
-        #expect(!ChangeReview.isShowingAll([], of: []))
+        #expect(!review.isShowingAll(.empty))
     }
 
     @Test func theRunAtTheCaretIsPlacedByTheViewsOwnRange() {
@@ -56,12 +79,12 @@ import Testing
 
     @Test func steppingGoesOnFromTheOpenRuns() {
         let runs = changes()
-        #expect(ChangeReview.step(runs, open: [0], caret: 0, forward: true)?.id == 1)
-        #expect(ChangeReview.step(runs, open: [1], caret: 0, forward: true)?.id == 0)
-        #expect(ChangeReview.step(runs, open: [0, 1], caret: 0, forward: false)?.id == 1)
+        #expect(opened(0).step(runs, caret: 0, forward: true)?.id == 1)
+        #expect(opened(1).step(runs, caret: 0, forward: true)?.id == 0)
+        #expect(opened(0, 1).step(runs, caret: 0, forward: false)?.id == 1)
         // With none open, from the caret.
-        #expect(ChangeReview.step(runs, open: [], caret: 10, forward: true)?.id == 1)
-        #expect(ChangeReview.step(.empty, open: [], caret: 0, forward: true) == nil)
+        #expect(opened().step(runs, caret: 10, forward: true)?.id == 1)
+        #expect(opened().step(.empty, caret: 0, forward: true) == nil)
     }
 
     @Test func afterKeepingTheNextUnexplainedRunOpens() {
