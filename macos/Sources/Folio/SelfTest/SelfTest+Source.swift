@@ -254,6 +254,11 @@ extension SelfTest {
         return committed ? folder : nil
     }
 
+    /// `text` in a file called `name`, committed as `committedFolder` does; nil when that fails.
+    private func committedFile(_ name: String, _ text: String, git: String) -> URL? {
+        committedFolder([name: text], git: git)?.appendingPathComponent(name)
+    }
+
     /// The change marks: a file in a real repository of its own, committed, then typed in. Skipped with a
     /// note where there is no git.
     func changeMarkChecks() async {
@@ -261,8 +266,8 @@ extension SelfTest {
             print("SKIP  the change marks: no git (Homebrew's or Apple's developer tools)")
             return
         }
-        guard let folder = committedFolder(["changes.md": "# Changes\n\nOne.\n\nTwo.\n"], git: git),
-            let window = await app.openForSelfTest(folder.appendingPathComponent("changes.md"))
+        guard let file = committedFile("changes.md", "# Changes\n\nOne.\n\nTwo.\n", git: git),
+            let window = await app.openForSelfTest(file)
         else {
             report("a committed file opens for the change marks", false)
             return
@@ -300,6 +305,53 @@ extension SelfTest {
             let hidden = !preview.textView.string.contains("Two")
             window.setMode(.source)
             return await self.until { window.sourceOn } && shown && hidden && source.textView.removedBlocks.isEmpty
+        }
+        source.flushSave()
+        (window.document as? NSDocument)?.close()
+        await changeBelowPictureChecks(git: git)
+    }
+
+    /// Next Change from the line of an image taller than the window: the image folds back into its picture as the caret
+    /// leaves, which moves the change below it far down, and the window has to follow.
+    private func changeBelowPictureChecks(git: String) async {
+        let text = "# Jars\n\n![A tall jar](tall.png)\n\nThe skins stay in for weeks.\n"
+        let tall = NSImage(size: NSSize(width: 100, height: 3000), flipped: false) { rect in
+            NSColor(calibratedRed: 0.63, green: 0.44, blue: 0.31, alpha: 1).setFill()
+            rect.fill()
+            return true
+        }
+        guard let file = committedFile("below.md", text, git: git),
+            let png = tall.tiffRepresentation.flatMap({ NSBitmapImageRep(data: $0) })?.representation(
+                using: .png,
+                properties: [:]
+            ),
+            (try? png.write(to: file.deletingLastPathComponent().appendingPathComponent("tall.png"))) != nil,
+            (try? text.replacingOccurrences(of: "weeks", with: "months").write(
+                to: file,
+                atomically: true,
+                encoding: .utf8
+            )) != nil,
+            let window = await app.openForSelfTest(file)
+        else {
+            report("a file with a change below an image opens", false)
+            return
+        }
+        window.setMode(.source)
+        let source = window.scrollHost.source
+        let view = source.textView
+        await check("an image above a change is drawn in the source") {
+            await self.until { window.sourceOn && view.swapped.count == 1 && source.changes.changes.count == 1 }
+        }
+        let string = view.string as NSString
+        view.setSelectedRange(NSRange(location: string.range(of: "![A tall").location, length: 0))
+        await check("Next Change from the line of a tall image shows the change below it") {
+            let unfolded = view.swapped.isEmpty
+            window.nextChange(nil)
+            let change = string.range(of: "The skins").location
+            guard let spot = TextSurface.position(of: change, in: view) else { return false }
+            let visible = window.scrollHost.visibleDocumentRect
+            return unfolded && view.swapped.count == 1 && view.selectedRange().location == change
+                && CGFloat(spot.top) >= visible.minY && CGFloat(spot.bottom) <= visible.maxY
         }
         source.flushSave()
         (window.document as? NSDocument)?.close()

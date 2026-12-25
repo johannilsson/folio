@@ -776,7 +776,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         flushSave()
     }
 
-    /// Puts the caret at `offset` in the text, and says where that is.
+    /// Puts the caret at `offset` in the text, and says where that is: after the caret is there, because it folds the
+    /// picture it leaves and unfolds the one it goes into, which moves the text.
     func select(offset: Int) -> (top: Double, bottom: Double)? {
         let offset = min(offset, (textView.string as NSString).length)
         window?.makeFirstResponder(textView)

@@ -290,15 +290,15 @@ enum TextSurface {
     }
 
     /// Gives the text the keyboard with the caret at the start of the run `id` of `changes`, and says where that is; nil
-    /// when it is not there.
+    /// when it is not there. Measured after the caret is there: in the source, moving it folds and unfolds pictures,
+    /// which moves the text.
     static func select(change id: Int, of changes: PreviewChanges, in textView: NSTextView)
         -> (top: Double, bottom: Double)?
     {
-        guard let run = changes.run(id: id), let spot = position(of: run.range.location, in: textView) else {
-            return nil
-        }
+        guard let run = changes.run(id: id) else { return nil }
         textView.window?.makeFirstResponder(textView)
         textView.setSelectedRange(NSRange(location: run.range.location, length: 0))
+        guard let spot = position(of: run.range.location, in: textView) else { return nil }
         return (spot.top, spot.bottom)
     }
 
