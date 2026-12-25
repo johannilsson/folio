@@ -1,50 +1,127 @@
-# Where Swift code goes
+# Where code goes
 
-How a piece of Swift is placed in the app, and so how it is tested. Most of the app already works this way. Apply these rules to the code you touch rather than refactoring ahead of a change.
+Where a new piece of the app belongs, who owns its state, and how it is tested. How the code itself is written is in [swift-style](swift-style.md).
+
+The [drift reviews](../drift-reviews/README.md) kept finding the same three things, and this page is meant to prevent them:
+
+- **a rule written twice**: in Swift and Rust, in the preview and the source, or in the CLI and MCP;
+- **state with no owner**, kept in step by hand between two views or spread over a controller;
+- **a rule only the self-test can check**, because it is in a view.
+
+## The layers
+
+Each layer calls only the ones below it.
 
 ```mermaid
 flowchart TB
-    subgraph ui["UI · AppKit, macos/Sources/Folio · applies decisions · tested by the self-test"]
-        direction LR
-        windows["Window controllers<br/>EditorWindowController,<br/>SetWindowController"]
-        surfaces["Text surfaces<br/>PreviewView,<br/>SourceEditorView"]
-        cards["AnnotationController,<br/>cards, sidebar, Open pane"]
+    subgraph ui["App · AppKit, macos/Sources/Folio"]
+        windows["Windows<br/>AppDelegate, window controllers, sidebar, Open pane, Settings"]
+        controller["AnnotationController"]
+        subgraph surfaces["Surfaces: do not know each other"]
+            direction LR
+            preview["Preview/"]
+            source["Source/"]
+        end
+        shared["Annotations/<br/>cards, and what both surfaces share"]
+        stores["Workspace, AnnotationStore"]
+        document["Document"]
     end
 
-    subgraph logic["Logic · FolioKit · values in, values out · tested by swift test"]
-        direction LR
-        builders["PreviewBuilder, PreviewText,<br/>MarkdownHighlighter"]
-        layout["CardLayout, SidebarTree,<br/>OpenList, FolioLink, WikiLinks"]
-        bridge["Rust.swift<br/>the bridge"]
-    end
+    kit["FolioKit · the app's rules, and the state they work on"]
+    rust["libfolio · Rust, src/<br/>what the CLI, MCP and the app must agree on"]
 
-    subgraph engine["Engine · Rust, libfolio · decides about text and annotations · tested by cargo test"]
-        direction LR
-        ffi["ffi.rs"] --> rules["anchoring, accept,<br/>edits, sets"]
-    end
-
-    disk[("Markdown and sidecars on disk")]
-
-    ui --> logic
-    logic -->|"only through Rust.swift"| engine
-    engine <--> disk
+    windows --> controller --> surfaces --> shared
+    windows & controller --> stores --> document
+    surfaces --> document
+    ui --> kit
+    kit -->|"only through Rust.swift"| rust
 ```
 
-1. **Three layers, each calling only the one below.**
-   - The *engine* (Rust, through `Rust.swift`) decides about text and annotations: anchoring, accept, edits, sets.
-   - The *logic* is plain Swift in FolioKit, values in and values out, no views: `PreviewBuilder`, `PreviewText`, `AnnotationModel`, `MarkdownHighlighter`, layout math.
-   - The *UI* (AppKit views and controllers) turns events into calls on the logic, and its results into frames and attributes. It applies decisions; it does not make them.
-2. **A rule you can say in a sentence is a function.** "A card sits at its anchor's top minus 4 and is pushed down 6 when it would overlap" belongs in something like `layoutCards(anchors, heights) -> [frame]`, not inside a view's layout code. The view sets the frames it is given.
-3. **One owner per piece of state; views redraw from it.** The file belongs to `Document`, its annotations to `AnnotationStore`, and the mode, the comments pane and the shown file to the window controller. A view does not keep its own copy that can drift. (A sidebar refresh that bounced to the first file was such a copy.)
-4. **The disk is the truth.** Changes are read, modified and written through libfolio so an agent's concurrent writes survive. Nothing in Swift assumes its copy in memory is current.
-5. **A protocol only for two real implementations.** `AnnotationSurface` has two (the preview and the source). Do not add protocols, coordinators or containers to make something mockable; take the logic out into a function (rule 2) instead.
-6. **Dependencies are passed in; globals stay at the edges.** The existing statics (`AppConfig`, `RecentFiles`, `AppServer`) are the process boundary. New code takes what it needs as parameters and adds no singletons or `NotificationCenter` broadcasts.
-7. **UI code is on the main actor.** Move work off it only when it is measured to be slow (diagrams, very large files).
-8. **Test a rule in the layer where it lives.** These are faster and fail closer to the cause than the self-test:
-   - a logic rule gets a unit test;
-   - a rule about where things land on screen gets an off-screen layout or picture test;
-   - a rule about wiring (focus, windows, files changing underneath, the CLI and MCP against the live app) gets a self-test check. The self-test is for this kind only.
+- **libfolio** (Rust) decides what is true of a file, a sidecar, a set or a link. Its own layers are in [the overview](overview.md#rust-src).
+- **FolioKit** (Swift) decides what the app does with that: what is shown, in what order, where, and what a command does next. It works on the values it is given: no views, files, clocks or threads.
+- **The app** (AppKit) turns events into calls on the logic, and the results into frames and attributes. It applies decisions; it does not make them.
 
-   See [development](../development.md#tests).
+One arrow goes up: `AnnotationController` has its window as `owner`, to ask for the mode and what the set says about an annotation. The cards and the surfaces do not.
 
-Anchoring and accept run in Rust through `Rust.swift` → `ffi.rs`. Do not reimplement them in Swift.
+## Where does it go?
+
+Take the first line that fits.
+
+| What you are adding | Where | Example |
+|---|---|---|
+| A rule about markdown, annotations, sets, `folio://` links or open items, or anything the CLI or MCP also answers | Rust, called through `Rust.swift` | anchoring, `tick_item` |
+| A check that input is valid (an empty comment, say) | The engine function every entry point calls, not the button, the command or the MCP tool | `edit.rs` refuses a blank reply |
+| A rule of the app that you can say in a sentence | A FolioKit function | `CardLayout.stack`: a card is pushed down when it would overlap |
+| State with rules (what is open, what comes next, what has finished) | A FolioKit `struct` with `mutating` functions. Its [owner](#who-owns-what) keeps one in a `private var` | `NavigationHistory` |
+| A rule about time | The same, with the time passed in | `CardMotion.arrival(_:)` |
+| AppKit code that the preview and the source both need | `Annotations/`, without knowing which one is asking | `TextSurface`, `MarkPainter` |
+| What differs between the preview and the source | A member of `AnnotationSurface`, so the caller does not ask which mode it is | `flush()` |
+| Reading or writing a file | `Document` for a markdown file and its sidecar, `Workspace` for a set | |
+| Drawing, layout, events | The view | |
+
+**A feature for both modes** is written once: the rules and the state in FolioKit, one owner for the state, and in each surface only how it finds a place in its text and draws there. If you are copying a function from `PreviewView` to `SourceEditorView`, or adding another `mode == .source`, it belongs in one of the lines above.
+
+**State does not have to stay in a controller because it changes.** A FolioKit struct holds it and says what each event does to it; the controller sends the events and shows the result. Moving only the functions out leaves the state in two places.
+
+## Who owns what
+
+Everything has one owner. Others are given it or ask for it, and do not keep a copy to update.
+
+| State | Owner |
+|---|---|
+| The markdown file and its sidecar | The disk. `Document` reads, writes and polls them |
+| The annotations of a file, and undoing an action on them | `AnnotationStore` |
+| The files of a set or a window, and the set's tags | `Workspace` |
+| Preview or source, and whether the comments pane is open | `EditorWindowController` |
+| The file on screen, back and forward, open items and backlinks | `SetWindowController` |
+| Focus, collapsed cards, the selection being commented on | `AnnotationController` |
+| Which changes are open, and the committed text they are compared with | `AnnotationController`, which gives them to both surfaces |
+| The text being typed, until it is saved | `SourceEditorView` |
+| What the reader chose in Settings and View | `AppConfig` (user defaults) |
+
+- **The disk is the truth.** Changes are read, modified and written through libfolio, so an agent's writes at the same time survive. Nothing in Swift assumes its copy in memory is current.
+- **An owner reports a change through a closure** it was given (`onChange`), not a posted notification.
+- **Dependencies are passed in.** `AppConfig`, `RecentFiles` and `AppServer` are the edges of the process; add no others.
+- **A protocol only for two real implementations**, as `AnnotationSurface` has. To test a rule, move it to FolioKit instead of mocking what is around it.
+- **UI code is on the main actor.** Move work off it only when it is measured to be slow (diagrams, very large files).
+
+## Tests
+
+A rule is tested in the layer it is in, which is faster and fails closer to the cause:
+
+- **Rust**: `cargo test`.
+- **FolioKit**: `swift test`. If a rule can only be checked by opening a window, it is in the wrong layer.
+- **Wiring** (focus, windows, files changing underneath, the CLI and MCP against the live app): the self-test, and only this. See [development](../development.md#tests).
+
+## What is checked
+
+`verify.sh` fails on these. The message says where to put the code instead.
+
+| Rule | Check |
+|---|---|
+| Only `Rust.swift` calls libfolio | `bridge_import` |
+| FolioKit has no views or windows | `foliokit_views` |
+| FolioKit has no files, settings, processes, timers, threads or current time, and nothing tied to the main actor | `foliokit_effects` |
+| The preview and the source do not know each other, and what they share knows neither | `preview_uses_source`, `source_uses_preview`, `surface_uses_other_surface` |
+| Cards and surfaces do not know the window, the workspace or the store | `view_uses_window` |
+| JSON is decoded into types | `json_dictionary` |
+| No shared instances or posted notifications | `shared_instance`, `posted_notification` |
+| No Swift file over 1,500 lines | `file_length`: a limit on growth, to be lowered as the largest are split |
+| Which Rust module may use which, and an engine that launches nothing and reads no environment variables | `tests/architecture.rs` |
+
+The Swift ones are in `macos/.swiftlint.yml`. When a rule is wrong for one line, silence it there with the reason ([how](swift-style.md#tools)). When it is wrong in general, change it here and there together.
+
+No tool sees a rule written twice, or state with two owners. Look for those in review, with the two tables above.
+
+## Not there yet
+
+Older code that does not follow this page. Do not copy it; when you change it, move it closer.
+
+| What | Issue |
+|---|---|
+| The motion of the cards, and when an annotation has lost its place, are a dozen collections in `AnnotationController` | [#196](https://github.com/johannilsson/folio/issues/196), [#197](https://github.com/johannilsson/folio/issues/197) |
+| The room for inline cards is kept by each surface and shifted by hand | [#136](https://github.com/johannilsson/folio/issues/136) |
+| Resolving a `folio://` link, and why one is dead, is in Swift too | [#133](https://github.com/johannilsson/folio/issues/133) |
+| MCP's `annotate` does not share the CLI's path | [#135](https://github.com/johannilsson/folio/issues/135) |
+| A set with a custom root has another sidecar in the app than in the CLI and MCP | [#134](https://github.com/johannilsson/folio/issues/134) |
+| The self-test checks rules, not only wiring | [#137](https://github.com/johannilsson/folio/issues/137) |

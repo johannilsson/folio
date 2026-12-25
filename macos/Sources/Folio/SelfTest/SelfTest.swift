@@ -14,6 +14,7 @@ final class SelfTest {
     let only: Set<Area>?
     /// The user's View ▸ Comments Inline, put back when the checks are done.
     private var userInline = false
+    private var userZoom: CGFloat = 1
 
     // Set once the first document is open.
     var controller: FolioWindowController!
@@ -47,7 +48,10 @@ final class SelfTest {
         let folder = FileManager.default.temporaryDirectory
             .appendingPathComponent("folio-selftest-\(UUID().uuidString)").resolvingSymlinksInPath()
         let copy = folder.appendingPathComponent(name ?? source.lastPathComponent)
-        try FileManager.default.createDirectory(at: folder.appendingPathComponent(".git"), withIntermediateDirectories: true)
+        try FileManager.default.createDirectory(
+            at: folder.appendingPathComponent(".git"),
+            withIntermediateDirectories: true
+        )
         try FileManager.default.copyItem(at: source, to: copy)
         dirs.append(folder)
         return copy
@@ -62,9 +66,12 @@ final class SelfTest {
         // The checks start from the app's defaults, as on a fresh machine, not from the user's choice.
         userInline = AppConfig.commentsInline
         AppConfig.commentsInline = false
+        userZoom = AppConfig.textZoom
+        AppConfig.textZoom = 1
         guard let copy = try? tempCopy(), let first = await app.openForSelfTest(copy) else {
             print("FAIL  open the document")
             AppConfig.commentsInline = userInline
+            AppConfig.textZoom = userZoom
             return false
         }
         controller = first
@@ -81,12 +88,21 @@ final class SelfTest {
         }
         await check("the search is the last toolbar item, folded into its icon at launch") {
             let ids = self.controller.window?.toolbar?.items.map(\.itemIdentifier.rawValue) ?? []
-            let folded = await self.until { !self.controller.findExpanded && self.controller.findItem.searchField.frame.width < 60 }
+            let folded = await self.until {
+                !self.controller.findExpanded && self.controller.findItem.searchField.frame.width < 60
+            }
             return ids.last == "find" && folded
         }
 
-        if runs(.preview) { await previewChecks() }
-        if runs(.source) { await sourceEditingChecks() }
+        if runs(.preview) {
+            await previewChecks()
+            await paletteChecks()
+        }
+        if runs(.source) {
+            await sourceEditingChecks()
+            await changeMarkChecks()
+            await sourcePictureChecks()
+        }
         if runs(.scrolling) {
             await wideTableChecks()
             await anchoringChecks()
@@ -164,37 +180,62 @@ final class SelfTest {
     func previewHighlights(_ text: String) async -> Bool {
         await until(seconds: 8) {
             let shown = self.previewText as NSString
-            return self.previewView.ranges.values.contains { $0.upperBound <= shown.length && shown.substring(with: $0) == text }
+            return self.previewView.ranges.values.contains {
+                $0.upperBound <= shown.length && shown.substring(with: $0) == text
+            }
         }
     }
 
     /// A key press, as the window would deliver it.
-    func keyEvent(_ characters: String, _ modifiers: NSEvent.ModifierFlags, code: UInt16, in win: EditorWindowController? = nil) -> NSEvent {
-        NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: modifiers, timestamp: ProcessInfo.processInfo.systemUptime,
-                         windowNumber: (win ?? controller!).window?.windowNumber ?? 0, context: nil, characters: characters,
-                         charactersIgnoringModifiers: characters, isARepeat: false, keyCode: code)!
+    func keyEvent(
+        _ characters: String,
+        _ modifiers: NSEvent.ModifierFlags,
+        code: UInt16,
+        in win: EditorWindowController? = nil
+    ) -> NSEvent {
+        NSEvent.keyEvent(
+            with: .keyDown,
+            location: .zero,
+            modifierFlags: modifiers,
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: (win ?? controller!).window?.windowNumber ?? 0,
+            context: nil,
+            characters: characters,
+            charactersIgnoringModifiers: characters,
+            isARepeat: false,
+            keyCode: code
+        )!
     }
 
     /// Presses the button titled `title` on the sheet over the window.
-    func pressSheetButton(_ title: String) {
+    func pressSheetButton(_ title: String, in win: EditorWindowController? = nil) {
         func find(_ view: NSView) -> NSButton? {
             if let button = view as? NSButton, button.title == title { return button }
             return view.subviews.lazy.compactMap(find).first
         }
-        guard let sheet = controller.window?.attachedSheet, let content = sheet.contentView else { return }
+        guard let sheet = (win ?? controller!).window?.attachedSheet, let content = sheet.contentView else { return }
         find(content)?.performClick(nil)
     }
 
     /// A click on a native view, delivered to it.
     func click(_ view: NSView) {
         let point = view.convert(NSPoint(x: 20, y: 20), to: nil)
-        let down = NSEvent.mouseEvent(with: .leftMouseDown, location: point, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime,
-                                      windowNumber: view.window?.windowNumber ?? 0, context: nil, eventNumber: 0, clickCount: 1, pressure: 1)!
+        let down = NSEvent.mouseEvent(
+            with: .leftMouseDown,
+            location: point,
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: view.window?.windowNumber ?? 0,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 1,
+            pressure: 1
+        )!
         view.mouseDown(with: down)
     }
 
     /// Selects `length` characters of the preview from `start` characters into the first `needle`, as the reader would.
-    func selectInPreview(_ needle: String, from start: Int = 0, length: Int) async {
+    func selectInPreview(_ needle: String, from start: Int = 0, length: Int) {
         let at = (previewText as NSString).range(of: needle)
         guard at.location != NSNotFound else { return }
         controller.window?.makeFirstResponder(previewView.textView)
@@ -204,6 +245,7 @@ final class SelfTest {
     func finish() -> Bool {
         for folder in dirs { try? FileManager.default.removeItem(at: folder) }
         AppConfig.commentsInline = userInline
+        AppConfig.textZoom = userZoom
         print(failures == 0 ? "ALL CHECKS PASSED" : "\(failures) CHECK(S) FAILED")
         return failures == 0
     }
@@ -222,7 +264,9 @@ final class SelfTest {
         let target = win ?? controller!
         let host = target.scrollHost
         return target.annotations.cards.values.filter { card in
-            guard card.window != nil, !card.isHidden, card.frame.width > 200, card.frame.height > 20 else { return false }
+            guard card.window != nil, !card.isHidden, card.frame.width > 200, card.frame.height > 20 else {
+                return false
+            }
             let rect = host.convert(card.bounds, from: card)
             return rect.minX >= 0 && rect.maxX <= host.bounds.width + 1
         }
@@ -238,7 +282,8 @@ final class SelfTest {
     /// Clicks a button of an annotation's card the way a reader does.
     func press(_ id: String, inCardOf annotationID: String?, in win: EditorWindowController? = nil) {
         let target = win ?? controller!
-        guard let annotationID, let card = target.annotations.cards[annotationID], let found = button(id, in: card) else {
+        guard let annotationID, let card = target.annotations.cards[annotationID], let found = button(id, in: card)
+        else {
             print("    no \(id) button in the card of \(annotationID ?? "nil")")
             return
         }
@@ -250,8 +295,11 @@ final class SelfTest {
     /// `folio` built from this checkout (or FOLIO_CLI), run from the document's folder
     /// the way an agent would.
     func cli(_ arguments: [String], in folder: URL? = nil) -> (status: Int32, output: String) {
-        let binary = ProcessInfo.processInfo.environment["FOLIO_CLI"]
-            ?? AppConfig.dist.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("target/debug/folio").path
+        let binary =
+            ProcessInfo.processInfo.environment["FOLIO_CLI"]
+            ?? AppConfig.dist.deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent(
+                "target/debug/folio"
+            ).path
         let process = Process()
         process.executableURL = URL(fileURLWithPath: binary)
         process.arguments = arguments
@@ -268,7 +316,8 @@ final class SelfTest {
     func pendingFromCLI() -> Int {
         let result = cli(["review", name, "--json"])
         guard result.status == 0,
-              let list = try? JSONSerialization.jsonObject(with: Data(result.output.utf8)) as? [Any] else { return -1 }
+            let list = try? JSONSerialization.jsonObject(with: Data(result.output.utf8)) as? [Any]
+        else { return -1 }
         return list.count
     }
 

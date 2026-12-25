@@ -32,7 +32,7 @@ Behind this tab are functions in `src/mcp.rs` that the app calls through libfoli
 
 ## Tools
 
-Tools only take absolute paths to markdown files.
+Tools only take absolute paths to markdown files, and to folders for `set_add`. A path may start with `~/` for the home folder.
 
 **Tools that work on files.** They need no running app.
 
@@ -65,6 +65,7 @@ Tools only take absolute paths to markdown files.
 ## Adding a tool
 
 - A tool lives in `src/mcp.rs`.
+- Read its arguments with `text_arg`, `string_arg`, `flag_arg` and `list_arg`. They refuse an argument of the wrong type: a `dry_run` of `"yes"` must not pass for no dry run. `null` is the same as leaving it out.
 - A question to the app lives in `src/mcp.rs`, `AppServer.swift` and this page.
 - `SelfTest+MCP.swift` runs the app's binary with `--mcp` over pipes, as Claude Desktop does.
 
@@ -100,4 +101,4 @@ The link is one line of JSON each way:
 | `{"op": "state"}` | `{"ok": {"windows": [...]}}`. Per window: `front`, `file`, `sidecar`, `set`, `mode`, `pending`, `focused`. |
 | `{"op": "reveal", "file": ..., "id": ...}` | `{"ok": {"opened": bool}}` |
 
-A failure is `{"error": "..."}`. Change `AppServer.swift` and `src/mcp.rs` together.
+A failure is `{"error": "..."}`. An answer with neither `ok` nor `error`, or without a field a tool needs, is an error for the assistant. Change `AppServer.swift` and `src/mcp.rs` together.

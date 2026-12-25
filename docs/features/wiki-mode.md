@@ -187,6 +187,8 @@ every wiki page about it, and from a wiki page to the document, without an annot
   through libfolio (the disk is the truth: an item that moved is not ticked, the list reads the
   file again instead). The count and the list follow the files without a reload.
 - `folio items <file>… | --set <name> [--tag <tag>] [--json]` prints the same items for the agent.
+  `--tag` takes a tag as `folio set tags` does (a `#` and case are ignored); one that is not an open
+  tag is refused instead of matching nothing.
 - An item with a Folio link to an annotation also shows on that annotation's card, under **Open**,
   with its box (ticking it there writes the file as in the list); a card not in focus counts them
   with the references ("1 reference · 1 open"). Only links to an annotation count, not links to a
@@ -206,7 +208,7 @@ Code and over MCP.
 
 ## How it is built
 
-Follows [where Swift code goes](../architecture/app-layers.md). The engine (`sidecar.rs`, `edit.rs`, `accept.rs`,
+Follows [where code goes](../architecture/app-layers.md). The engine (`sidecar.rs`, `edit.rs`, `accept.rs`,
 `location.rs`) gains only the repo-and-branch lookup; links and items are desktop code.
 
 ### Rust
@@ -227,9 +229,10 @@ Follows [where Swift code goes](../architecture/app-layers.md). The engine (`sid
 ### App
 
 - **The folder tree** belongs to the window controller beside the set's files (one owner, see
-  [rule 3](../architecture/app-layers.md)). It is walked once when the window opens, then followed from what
+  [who owns what](../architecture/app-layers.md#who-owns-what)). It is walked once when the window opens, then followed from what
   the file system says changed (`FolderWatcher`, FSEvents down to single files; the rules for what a change means
-  are `FolderWatch` in FolioKit): a markdown file's change updates it, a folder that came, went or moved is walked
+  are `FolderWatch` in FolioKit, and which files and folders count is the walk's own rule, `set::listed` and
+  `set::walked`, through `folio_set_listed`): a markdown file's change updates it, a folder that came, went or moved is walked
   again, and the rest (the files a build writes) is ignored. Walking costs what the folder holds, and a folder
   that is a whole checkout can be tens of thousands of folders of build output; following changes costs what
   changed. The set is still read twice a second, off the main thread, for its manifest and branches, with the

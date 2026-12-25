@@ -8,9 +8,8 @@ import FolioKit
 @MainActor
 final class PreviewView: NSView, AnnotationSurface {
     private static let insets = NSSize(width: 32, height: 24)
-    /// The text column. A window wider than it leaves the rest at the sides, which only tables and
-    /// pictures use.
-    static let column: CGFloat = 760
+    /// The column at the text's zoom (`AppConfig.textZoom`): bigger text keeps as many words on a line.
+    private var column: CGFloat { TextSurface.column * AppConfig.textZoom }
 
     let textView = PreviewTextView()
     private(set) var document: Document?
@@ -18,6 +17,8 @@ final class PreviewView: NSView, AnnotationSurface {
     /// The text is a different height now (a reload, a suggestion's preview); whoever scrolls it has to know.
     var onHeightChange: ((CGFloat) -> Void)?
     var onAnchors: (([AnchorRect]) -> Void)?
+    var onChanges: (([ChangeAnchor]) -> Void)?
+    var onToggleChange: ((Int) -> Void)?
     var onSelection: ((SelectionInfo?) -> Void)?
     var onFocus: ((String?) -> Void)?
     /// How a link into Folio (to an annotation, a passage, a wiki page) stands, asked when the text is built
@@ -43,7 +44,7 @@ final class PreviewView: NSView, AnnotationSurface {
     }
     var onPointer: (() -> Void)?
 
-    private var markdown = ""
+    private(set) var markdown = ""
     private var base = PreviewText()
     private var model = PreviewText()
     /// The suggestions whose preview is in the text now: a rebuild only touches the text when these change.
@@ -77,9 +78,21 @@ final class PreviewView: NSView, AnnotationSurface {
     private let marks = MarkMotion()
     /// What the marks drew last, so that their motion draws again only what changed.
     private let painter = MarkPainter()
+    /// The file as last committed: the bars beside the text compare the file with it.
+    var committedText: String? {
+        didSet { if committedText != oldValue { rebuild() } }
+    }
+    /// Where the lines changed since the last commit are shown, for the bars and Go ▸ Next Change.
+    private(set) var runs = PreviewChanges.empty
+    /// The runs of changes (`PreviewChanges.Run.id`) opened in place: the words taken out put back, struck
+    /// through, and the new words underlined.
+    var openChanges: Set<Int> = [] {
+        didSet { if openChanges != oldValue { rebuild() } }
+    }
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        textView.onToggleChange = { [weak self] id in self?.onToggleChange?(id) }
         textView.delegate = self
         textView.layoutManager?.delegate = room
         marks.redraw = { [weak self] in self?.applyMarks(changedOnly: true) }
@@ -89,6 +102,7 @@ final class PreviewView: NSView, AnnotationSurface {
         addSubview(textView)
     }
 
+    @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("not used") }
 
     override var isFlipped: Bool { true }
@@ -105,6 +119,165 @@ final class PreviewView: NSView, AnnotationSurface {
         room.reset()
         setMarkdown((try? document.readFile()) ?? "")
         annotationsChanged([])
+    }
+
+    // MARK: change marks
+
+    /// Where the file differs from the committed one in the text shown, for the bars and Go ▸ Next Change.
+    private func updateChanges() {
+        runs = makeChanges(in: model)
+        // An open run's bar covers the words put back into it as well.
+        let covered = PreviewChanges(
+            runs: runs.runs.map { run in
+                guard openChanges.contains(run.id) else { return run }
+                let prefix = "change:\(run.id):"
+                return run.shown(
+                    at: ghostRanges.filter { $0.key.hasPrefix(prefix) }.values.reduce(run.range) {
+                        NSUnionRange($0, $1)
+                    }
+                )
+            }
+        )
+        runs = covered
+        textView.openChanges = openChanges
+        textView.changes = covered
+        textView.window?.invalidateCursorRects(for: textView)
+        onRunsChanged?()
+    }
+
+    /// The runs of changes were worked out again: the toolbar counts them.
+    var onRunsChanged: (() -> Void)?
+
+    /// Where the file differs from the committed one, as `preview` shows it.
+    private func makeChanges(in preview: PreviewText) -> PreviewChanges {
+        guard let text = committedText else { return .empty }
+        return PreviewChanges(
+            LineChanges(committed: text, now: markdown, merging: false),
+            committed: text,
+            markdown: markdown,
+            preview: preview,
+            accepted: found.acceptedRanges,
+            reviewed: found.reviewedRanges
+        )
+    }
+
+    /// Text put into the preview that is not in the file: what a suggestion would put in, the words a change took out.
+    private struct Ghost {
+        let location: Int
+        /// The annotation's id, or `change:<run>:<number>`.
+        let id: String
+        let text: NSAttributedString
+    }
+
+    /// What opening the runs in place changes in the text: the added words in green (the file's ranges of `base`),
+    /// and the words taken out put back, faded and struck in red, as ghosts that are not in the file. The run's band
+    /// is drawn by the text view.
+    private func openRuns() -> (
+        marks: [(range: NSRange, attributes: [NSAttributedString.Key: Any])],
+        ghosts: [Ghost]
+    ) {
+        var marks: [(range: NSRange, attributes: [NSAttributedString.Key: Any])] = []
+        var ghosts: [Ghost] = []
+        let all = makeChanges(in: base).runs.filter { openChanges.contains($0.id) }
+        let text = markdown as NSString
+        for run in all {
+            let diff = run.wordDiff(in: markdown)
+            for added in WordDiff.words(in: diff.added, of: markdown) {
+                guard let shown = base.displayRange(forSource: added) else { continue }
+                // Green, with a hairline at half strength under it, as the source has.
+                marks.append(
+                    (
+                        shown,
+                        [
+                            .foregroundColor: AnnotationStyle.added, .folioAdded: run.id,
+                            .underlineStyle: NSUnderlineStyle.single.rawValue,
+                            .underlineColor: AnnotationStyle.added.withAlphaComponent(0.5),
+                        ]
+                    )
+                )
+            }
+            for (number, removed) in diff.removed.enumerated() {
+                var shownText = WordDiff.shown(removed.text)
+                // A word that a new one takes the place of is set off from it by a thin space.
+                if let last = shownText.last, !last.isWhitespace,
+                    diff.added.contains(where: { $0.location == removed.at })
+                {
+                    shownText += "\u{2009}"
+                }
+                // Words taken out at the start of a line, or of a table's cell, go before the text that is there now; a
+                // position that snapped back to the end of the cell before it would put them in the wrong column.
+                let atLineStart =
+                    removed.at == 0 || text.character(at: removed.at - 1) == NSString.lineBreak
+                    || base.startsShownText(atSource: removed.at)
+                guard !shownText.isEmpty, let at = base.displayLocation(forSource: removed.at, end: !atLineStart) else {
+                    continue
+                }
+                let id = "change:\(run.id):\(number)"
+                var attributes: [NSAttributedString.Key: Any] = [
+                    .font: NSFont.systemFont(ofSize: PreviewBuilder.bodySize * AppConfig.textZoom),
+                    .foregroundColor: NSColor.labelColor.withAlphaComponent(0.5),
+                    .strikethroughStyle: NSUnderlineStyle.single.rawValue,
+                    .strikethroughColor: AnnotationStyle.removed.withAlphaComponent(0.75),
+                    .folioGhost: id,
+                ]
+                if let style = ghostStyle(at: at) { attributes[.paragraphStyle] = style }
+                ghosts.append(
+                    Ghost(location: at, id: id, text: NSAttributedString(string: shownText, attributes: attributes))
+                )
+            }
+        }
+        return (marks, ghosts)
+    }
+
+    var changePlace: KeyPath<PreviewChanges.Run, NSRange> { \.range }
+
+    var caret: Int { textView.selectedRange().location }
+
+    func select(change id: Int) -> (top: Double, bottom: Double)? {
+        guard let run = runs.run(id: id), let spot = TextSurface.position(of: run.range.location, in: textView) else {
+            return nil
+        }
+        window?.makeFirstResponder(textView)
+        textView.setSelectedRange(NSRange(location: run.range.location, length: 0))
+        return (spot.top, spot.bottom)
+    }
+
+    /// Writes the file with the lines of the run put back as committed.
+    func revertChange(_ id: Int) -> Bool {
+        guard let document, let run = runs.run(id: id) else { return false }
+        do { try document.writeFile(run.reverting(markdown)) } catch { return false }
+        reloadFromDisk()
+        return true
+    }
+
+    func selectWords(ofChange id: Int) -> Bool {
+        guard let run = runs.run(id: id), run.kind != .deleted, run.range.length > 0 else { return false }
+        textView.setSelectedRange(run.range)
+        return true
+    }
+
+    /// Tells where the open runs are, for their cards.
+    private func reportChanges() {
+        let total = runs.runs.count
+        let open: [ChangeAnchor] = runs.runs.enumerated().compactMap { index, run in
+            guard openChanges.contains(run.id), let first = TextSurface.position(of: run.range.location, in: textView),
+                let last = TextSurface.position(of: max(run.range.location, run.range.upperBound - 1), in: textView)
+            else { return nil }
+            return ChangeAnchor(
+                id: run.id,
+                kind: run.kind,
+                top: first.top,
+                bottom: last.bottom,
+                left: first.left,
+                from: run.source.location,
+                line: run.line,
+                number: index + 1,
+                total: total,
+                summary: run.summary,
+                state: found.state(of: run, in: markdown)
+            )
+        }
+        onChanges?(open)
     }
 
     /// The file changed (an agent, an accept, the source editor): take the new text. Returns whether it changed.
@@ -128,10 +301,32 @@ final class PreviewView: NSView, AnnotationSurface {
         rebuild()
     }
 
+    var explanations: (accepted: [Annotation], reviewed: [Annotation]) = ([], []) {
+        didSet {
+            guard explanations.accepted != oldValue.accepted || explanations.reviewed != oldValue.reviewed else {
+                return
+            }
+            anchorExplanations()
+            rebuild()
+        }
+    }
+    /// Where the accepted suggestions put their text in the file now, and the marks are (`ChangeExplanations`).
+    private var found = ChangeExplanations()
+
+    private func anchorExplanations() {
+        found = ChangeExplanations(accepted: explanations.accepted, reviewed: explanations.reviewed, in: markdown)
+    }
+
     private func setMarkdown(_ text: String) {
         markdown = text
-        base = PreviewBuilder.build(text, base: document?.file.deletingLastPathComponent(), plantUML: AppConfig.renderPlantUML,
-                                    linkState: linkState)
+        anchorExplanations()
+        base = PreviewBuilder.build(
+            text,
+            base: document?.file.deletingLastPathComponent(),
+            plantUML: AppConfig.renderPlantUML,
+            zoom: AppConfig.textZoom,
+            linkState: linkState
+        )
         linkSignature = currentLinkSignature()
         ghosts = []
         ghostRanges = [:]
@@ -161,7 +356,7 @@ final class PreviewView: NSView, AnnotationSurface {
         let inset = Self.insets
         if textView.textContainerInset != inset { textView.textContainerInset = inset }
         containerWidth = max(100, width - 2 * inset.width)
-        side = max(0, (containerWidth - Self.column) / 2)
+        side = max(0, (containerWidth - column) / 2)
         textView.columnInset = side
         textView.frame = NSRect(x: 0, y: 0, width: width, height: max(textView.frame.height, 1))
         applyColumn()
@@ -195,14 +390,22 @@ final class PreviewView: NSView, AnnotationSurface {
             while at < text.length {
                 let paragraph = text.paragraphRange(for: NSRange(location: at, length: 0))
                 at = paragraph.upperBound
-                guard let style = storage.attribute(.paragraphStyle, at: paragraph.location, effectiveRange: nil) as? NSParagraphStyle,
-                      style.textBlocks.isEmpty, storage.attribute(.folioCentered, at: paragraph.location, effectiveRange: nil) == nil,
-                      let copy = style.mutableCopy() as? NSMutableParagraphStyle else { continue }
-                copy.headIndent += delta
-                copy.firstLineHeadIndent += delta
-                if storage.attribute(.folioWide, at: paragraph.location, effectiveRange: nil) == nil { copy.tailIndent -= delta }
-                copy.tabStops = style.tabStops.map { NSTextTab(textAlignment: $0.alignment, location: $0.location + delta, options: $0.options) }
-                changes.append((paragraph, copy))
+                guard
+                    let style = storage.attribute(.paragraphStyle, at: paragraph.location, effectiveRange: nil)
+                        as? NSParagraphStyle,
+                    style.textBlocks.isEmpty,
+                    storage.attribute(.folioCentered, at: paragraph.location, effectiveRange: nil) == nil
+                else { continue }
+                let isWide = storage.attribute(.folioWide, at: paragraph.location, effectiveRange: nil) != nil
+                let moved = style.with { copy in
+                    copy.headIndent += delta
+                    copy.firstLineHeadIndent += delta
+                    if !isWide { copy.tailIndent -= delta }
+                    copy.tabStops = style.tabStops.map {
+                        NSTextTab(textAlignment: $0.alignment, location: $0.location + delta, options: $0.options)
+                    }
+                }
+                changes.append((paragraph, moved))
             }
             storage.beginEditing()
             for (range, style) in changes { storage.addAttribute(.paragraphStyle, value: style, range: range) }
@@ -210,7 +413,7 @@ final class PreviewView: NSView, AnnotationSurface {
         }
         // A table is at least as wide as the text (edge to edge with it), and as wide as its content
         // needs up to the window; a table wider than the text is centred in the window.
-        let column = min(containerWidth, Self.column)
+        let column = min(containerWidth, self.column)
         for table in model.tables {
             let wanted = min(max(table.natural, column), containerWidth)
             // Never 0: a spacer of no width is left to the table's automatic layout, which gives it some.
@@ -220,7 +423,10 @@ final class PreviewView: NSView, AnnotationSurface {
             table.applied = (margin, width)
             table.grid.setContentWidth(margin + width, type: .absoluteValueType)
             for block in table.spacers { block.setValue(margin, type: .absoluteValueType, for: .width) }
-            textView.layoutManager?.invalidateLayout(forCharacterRange: NSRange(location: 0, length: storage.length), actualCharacterRange: nil)
+            textView.layoutManager?.invalidateLayout(
+                forCharacterRange: storage.fullRange,
+                actualCharacterRange: nil
+            )
         }
     }
 
@@ -229,7 +435,7 @@ final class PreviewView: NSView, AnnotationSurface {
     /// Asks for each picture of the text that is not here yet.
     private func loadPictures() {
         guard let storage = textView.textStorage else { return }
-        storage.enumerateAttribute(.folioAsset, in: NSRange(location: 0, length: storage.length)) { value, _, _ in
+        storage.enumerateAttribute(.folioAsset, in: storage.fullRange) { value, _, _ in
             guard let asset = value as? PreviewAsset, requested.insert(asset.key).inserted else { return }
             Task { @MainActor [weak self] in
                 if let image = await asset.load(dark: self?.isDark ?? false) {
@@ -252,7 +458,7 @@ final class PreviewView: NSView, AnnotationSurface {
     /// Asks the page about each block of code that has a language and has not been asked about.
     private func loadHighlights() {
         guard let storage = textView.textStorage else { return }
-        storage.enumerateAttribute(.folioCode, in: NSRange(location: 0, length: storage.length)) { value, _, _ in
+        storage.enumerateAttribute(.folioCode, in: storage.fullRange) { value, _, _ in
             guard let code = value as? PreviewCode, highlightRequested.insert(code.key).inserted else { return }
             Task { @MainActor [weak self] in
                 let answer = await DiagramPage.shared.highlight(code.code, language: code.language)
@@ -267,12 +473,19 @@ final class PreviewView: NSView, AnnotationSurface {
     private func applyHighlights() {
         guard let storage = textView.textStorage else { return }
         storage.beginEditing()
-        storage.enumerateAttribute(.folioCode, in: NSRange(location: 0, length: storage.length)) { value, run, _ in
-            guard let code = value as? PreviewCode, let found = tokens[code.key], run.length == (code.code as NSString).length else { return }
+        storage.enumerateAttribute(.folioCode, in: storage.fullRange) { value, run, _ in
+            guard let code = value as? PreviewCode, let found = tokens[code.key],
+                run.length == (code.code as NSString).length
+            else {
+                return
+            }
             for token in found where token.range.upperBound <= run.length {
                 guard let color = SyntaxColors.color(for: token.scope) else { continue }
-                storage.addAttribute(.foregroundColor, value: color,
-                                     range: NSRange(location: run.location + token.range.location, length: token.range.length))
+                storage.addAttribute(
+                    .foregroundColor,
+                    value: color,
+                    range: token.range.shifted(by: run.location)
+                )
             }
         }
         storage.endEditing()
@@ -280,19 +493,29 @@ final class PreviewView: NSView, AnnotationSurface {
 
     /// Gives each loaded picture its size: its own, or the width of the text.
     private func fitPictures() {
-        guard let storage = textView.textStorage, let layoutManager = textView.layoutManager, let container = textView.textContainer else { return }
+        guard let storage = textView.textStorage, let layoutManager = textView.layoutManager,
+            let container = textView.textContainer
+        else {
+            return
+        }
         let whole = max(100, containerWidth > 0 ? containerWidth : container.size.width)
-        storage.enumerateAttribute(.folioAsset, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
-            guard let asset = value as? PreviewAsset, let image = pictures[asset.key] ?? stand[asset.key], image.size.width > 0,
-                  let attachment = storage.attribute(.attachment, at: range.location, effectiveRange: nil) as? NSTextAttachment else { return }
+        storage.enumerateAttribute(.folioAsset, in: storage.fullRange) { value, range, _ in
+            guard let asset = value as? PreviewAsset, let image = pictures[asset.key] ?? stand[asset.key],
+                image.size.width > 0,
+                let attachment = storage.attribute(.attachment, at: range.location, effectiveRange: nil)
+                    as? NSTextAttachment
+            else { return }
             // A picture in a block of its own may be wider than the text; one in a sentence is not.
             let wide = storage.attribute(.folioWide, at: range.location, effectiveRange: nil) != nil
             let centered = storage.attribute(.folioCentered, at: range.location, effectiveRange: nil) != nil
-            let available = centered ? whole : (wide ? whole - side : min(whole, Self.column))
+            let available = centered ? whole : (wide ? whole - side : min(whole, column))
             // A diagram fills the window: up to twice its size and 800 points tall
-            // when it is smaller, and the width of the window when it is larger. Images are never enlarged.
+            // when it is smaller, and the width of the window when it is larger. Images are only enlarged
+            // with the text (`AppConfig.textZoom`).
+            let zoom = AppConfig.textZoom
             let grow = centered && !asset.key.hasPrefix("image:") ? max(1, min(2, 800 / max(1, image.size.height))) : 1
-            let scale = asset.width.map { $0 / image.size.width } ?? min(grow, available / image.size.width)
+            let scale =
+                asset.width.map { $0 * zoom / image.size.width } ?? min(grow * zoom, available / image.size.width)
             let size = NSSize(width: image.size.width * scale, height: image.size.height * scale)
             if attachment.image !== image {
                 attachment.image = image
@@ -334,6 +557,16 @@ final class PreviewView: NSView, AnnotationSurface {
         drawDiagramsAgain()
     }
 
+    /// The text's zoom changed (View ▸ Bigger Text…): the text is built again at the new size, and the cards follow it.
+    func zoomChanged() {
+        guard document != nil else { return }
+        // The column is wider or narrower now, so the text is that much further in from the sides.
+        side = max(0, (containerWidth - column) / 2)
+        textView.columnInset = side
+        setMarkdown(markdown)
+        rebuild()
+    }
+
     private func drawDiagramsAgain() {
         let drawn = requested.filter { $0.hasPrefix("mermaid:") }
         guard !drawn.isEmpty else { return }
@@ -345,8 +578,9 @@ final class PreviewView: NSView, AnnotationSurface {
     /// would keep every version of it.
     private func pruneCaches() {
         guard let storage = textView.textStorage else { return }
-        let whole = NSRange(location: 0, length: storage.length)
-        var assets = Set<String>(), codes = Set<String>()
+        let whole = storage.fullRange
+        var assets = Set<String>()
+        var codes = Set<String>()
         storage.enumerateAttribute(.folioAsset, in: whole) { value, _, _ in
             if let asset = value as? PreviewAsset { assets.insert(asset.key) }
         }
@@ -361,7 +595,9 @@ final class PreviewView: NSView, AnnotationSurface {
     }
 
     private func contentHeight(minHeight: CGFloat) -> CGFloat {
-        guard let layoutManager = textView.layoutManager, let container = textView.textContainer else { return minHeight }
+        guard let layoutManager = textView.layoutManager, let container = textView.textContainer else {
+            return minHeight
+        }
         layoutManager.ensureLayout(for: container)
         let used = layoutManager.usedRect(for: container).maxY
         // Room under the last line to scroll past.
@@ -381,9 +617,12 @@ final class PreviewView: NSView, AnnotationSurface {
     // MARK: annotations on the text
 
     func animateMarks(arriving: Set<String>, leaving: Set<String>) {
-        marks.begin(arriving: arriving, leaving: pending.filter { leaving.contains($0.id) }.compactMap { annotation in
-            ranges[annotation.id].map { (annotation, $0) }
-        })
+        marks.begin(
+            arriving: arriving,
+            leaving: pending.filter { leaving.contains($0.id) }.compactMap { annotation in
+                ranges[annotation.id].map { (annotation, $0) }
+            }
+        )
     }
 
     func annotationsChanged(_ pending: [Annotation]) {
@@ -395,37 +634,59 @@ final class PreviewView: NSView, AnnotationSurface {
     /// and draws the marks. The text itself is only touched when a suggestion's preview changed.
     private func rebuild() {
         sourceRanges = TextSurface.anchor(pending, in: markdown)
-        var inserts: [(location: Int, id: String, text: NSAttributedString)] = []
+        var inserts: [Ghost] = []
         for annotation in pending {
-            guard let range = sourceRanges[annotation.id], let replacement = annotation.replacement, !replacement.isEmpty else { continue }
-            let green = NSColor.systemGreen
+            guard let range = sourceRanges[annotation.id], let replacement = annotation.replacement,
+                !replacement.isEmpty
+            else { continue }
+            // The words a suggestion would put in: in the green of an addition, slightly heavier than the text, with no
+            // tint behind (a tint in the accent is the selection).
+            let tint = AnnotationStyle.added
             var attributes: [NSAttributedString.Key: Any] = [
-                .font: NSFont.systemFont(ofSize: PreviewBuilder.bodySize),
-                .foregroundColor: green,
-                .backgroundColor: green.withAlphaComponent(0.12),
+                .font: NSFont.systemFont(ofSize: PreviewBuilder.bodySize * AppConfig.textZoom, weight: .medium),
+                .foregroundColor: tint,
                 .folioGhost: annotation.id,
             ]
             switch annotation.kind {
             case .replace:
                 guard let end = base.displayLocation(forSource: range.upperBound, end: true) else { continue }
                 attributes[.paragraphStyle] = ghostStyle(at: end)
-                inserts.append((end, annotation.id, NSAttributedString(string: replacement, attributes: attributes)))
+                inserts.append(
+                    Ghost(
+                        location: end,
+                        id: annotation.id,
+                        text: NSAttributedString(string: replacement, attributes: attributes)
+                    )
+                )
             case .insert:
                 guard let at = base.displayLocation(forSource: range.location, end: true) else { continue }
                 attributes[.paragraphStyle] = ghostStyle(at: at)
                 attributes[.underlineStyle] = NSUnderlineStyle.single.rawValue
-                attributes[.underlineColor] = green
-                inserts.append((at, annotation.id, NSAttributedString(string: replacement, attributes: attributes)))
+                attributes[.underlineColor] = tint
+                inserts.append(
+                    Ghost(
+                        location: at,
+                        id: annotation.id,
+                        text: NSAttributedString(string: replacement, attributes: attributes)
+                    )
+                )
             default: break
             }
         }
+        let open = openRuns()
+        inserts += open.ghosts
         inserts.sort { $0.location > $1.location }
-        let signature = inserts.map { "\($0.id)@\($0.location):\($0.text.string)" }
+        let signature =
+            inserts.map { "\($0.id)@\($0.location):\($0.text.string)" } + open.marks.map { "mark@\($0.range)" }
         if signature != ghosts {
             ghosts = signature
             var built = base
             // `text` is a reference: without a copy the previews would be written into `base` and stay there.
             built.text = NSMutableAttributedString(attributedString: base.text)
+            // Before the previews go in, so that the ranges are those of `base`.
+            for mark in open.marks where mark.range.upperBound <= built.text.length {
+                built.text.addAttributes(mark.attributes, range: mark.range)
+            }
             for insert in inserts { built.insertGhost(insert.text, at: insert.location) }
             model = built
             let selection = textView.selectedRange()
@@ -436,7 +697,10 @@ final class PreviewView: NSView, AnnotationSurface {
             room.shift { key in
                 var removed = 0
                 for range in old {
-                    if key >= range.upperBound { removed += range.length; continue }
+                    if key >= range.upperBound {
+                        removed += range.length
+                        continue
+                    }
                     if key >= range.location { removed += key - range.location + 1 }
                     break
                 }
@@ -444,7 +708,7 @@ final class PreviewView: NSView, AnnotationSurface {
                 return source + inserts.filter { $0.location <= source }.reduce(0) { $0 + $1.text.length }
             }
             textView.textStorage?.setAttributedString(model.text)
-            textView.setSelectedRange(NSIntersectionRange(selection, NSRange(location: 0, length: model.text.length)))
+            textView.setSelectedRange(NSIntersectionRange(selection, model.text.fullRange))
             rebuilding = false
             appliedSide = 0
             applyColumn()
@@ -453,24 +717,111 @@ final class PreviewView: NSView, AnnotationSurface {
             relayout()
         }
         ghostRanges = [:]
-        model.text.enumerateAttribute(.folioGhost, in: NSRange(location: 0, length: model.text.length)) { value, range, _ in
+        model.text.enumerateAttribute(.folioGhost, in: model.text.fullRange) { value, range, _ in
             if let id = value as? String { ghostRanges[id] = range }
         }
+        startOpening()
         ranges = [:]
         for annotation in pending {
             guard let range = sourceRanges[annotation.id] else { continue }
             if range.length == 0 {
                 // A point (an insertion): where its preview starts.
-                if let at = ghostRanges[annotation.id]?.location ?? model.displayLocation(forSource: range.location, end: true) {
+                if let at = ghostRanges[annotation.id]?.location
+                    ?? model.displayLocation(forSource: range.location, end: true)
+                {
                     ranges[annotation.id] = NSRange(location: at, length: 0)
                 }
             } else if let shown = model.displayRange(forSource: range) {
                 ranges[annotation.id] = shown
             }
         }
+        updateChanges()
         applyMarks()
         reportAnchors()
         reportSelection()
+    }
+
+    // MARK: opening a change
+
+    /// The runs that are open as of the last rebuild, and when each of those still opening started.
+    private var shownOpen: Set<Int> = []
+    private var opening: [Int: TimeInterval] = [:]
+
+    /// A run that was just opened starts shut: the words taken out take no room yet, are not seen, and have no strike.
+    /// They come in beats (`ChangeOpening`) on the window's clock; one that was open stays as it is.
+    private func startOpening() {
+        let arrived = openChanges.subtracting(shownOpen)
+        shownOpen = openChanges
+        opening = opening.filter { openChanges.contains($0.key) }
+        if let clock = motionClock, !arrived.isEmpty, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion {
+            let start = clock.run(self) { [weak self] in self?.stepOpening() ?? false }
+            for id in arrived { opening[id] = start }
+        }
+        styleOpening()
+    }
+
+    private func stepOpening() -> Bool {
+        styleOpening()
+        relayout()
+        reportAnchors()
+        reportChanges()
+        return !opening.isEmpty
+    }
+
+    /// Sets how the runs that are opening look at this moment: the old words (how visible they are, and how strongly
+    /// the strike is drawn) and the new ones (how far they have taken their green). The old words keep their room from
+    /// the start: they come into view where they are.
+    private func styleOpening() {
+        guard let clock = motionClock, let storage = textView.textStorage, !opening.isEmpty else { return }
+        storage.beginEditing()
+        // How far each run is through opening, each part from 0 to 1.
+        struct Beat {
+            var words = 1.0
+            var strike = 1.0
+            var added = 1.0
+        }
+        var beats: [Int: Beat] = [:]
+        for (id, start) in opening {
+            let elapsed = clock.now - start
+            if elapsed >= ChangeOpening.length {
+                opening[id] = nil
+                beats[id] = Beat()
+            } else {
+                beats[id] = Beat(
+                    words: ChangeOpening.words(elapsed),
+                    strike: ChangeOpening.strike(elapsed),
+                    added: ChangeOpening.added(elapsed)
+                )
+            }
+        }
+        for (id, beat) in beats {
+            for (key, range) in ghostRanges
+            where key.hasPrefix("change:\(id):") && range.upperBound <= storage.length && range.length > 0 {
+                storage.addAttributes(
+                    [
+                        .foregroundColor: NSColor.labelColor.withAlphaComponent(0.5 * beat.words),
+                        .strikethroughColor: AnnotationStyle.removed.withAlphaComponent(0.75 * beat.strike),
+                    ],
+                    range: range
+                )
+            }
+        }
+        storage.enumerateAttribute(.folioAdded, in: storage.fullRange) { value, range, _ in
+            guard let id = value as? Int, let beat = beats[id] else { return }
+            let plain = NSColor.labelColor.usingColorSpace(.sRGB) ?? .labelColor
+            let green = AnnotationStyle.added.usingColorSpace(.sRGB) ?? AnnotationStyle.added
+            storage.addAttribute(
+                .foregroundColor,
+                value: plain.blended(withFraction: CGFloat(beat.added), of: green) ?? green,
+                range: range
+            )
+            storage.addAttribute(
+                .underlineColor,
+                value: AnnotationStyle.added.withAlphaComponent(0.5 * CGFloat(beat.added)),
+                range: range
+            )
+        }
+        storage.endEditing()
     }
 
     /// The paragraph style for a suggestion's preview put in at `location`: that of the paragraph it goes into,
@@ -481,18 +832,20 @@ final class PreviewView: NSView, AnnotationSurface {
         guard length > 0 else { return nil }
         // The paragraph the text goes into: the one before the position, unless it is at the start of one.
         let text = base.text.string as NSString
-        let index = location > 0 && text.character(at: location - 1) != 10 ? location - 1 : min(location, length - 1)
-        guard let style = base.text.attribute(.paragraphStyle, at: index, effectiveRange: nil) as? NSParagraphStyle,
-              let copy = style.mutableCopy() as? NSMutableParagraphStyle else { return nil }
+        let index =
+            location > 0 && text.character(at: location - 1) != NSString.lineBreak
+            ? location - 1 : min(location, length - 1)
+        let style = base.text.attribute(.paragraphStyle, at: index, effectiveRange: nil) as? NSParagraphStyle
         // A paragraph that starts inside the preview has no list marker to hang.
-        copy.firstLineHeadIndent = copy.headIndent
-        return copy
+        return style?.with { $0.firstLineHeadIndent = $0.headIndent }
     }
 
     /// Draws each annotation over its text without touching the text; with `changedOnly` (the marks moving),
     /// only where they changed.
     private func applyMarks(changedOnly: Bool = false) {
-        let pendingText = pendingRange.flatMap { model.displayRange(forSource: NSRange(location: $0.from, length: $0.to - $0.from)) }
+        let pendingText = pendingRange.flatMap {
+            model.displayRange(forSource: NSRange(location: $0.from, length: $0.to - $0.from))
+        }
         let drawn = marks.marks(pending: pending, ranges: ranges)
         // The green text a suggestion would put in is deeper for the annotation in focus or under the mouse.
         var ghosts: [(range: NSRange, alpha: CGFloat)] = []
@@ -500,8 +853,17 @@ final class PreviewView: NSView, AnnotationSurface {
             guard let ghost = ghostRanges[id], ghost.upperBound <= textView.textStorage?.length ?? 0 else { continue }
             ghosts.append((range: ghost, alpha: 0.3 * level))
         }
-        TextSurface.applyMarks(in: textView, painter: painter, changedOnly: changedOnly, pending: drawn.pending, ranges: drawn.ranges,
-                               pendingRange: pendingText, emphasis: drawn.emphasis, strength: drawn.strength, ghosts: ghosts)
+        TextSurface.applyMarks(
+            in: textView,
+            painter: painter,
+            changedOnly: changedOnly,
+            pending: drawn.pending,
+            ranges: drawn.ranges,
+            pendingRange: pendingText,
+            emphasis: drawn.emphasis,
+            strength: drawn.strength,
+            ghosts: ghosts
+        )
     }
 
     // MARK: reports
@@ -509,13 +871,21 @@ final class PreviewView: NSView, AnnotationSurface {
     private func reportAnchors() {
         guard !rebuilding else { return }
         let anchors: [AnchorRect] = pending.compactMap { annotation in
-            guard let range = ranges[annotation.id], let spot = TextSurface.position(of: range.location, in: textView) else { return nil }
+            guard let range = ranges[annotation.id], let spot = TextSurface.position(of: range.location, in: textView)
+            else { return nil }
             // A suggestion's preview follows its text, so the inline card goes under the preview's last line.
             let last = max(range.location, max(range.upperBound, ghostRanges[annotation.id]?.upperBound ?? 0) - 1)
-            return AnchorRect(id: annotation.id, from: sourceRanges[annotation.id]?.location ?? range.location,
-                              top: spot.top, bottom: spot.bottom, left: spot.left, row: row(display: last))
+            return AnchorRect(
+                id: annotation.id,
+                from: sourceRanges[annotation.id]?.location ?? range.location,
+                top: spot.top,
+                bottom: spot.bottom,
+                left: spot.left,
+                row: row(display: last)
+            )
         }
         onAnchors?(anchors)
+        reportChanges()
     }
 
     private func reportSelection() {
@@ -531,7 +901,7 @@ final class PreviewView: NSView, AnnotationSurface {
     /// The links into Folio in the text, each with how it stands now.
     private func currentLinkSignature() -> [String] {
         var found: [String] = []
-        base.text.enumerateAttribute(.folioLink, in: NSRange(location: 0, length: base.text.length)) { value, range, _ in
+        base.text.enumerateAttribute(.folioLink, in: base.text.fullRange) { value, range, _ in
             guard let url = value as? URL else { return }
             found.append("\(range.location):\(url.absoluteString):\(linkState(url))")
         }
@@ -545,18 +915,24 @@ final class PreviewView: NSView, AnnotationSurface {
         let selection = textView.selectedRange()
         setMarkdown(markdown)
         rebuild()
-        textView.setSelectedRange(NSIntersectionRange(selection, NSRange(location: 0, length: textView.textStorage?.length ?? 0)))
+        textView.setSelectedRange(
+            NSIntersectionRange(selection, NSRange(location: 0, length: textView.textStorage?.length ?? 0))
+        )
     }
 
     /// A click on a character: the annotation there (or its suggested text) takes the focus, or none.
     private func clicked(at index: Int?) {
         // A link into Folio opens when it is live; a dead one says why when the mouse rests on it.
         if let index, let storage = textView.textStorage, index < storage.length,
-           let url = storage.attribute(.folioLink, at: index, effectiveRange: nil) as? URL {
+            let url = storage.attribute(.folioLink, at: index, effectiveRange: nil) as? URL
+        {
             if case .live = linkState(url) { onLink(url) }
             return
         }
-        guard let index else { onFocus?(nil); return }
+        guard let index else {
+            onFocus?(nil)
+            return
+        }
         let suggested = pending.first { annotation in
             guard let ghost = ghostRanges[annotation.id] else { return false }
             return index >= ghost.location && index < ghost.upperBound
@@ -580,7 +956,12 @@ final class PreviewView: NSView, AnnotationSurface {
 
     func annotationUnderMouse() -> String? {
         guard let window else { return nil }
-        return annotation(hovering: TextSurface.character(at: textView.convert(window.mouseLocationOutsideOfEventStream, from: nil), in: textView))
+        return annotation(
+            hovering: TextSurface.character(
+                at: textView.convert(window.mouseLocationOutsideOfEventStream, from: nil),
+                in: textView
+            )
+        )
     }
 
     // MARK: AnnotationSurface
@@ -608,14 +989,25 @@ final class PreviewView: NSView, AnnotationSurface {
 
     func select(passage text: String, before: String) -> (top: Double, bottom: Double)? {
         guard let inFile = TextSurface.anchorPassage(text: text, before: before, in: markdown),
-              let shown = model.displayRange(forSource: inFile),
-              let spot = TextSurface.position(of: shown.location, in: textView) else { return nil }
+            let shown = model.displayRange(forSource: inFile),
+            let spot = TextSurface.position(of: shown.location, in: textView)
+        else { return nil }
         window?.makeFirstResponder(textView)
         textView.setSelectedRange(shown)
         return (spot.top, spot.bottom)
     }
 
-    func flush() async {}
+    /// Puts the caret where the file's `offset` is shown (or the next shown character), and says where that is.
+    func select(offset: Int) -> (top: Double, bottom: Double)? {
+        guard let shown = model.displayLocation(forSource: offset, end: false),
+            let spot = TextSurface.position(of: shown, in: textView)
+        else { return nil }
+        window?.makeFirstResponder(textView)
+        textView.setSelectedRange(NSRange(location: shown, length: 0))
+        return (spot.top, spot.bottom)
+    }
+
+    func flush() -> Bool { true }
 
     // MARK: inline cards
 
@@ -630,7 +1022,9 @@ final class PreviewView: NSView, AnnotationSurface {
     /// The row of the character at `index` on screen (`PreviewText.row`). Below a painted block, the
     /// cards clear its paint (`PreviewTextView.drawBackground` pads it by 10).
     private func row(display index: Int) -> CardLayout.Row? {
-        guard let storage = textView.textStorage, let found = PreviewText.row(at: index, in: storage) else { return nil }
+        guard let storage = textView.textStorage, let found = PreviewText.row(at: index, in: storage) else {
+            return nil
+        }
         return TextSurface.row(ending: found.end, in: textView, room: room, below: found.painted ? 10 : 0)
     }
 
@@ -654,7 +1048,7 @@ final class PreviewView: NSView, AnnotationSurface {
         (textView.frame.minX + Self.insets.width + side, max(100, containerWidth - 2 * side))
     }
 
-    func flashAfterReload(_ text: String) {
+    func flashAfterReload(_ text: String?) {
         flash = text
     }
 
@@ -667,13 +1061,14 @@ final class PreviewView: NSView, AnnotationSurface {
 }
 
 extension PreviewView {
-    /// Selects the next (or previous) match of `text` in what is on screen, wrapping round. Returns whether there is one.
-    /// A match in the preview of a suggestion is text that is not in the file: it is skipped.
+    /// Selects the next (or previous) match of `text` in what is on screen, wrapping round. Returns whether there is
+    /// one. A match in the preview of a suggestion is text that is not in the file: it is skipped.
     @discardableResult
     func find(_ text: String, backwards: Bool) -> Bool {
         TextSurface.find(text, backwards: backwards, in: textView) { [model] range in
             var ghost = false
-            model.text.enumerateAttribute(.folioGhost, in: NSIntersectionRange(range, NSRange(location: 0, length: model.text.length))) { value, _, _ in
+            let shown = NSIntersectionRange(range, model.text.fullRange)
+            model.text.enumerateAttribute(.folioGhost, in: shown) { value, _, _ in
                 if value != nil { ghost = true }
             }
             return ghost

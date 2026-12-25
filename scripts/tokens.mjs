@@ -54,13 +54,19 @@ ${tokens.map(t => `${t.description ? `    /// ${t.description}\n` : ''}    publi
     public static let themes: [Theme] = [
 ${themes.map(theme => `        // ${theme.description}
         Theme(
-            id: "${theme.id}", name: "${theme.name}",
+            id: "${theme.id}",
+            name: "${theme.name}",
 ${theme.tokens.map(t => `            ${t.name}: .init(${swiftHex(t.light)}, ${swiftHex(t.dark)})`).join(',\n')}
         ),`).join('\n')}
     ]
 
     static func color(_ hex: UInt32) -> NSColor {
-        NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255, blue: CGFloat(hex & 0xFF) / 255, alpha: 1)
+        NSColor(
+            srgbRed: CGFloat((hex >> 16) & 0xFF) / 255,
+            green: CGFloat((hex >> 8) & 0xFF) / 255,
+            blue: CGFloat(hex & 0xFF) / 255,
+            alpha: 1
+        )
     }
 
     private static func pair(_ light: UInt32, _ dark: UInt32) -> NSColor {

@@ -17,6 +17,41 @@ enum AnnotationStyle {
     /// Floating pieces over the text (the open card, the comment button, the toast).
     static let floatFill = AppConfig.color(\.float)
 
+    /// Changed in the file since the last commit (design/tokens.json `diff`): red and green mean only this, in the bars
+    /// beside the text and in what an open change shows.
+    static let added = AppConfig.color(\.diffAdded)
+    static let removed = AppConfig.color(\.diffRemoved)
+
+    /// How loud a change's bar is: quiet at rest, faded when something explains it, full when it is hovered, open or
+    /// under the caret.
+    enum Emphasis { case rest, faded, strong }
+
+    /// A change's bar beside the text, at half strength: a reworded line is the label colour (so only what is new is
+    /// green, and a file with many edits has no stripe of orange), a removal is red.
+    static func bar(_ kind: LineChange.Kind, _ emphasis: Emphasis = .rest) -> NSColor {
+        switch (kind, emphasis) {
+        case (.added, .rest): return added.withAlphaComponent(0.55)
+        case (.added, .faded): return added.withAlphaComponent(0.25)
+        case (.added, .strong): return added.withAlphaComponent(0.9)
+        case (.changed, .rest): return NSColor.labelColor.withAlphaComponent(0.2)
+        case (.changed, .faded): return NSColor.labelColor.withAlphaComponent(0.1)
+        case (.changed, .strong): return NSColor.labelColor.withAlphaComponent(0.55)
+        case (.deleted, .rest): return removed.withAlphaComponent(0.6)
+        case (.deleted, .faded): return removed.withAlphaComponent(0.25)
+        case (.deleted, .strong): return removed.withAlphaComponent(0.9)
+        }
+    }
+
+    /// The faint band behind the lines of a change that is hovered: the accent, as the caret's band.
+    static let band = accent.withAlphaComponent(0.04)
+
+    /// A suggestion takes words out in the red of a removal and puts in the green of an addition, in lines (struck,
+    /// underlined) and not blocks; only the one in focus gets a tint.
+    static let suggestionTint: CGFloat = 0.12
+
+    /// Comments and highlights: a tint of this behind the words.
+    static let comment = AppConfig.color(\.comment)
+
     /// The theme's accent (its diagrams' accent), in place of the system's: a card in focus, a field
     /// being typed in, what is new, the file the sidebar shows, links to pages.
     static let accent = AppConfig.color(\.diagramAccent)
@@ -31,7 +66,8 @@ enum AnnotationStyle {
     /// The colour a text view's layout manager fills a background with: `blurredSelection` for the
     /// system's unfocused selection, any other as it is.
     static func textBackground(_ color: NSColor) -> NSColor {
-        [.unemphasizedSelectedTextBackgroundColor, .unemphasizedSelectedContentBackgroundColor].contains(color) ? blurredSelection : color
+        [.unemphasizedSelectedTextBackgroundColor, .unemphasizedSelectedContentBackgroundColor].contains(color)
+            ? blurredSelection : color
     }
 
     /// The look of the small things that float over the text, the Comment button and the toast: a
@@ -44,7 +80,11 @@ enum AnnotationStyle {
     }
 
     static func drawFloatingPill(in bounds: NSRect) {
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: bounds.height / 2, yRadius: bounds.height / 2)
+        let path = NSBezierPath(
+            roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5),
+            xRadius: bounds.height / 2,
+            yRadius: bounds.height / 2
+        )
         floatFill.setFill()
         path.fill()
         NSColor.separatorColor.setStroke()
@@ -56,21 +96,19 @@ enum AnnotationStyle {
     static let timeFont = NSFont.systemFont(ofSize: 11)
     static let bodyFont = NSFont.systemFont(ofSize: 12)
 
-    /// Card text greys. On the light card the system's lighter greys wash out, so light mode reads
-    /// one step darker than dark mode: what a card says, the note under its rule, and its times and counts.
-    static let bodyColor = byAppearance(light: .labelColor, dark: .secondaryLabelColor)
-    static let noteColor = byAppearance(light: .secondaryLabelColor, dark: .tertiaryLabelColor)
-    static let metaColor = byAppearance(light: .secondaryLabelColor, dark: .tertiaryLabelColor)
-
-    private static func byAppearance(light: NSColor, dark: NSColor) -> NSColor {
-        NSColor(name: nil) { $0.bestMatch(from: [.darkAqua, .aqua]) == .darkAqua ? dark : light }
-    }
+    /// Card text greys: what a card says, the note under its rule, and its times and counts. The same in
+    /// light and dark: the system's tertiary grey is about 2:1 on a dark card in every theme, too faint to read.
+    static let bodyColor = NSColor.labelColor
+    static let noteColor = NSColor.secondaryLabelColor
+    static let metaColor = NSColor.secondaryLabelColor
 
     // MARK: people
 
     static func displayName(_ author: String) -> String { author == "me" ? "You" : author }
 
-    private static let avatarColors: [NSColor] = [Tokens.avatarYou, Tokens.avatarCyan, Tokens.avatarPink, Tokens.avatarViolet]
+    private static let avatarColors: [NSColor] = [
+        Tokens.avatarYou, Tokens.avatarCyan, Tokens.avatarPink, Tokens.avatarViolet,
+    ]
 
     static func avatarColor(for name: String) -> NSColor {
         if name == "You" { return avatarColors[0] }
@@ -149,8 +187,10 @@ enum AnnotationStyle {
     /// The height `text` takes at `width`.
     static func height(of text: NSAttributedString, width: CGFloat) -> CGFloat {
         guard text.length > 0, width > 0 else { return 0 }
-        let box = text.boundingRect(with: NSSize(width: width, height: .greatestFiniteMagnitude),
-                                    options: [.usesLineFragmentOrigin, .usesFontLeading])
+        let box = text.boundingRect(
+            with: NSSize(width: width, height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading]
+        )
         return ceil(box.height)
     }
 }

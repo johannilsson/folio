@@ -20,7 +20,8 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
 
         // Never serve anything outside the bundle directory.
         guard file.path.hasPrefix(root.path + "/"),
-              let data = try? Data(contentsOf: file) else {
+            let data = try? Data(contentsOf: file)
+        else {
             respond(task, url: url, status: 404, mime: "text/plain", data: Data("not found".utf8))
             return
         }
@@ -30,12 +31,17 @@ final class SchemeHandler: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, stop task: any WKURLSchemeTask) {}
 
     private func respond(_ task: any WKURLSchemeTask, url: URL, status: Int, mime: String, data: Data) {
-        let response = HTTPURLResponse(
-            url: url,
-            statusCode: status,
-            httpVersion: "HTTP/1.1",
-            headerFields: ["Content-Type": mime, "Content-Length": String(data.count)]
-        )!
+        guard
+            let response = HTTPURLResponse(
+                url: url,
+                statusCode: status,
+                httpVersion: "HTTP/1.1",
+                headerFields: ["Content-Type": mime, "Content-Length": String(data.count)]
+            )
+        else {
+            task.didFailWithError(URLError(.badServerResponse))
+            return
+        }
         task.didReceive(response)
         task.didReceive(data)
         task.didFinish()

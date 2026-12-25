@@ -1,139 +1,76 @@
-use crate::sidecar::{Annotation, AnnotationKind, AnnotationSource, Sidecar, fresh_id};
+//! `folio annotate`: adds one annotation, and the checks on a new one that MCP uses too.
+
+use crate::file;
+use crate::sidecar::{AnnotationKind, AnnotationSource, NewAnnotation, Sidecar};
 use std::path::Path;
 
-pub fn run(
-    file: &Path,
-    kind: &str,
-    context_before: &str,
-    target: Option<&str>,
-    replacement: Option<&str>,
-    comment: Option<&str>,
-    author: &str,
-    source: &str,
-) -> anyhow::Result<()> {
-    let kind = parse_kind(kind)?;
-    let source = parse_source(source)?;
-
-    validate_fields(&kind, target, replacement, comment)?;
-
+/// Adds an annotation to the sidecar of `file`, once it is known to anchor there, and prints its id.
+///
+/// # Errors
+///
+/// When a field the kind needs is missing, the annotation does not anchor, or a file cannot be read or written.
+pub fn run(file: &Path, new: NewAnnotation) -> anyhow::Result<()> {
+    validate(&new)?;
     let folio_path = crate::location::folio_path(file);
-    let mut sidecar = if folio_path.exists() {
-        Sidecar::load(&folio_path)?
-    } else {
-        Sidecar::empty()
-    };
-
-    let id = fresh_id(|c| sidecar.annotations.iter().any(|a| a.id == c), "ann_");
-    let annotation = Annotation::pending(
-        id.clone(),
-        kind,
-        source,
-        author.to_string(),
-        context_before.to_string(),
-        target.map(str::to_string),
-        replacement.map(str::to_string),
-        comment.map(str::to_string),
-    );
-
-    let content = std::fs::read_to_string(file)
-        .map_err(|e| anyhow::anyhow!("cannot read {}: {}", file.display(), e))?;
+    let mut sidecar = Sidecar::load_or_empty(&folio_path)?;
+    let content = file::read(file)?;
+    let annotation = sidecar.add(new);
     if annotation.anchor(&content).is_none() {
-        anyhow::bail!(
-            "annotation cannot be anchored: context_before + target not found in {}",
-            file.display()
-        );
+        anyhow::bail!("annotation cannot be anchored: context_before + target not found in {}", file.display());
     }
-
-    if let Some(parent) = folio_path.parent() {
-        std::fs::create_dir_all(parent)?;
-    }
-    sidecar.annotations.push(annotation);
+    let id = annotation.id.clone();
     sidecar.save(&folio_path)?;
-    println!("{}", id);
+    println!("{id}");
     Ok(())
 }
 
-pub(crate) fn parse_kind(s: &str) -> anyhow::Result<AnnotationKind> {
-    match s {
-        "replace" => Ok(AnnotationKind::Replace),
-        "delete" => Ok(AnnotationKind::Delete),
-        "insert" => Ok(AnnotationKind::Insert),
-        "comment" => Ok(AnnotationKind::Comment),
-        "highlight" => Ok(AnnotationKind::Highlight),
-        _ => anyhow::bail!("unknown kind '{}'; expected replace, delete, insert, comment, or highlight", s),
-    }
+/// The kind called `name`, one that is written with `folio annotate`.
+///
+/// # Errors
+///
+/// When there is none.
+pub fn parse_kind(name: &str) -> anyhow::Result<AnnotationKind> {
+    // Only the app marks a change reviewed.
+    AnnotationKind::from_name(name)
+        .filter(|kind| *kind != AnnotationKind::Reviewed)
+        .ok_or_else(|| anyhow::anyhow!("unknown kind '{name}'; expected replace, delete, insert, comment, or highlight"))
 }
 
-pub(crate) fn parse_source(s: &str) -> anyhow::Result<AnnotationSource> {
-    match s {
-        "local" => Ok(AnnotationSource::Local),
-        "agent" => Ok(AnnotationSource::Agent),
-        "github" => Ok(AnnotationSource::Github),
-        "gitlab" => Ok(AnnotationSource::Gitlab),
-        _ => anyhow::bail!("unknown source '{}'; expected local, agent, github, or gitlab", s),
-    }
+/// The source called `name`.
+///
+/// # Errors
+///
+/// When there is none.
+pub fn parse_source(name: &str) -> anyhow::Result<AnnotationSource> {
+    AnnotationSource::from_name(name).ok_or_else(|| anyhow::anyhow!("unknown source '{name}'; expected local, agent, github, or gitlab"))
 }
 
-pub(crate) fn validate_fields(
-    kind: &AnnotationKind,
-    target: Option<&str>,
-    replacement: Option<&str>,
-    comment: Option<&str>,
-) -> anyhow::Result<()> {
+/// Refuses a new annotation without a field that its kind needs, naming the option that gives it.
+pub(crate) fn validate(new: &NewAnnotation) -> anyhow::Result<()> {
     // Empty is as good as missing: an empty target marks nothing, so a delete or highlight of it does
     // nothing. A replace's replacement may be empty: replacing with nothing is a deletion.
-    let given = |value: Option<&str>| value.is_some_and(|v| !v.is_empty());
-    match kind {
-        AnnotationKind::Replace => {
-            if !given(target) {
-                anyhow::bail!("--target is required for kind 'replace'");
-            }
-            if replacement.is_none() {
-                anyhow::bail!("--replacement is required for kind 'replace'");
-            }
-        }
-        AnnotationKind::Delete => {
-            if !given(target) {
-                anyhow::bail!("--target is required for kind 'delete'");
-            }
-        }
-        AnnotationKind::Insert => {
-            if !given(replacement) {
-                anyhow::bail!("--replacement is required for kind 'insert'");
-            }
-        }
-        AnnotationKind::Comment => {
-            // Spaces are no comment either (unlike a target or an insert, where they are text).
-            if !comment.is_some_and(|c| !c.trim().is_empty()) {
-                anyhow::bail!("--comment is required for kind 'comment'");
-            }
-        }
-        AnnotationKind::Highlight => {
-            if !given(target) {
-                anyhow::bail!("--target is required for kind 'highlight'");
-            }
-        }
-    }
-    Ok(())
+    let given = |value: &Option<String>| value.as_ref().is_some_and(|v| !v.is_empty());
+    let missing = match new.kind {
+        AnnotationKind::Replace | AnnotationKind::Delete | AnnotationKind::Highlight if !given(&new.target) => "--target",
+        AnnotationKind::Replace if new.replacement.is_none() => "--replacement",
+        AnnotationKind::Insert if !given(&new.replacement) => "--replacement",
+        // Spaces are no comment either (unlike a target or an insert, where they are text).
+        AnnotationKind::Comment if new.comment.as_ref().is_none_or(|c| c.trim().is_empty()) => "--comment",
+        AnnotationKind::Reviewed => anyhow::bail!("kind 'reviewed' is written by the app, when a change is marked reviewed"),
+        _ => return Ok(()),
+    };
+    anyhow::bail!("{missing} is required for kind '{}'", new.kind)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::PathBuf;
+    use crate::testing::{document, new_annotation};
 
-    fn temp_dir(tag: &str) -> PathBuf {
-        let dir = std::env::temp_dir().join(format!(
-            "folio-annotate-{}-{}-{}",
-            tag,
-            std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .as_nanos()
-        ));
-        std::fs::create_dir_all(&dir).unwrap();
-        dunce::canonicalize(dir).unwrap()
+    /// Whether a new annotation of `kind` with these fields is valid.
+    fn valid(kind: AnnotationKind, target: Option<&str>, replacement: Option<&str>, comment: Option<&str>) -> bool {
+        let new = new_annotation(kind, "", target);
+        validate(&NewAnnotation { replacement: replacement.map(str::to_string), comment: comment.map(str::to_string), ..new }).is_ok()
     }
 
     #[test]
@@ -149,41 +86,37 @@ mod tests {
     #[test]
     fn each_kind_requires_its_own_fields() {
         use AnnotationKind::*;
-        assert!(validate_fields(&Replace, Some("t"), None, None).is_err());
-        assert!(validate_fields(&Replace, None, Some("r"), None).is_err());
-        assert!(validate_fields(&Replace, Some("t"), Some("r"), None).is_ok());
-        assert!(validate_fields(&Delete, None, None, None).is_err());
-        assert!(validate_fields(&Delete, Some("t"), None, None).is_ok());
-        assert!(validate_fields(&Insert, None, None, None).is_err());
-        assert!(validate_fields(&Insert, None, Some("r"), None).is_ok());
-        assert!(validate_fields(&Comment, None, None, None).is_err());
-        assert!(validate_fields(&Comment, None, None, Some("c")).is_ok());
-        assert!(validate_fields(&Highlight, None, None, None).is_err());
-        assert!(validate_fields(&Highlight, Some("t"), None, None).is_ok());
+        assert!(!valid(Replace, Some("t"), None, None));
+        assert!(!valid(Replace, None, Some("r"), None));
+        assert!(valid(Replace, Some("t"), Some("r"), None));
+        assert!(!valid(Delete, None, None, None));
+        assert!(valid(Delete, Some("t"), None, None));
+        assert!(!valid(Insert, None, None, None));
+        assert!(valid(Insert, None, Some("r"), None));
+        assert!(!valid(Comment, None, None, None));
+        assert!(valid(Comment, None, None, Some("c")));
+        assert!(!valid(Highlight, None, None, None));
+        assert!(valid(Highlight, Some("t"), None, None));
     }
 
     #[test]
     fn an_empty_required_field_counts_as_missing() {
         use AnnotationKind::*;
-        assert!(validate_fields(&Delete, Some(""), None, None).is_err());
-        assert!(validate_fields(&Highlight, Some(""), None, None).is_err());
-        assert!(validate_fields(&Replace, Some(""), Some("r"), None).is_err());
-        assert!(validate_fields(&Insert, None, Some(""), None).is_err());
-        assert!(validate_fields(&Comment, None, None, Some("")).is_err());
-        assert!(validate_fields(&Comment, None, None, Some("  \n")).is_err());
+        assert!(!valid(Delete, Some(""), None, None));
+        assert!(!valid(Highlight, Some(""), None, None));
+        assert!(!valid(Replace, Some(""), Some("r"), None));
+        assert!(!valid(Insert, None, Some(""), None));
+        assert!(!valid(Comment, None, None, Some("")));
+        assert!(!valid(Comment, None, None, Some("  \n")));
         // Replacing with nothing is a deletion, and stays allowed.
-        assert!(validate_fields(&Replace, Some("t"), Some(""), None).is_ok());
+        assert!(valid(Replace, Some("t"), Some(""), None));
     }
 
     #[test]
     fn an_unanchorable_annotation_is_not_written_to_the_sidecar() {
-        let tmp = temp_dir("unanchored");
-        std::fs::create_dir_all(tmp.join(".git")).unwrap();
-        let file = tmp.join("a.md");
-        std::fs::write(&file, "Hello world.\n").unwrap();
+        let file = document("unanchored", "Hello world.\n");
 
-        let err = run(&file, "delete", "Hello ", Some("nowhere"), None, None, "me", "local")
-            .unwrap_err();
+        let err = run(&file, new_annotation(AnnotationKind::Delete, "Hello ", Some("nowhere"))).unwrap_err();
         assert!(err.to_string().contains("cannot be anchored"));
         let folio_path = crate::location::folio_path(&file);
         assert!(!folio_path.exists());
@@ -192,14 +125,21 @@ mod tests {
 
     #[test]
     fn an_anchorable_annotation_is_saved() {
-        let tmp = temp_dir("anchored");
-        std::fs::create_dir_all(tmp.join(".git")).unwrap();
-        let file = tmp.join("a.md");
-        std::fs::write(&file, "Hello world.\n").unwrap();
+        let file = document("anchored", "Hello world.\n");
 
-        run(&file, "delete", "Hello ", Some("world"), None, None, "me", "agent").unwrap();
+        run(&file, new_annotation(AnnotationKind::Delete, "Hello ", Some("world"))).unwrap();
         let sidecar = Sidecar::load(&crate::location::folio_path(&file)).unwrap();
         assert_eq!(sidecar.annotations.len(), 1);
         assert_eq!(sidecar.annotations[0].target.as_deref(), Some("world"));
+    }
+
+    #[test]
+    fn an_unknown_kind_or_source_is_refused_with_the_ones_there_are() {
+        assert_eq!(parse_kind("insert").unwrap(), AnnotationKind::Insert);
+        assert_eq!(parse_source("gitlab").unwrap(), AnnotationSource::Gitlab);
+        assert!(parse_kind("bogus").unwrap_err().to_string().contains("replace, delete, insert"));
+        // The app's own kind is not one to write.
+        assert!(parse_kind("reviewed").is_err());
+        assert!(parse_source("bogus").unwrap_err().to_string().contains("local, agent"));
     }
 }

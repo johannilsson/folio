@@ -10,7 +10,7 @@ struct AnchorRect: Equatable {
     var bottom: Double
     var left: Double
     /// The row its text ends in, which its card goes under when the cards are inline.
-    var row: CardLayout.Row? = nil
+    var row: CardLayout.Row?
 }
 
 /// The text the reader has selected, and the words an annotation on it is anchored by.
@@ -73,10 +73,40 @@ protocol AnnotationSurface: AnyObject {
     /// Selects a passage of the text (a `folio://passage` link) and says where it is, or nil when the
     /// text no longer has it.
     func select(passage text: String, before: String) -> (top: Double, bottom: Double)?
-    /// Saves pending edits, so accepting patches the text as it is on screen.
-    func flush() async
-    /// The text changes only once the reloaded document arrives; flash it then.
-    func flashAfterReload(_ text: String)
+    /// Saves pending edits, so accepting patches the text as it is on screen. Returns whether they are saved:
+    /// when not, the reader has been told or asked, and the file must be left as it is.
+    func flush() -> Bool
+    /// The text changes only once the reloaded document arrives; flash it then. nil when there is nothing to flash.
+    func flashAfterReload(_ text: String?)
+
+    // The changes since the last commit. `AnnotationController` keeps the committed text and which runs are open; a
+    // surface is given them, finds the runs in its text and draws them there.
+
+    /// The file as last committed, which the text is compared with; nil outside git or before it is read.
+    var committedText: String? { get set }
+    /// What the sidecar says about the changes: the suggestions accepted in this file, whose text explains the runs it
+    /// is all of, and the marks the reader made on changes (Keep).
+    var explanations: (accepted: [Annotation], reviewed: [Annotation]) { get set }
+    /// The runs (`PreviewChanges.Run.id`) to show opened in place.
+    var openChanges: Set<Int> { get set }
+    /// The runs of changes, placed in the text on screen. They have the same ids in both surfaces.
+    var runs: PreviewChanges { get }
+    /// Which of a run's places the caret is compared with.
+    var changePlace: KeyPath<PreviewChanges.Run, NSRange> { get }
+    /// The markdown the runs are of: the file, or in the source the text with what is typed.
+    var markdown: String { get }
+    /// Where the caret is in the text on screen.
+    var caret: Int { get }
+    /// Where the open runs are: each gets a card.
+    var onChanges: (([ChangeAnchor]) -> Void)? { get set }
+    /// A change's bar was tapped: the id of its run.
+    var onToggleChange: ((Int) -> Void)? { get set }
+    /// Puts the caret at the start of the run and says where that is, or nil when it is not there.
+    func select(change id: Int) -> (top: Double, bottom: Double)?
+    /// Selects the words of the run, for a comment on them. Returns whether it has any.
+    func selectWords(ofChange id: Int) -> Bool
+    /// Puts the lines of the run back as committed. Returns whether it did.
+    func revertChange(_ id: Int) -> Bool
 
     // Inline cards (View ▸ Comments Inline), which sit in the text under the row their text ends in.
 

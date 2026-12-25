@@ -34,7 +34,7 @@
       Ctl->>Card: frames from CardLayout
   ```
 
-  Accept is the same, through `Document.accept` (`Rust.accept`), which also writes the patched markdown.
+  Accept is the same, through `Document.accept` (`Rust.accept`), which also writes the patched markdown. The toast says "Accepted" only once that has succeeded; a refusal is shown as an alert instead.
 - **An agent's write** comes in through the poller. It drops the undo history, which no longer matches:
 
   ```mermaid
@@ -48,7 +48,7 @@
 
       Agent->>Disk: writes the sidecar
       Doc->>Disk: poll, every 0.3 s
-      Doc->>Win: "folio:changed"
+      Doc->>Win: sidecarChanged
       Win->>Store: reload()
       Store->>Store: forget the undo history
       Store->>Ctl: onChange
@@ -62,11 +62,13 @@
 
 | Kind | Inline decoration | Card actions |
 |---|---|---|
-| `replace` | Red strikethrough and a green replacement preview | Accept / Reject |
-| `delete` | Red strikethrough and a red bottom border | Accept / Reject |
-| `insert` | Green inline preview and a green bottom border | Accept / Reject |
-| `highlight` | Purple background | Accept / Reject |
-| `comment` | Purple background (same as highlight) | Dismiss |
+| `replace` | A 2 px strike in red, and the replacement previewed in green, slightly heavier | Accept / Reject |
+| `delete` | A 2 px strike and an underline in red | Accept / Reject |
+| `insert` | The inserted words previewed in green, slightly heavier, underlined | Accept / Reject |
+| `highlight` | A tint in the comment colour | Accept / Reject |
+| `comment` | A tint in the comment colour (same as highlight) | Dismiss |
+
+A suggestion is lines, not blocks: only the one in focus (or under the mouse) gets a faint tint, red behind the struck words and green behind the new ones. The red and green are the diff's, the same as what changed in the file since the last commit, and the comment colour is its own; all are theme tokens ([design tokens](overview.md#design-tokens-designtokensjson)).
 
 Each annotation can carry a `replies` array. The local user posts replies with `source: local`, `author: me`. The fields are in the [sidecar format](../reference/sidecar-format.md).
 
