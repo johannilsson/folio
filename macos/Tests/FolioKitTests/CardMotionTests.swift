@@ -84,7 +84,12 @@ import Testing
 
     @Test func anAnnotationWhoseWordsCameBackIsNotLost() {
         // The words were back in the text before the grace ended (an undo, an edit put back).
-        let lost = CardMotion.confirmedLost(ids: ["a", "b"], suspects: ["a", "b"], pending: ["a", "b"], reported: ["a"])
+        let lost = CardMotion.confirmedLost(
+            ids: ["a", "b"],
+            suspects: ["a", "b"],
+            pending: ["a", "b"],
+            reported: ["a"]
+        )
         #expect(lost == ["b"])
     }
 
