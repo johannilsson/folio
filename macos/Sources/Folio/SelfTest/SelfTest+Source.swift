@@ -278,6 +278,20 @@ extension SelfTest {
             let caret = (source.textView.string as NSString).range(of: "Three.").location
             return marked && source.textView.selectedRange().location == caret
         }
+        let preview = window.scrollHost.preview
+        await check("the change Next Change opened shows what was committed, in the source and then in the preview") {
+            let inSource = source.textView.removedBlocks.contains { $0.lines == ["Two."] }
+            window.setMode(.preview)
+            return await self.until { !window.sourceOn && preview.textView.string.contains("Two") } && inSource
+        }
+        await check("Show All Changes in the preview, chosen again, hides them in the source too") {
+            window.toggleAllChanges(nil)
+            let shown = preview.textView.string.contains("Two")
+            window.toggleAllChanges(nil)
+            let hidden = !preview.textView.string.contains("Two")
+            window.setMode(.source)
+            return await self.until { window.sourceOn } && shown && hidden && source.textView.removedBlocks.isEmpty
+        }
         source.flushSave()
         (window.document as? NSDocument)?.close()
     }

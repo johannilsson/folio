@@ -1,8 +1,8 @@
 import FolioKit
 import Foundation
 
-/// The committed text of the file a view shows (the source's or the preview's), read again only when HEAD
-/// has moved since it was read (a commit, a checkout): what its change marks compare with.
+/// The committed text of the file a window shows, read again only when HEAD has moved since it was read (a commit, a
+/// checkout): what the change marks of the source and the preview compare with.
 @MainActor
 final class CommittedCopy {
     /// The file as committed, nil outside git or before it is read.

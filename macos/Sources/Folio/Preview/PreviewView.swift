@@ -17,8 +17,8 @@ final class PreviewView: NSView, AnnotationSurface {
     /// The text is a different height now (a reload, a suggestion's preview); whoever scrolls it has to know.
     var onHeightChange: ((CGFloat) -> Void)?
     var onAnchors: (([AnchorRect]) -> Void)?
-    /// The runs of changes that are open, where they are: each gets a card.
     var onChanges: (([ChangeAnchor]) -> Void)?
+    var onToggleChange: ((Int) -> Void)?
     var onSelection: ((SelectionInfo?) -> Void)?
     var onFocus: ((String?) -> Void)?
     /// How a link into Folio (to an annotation, a passage, a wiki page) stands, asked when the text is built
@@ -44,7 +44,7 @@ final class PreviewView: NSView, AnnotationSurface {
     }
     var onPointer: (() -> Void)?
 
-    private var markdown = ""
+    private(set) var markdown = ""
     private var base = PreviewText()
     private var model = PreviewText()
     /// The suggestions whose preview is in the text now: a rebuild only touches the text when these change.
@@ -79,27 +79,20 @@ final class PreviewView: NSView, AnnotationSurface {
     /// What the marks drew last, so that their motion draws again only what changed.
     private let painter = MarkPainter()
     /// The file as last committed: the bars beside the text compare the file with it.
-    private let committed = CommittedCopy()
+    var committedText: String? {
+        didSet { if committedText != oldValue { rebuild() } }
+    }
     /// Where the lines changed since the last commit are shown, for the bars and Go ▸ Next Change.
-    private(set) var changes = PreviewChanges.empty
+    private(set) var runs = PreviewChanges.empty
     /// The runs of changes (`PreviewChanges.Run.id`) opened in place: the words taken out put back, struck
     /// through, and the new words underlined.
     var openChanges: Set<Int> = [] {
-        didSet {
-            guard openChanges != oldValue else { return }
-            onOpenChanges?(openChanges)
-            rebuild()
-        }
+        didSet { if openChanges != oldValue { rebuild() } }
     }
-
-    /// The open runs changed: `AnnotationController` gives them to the source too, so what is open follows the reader
-    /// from one view to the other.
-    var onOpenChanges: ((Set<Int>) -> Void)?
 
     override init(frame: NSRect) {
         super.init(frame: frame)
-        committed.onChange = { [weak self] in self?.rebuild() }
-        textView.onToggleChange = { [weak self] id in self?.toggleChange(id) }
+        textView.onToggleChange = { [weak self] id in self?.onToggleChange?(id) }
         textView.delegate = self
         textView.layoutManager?.delegate = room
         marks.redraw = { [weak self] in self?.applyMarks(changedOnly: true) }
@@ -126,24 +119,16 @@ final class PreviewView: NSView, AnnotationSurface {
         room.reset()
         setMarkdown((try? document.readFile()) ?? "")
         annotationsChanged([])
-        refreshCommitted()
     }
 
     // MARK: change marks
 
-    /// Reads the file as committed again if HEAD has moved since it was read: on loading the file, on a
-    /// change on disk, and when the window comes forward.
-    func refreshCommitted() {
-        guard let document else { return }
-        committed.refresh(document.file)
-    }
-
     /// Where the file differs from the committed one in the text shown, for the bars and Go ▸ Next Change.
     private func updateChanges() {
-        changes = makeChanges(in: model)
+        runs = makeChanges(in: model)
         // An open run's bar covers the words put back into it as well.
         let covered = PreviewChanges(
-            runs: changes.runs.map { run in
+            runs: runs.runs.map { run in
                 guard openChanges.contains(run.id) else { return run }
                 let prefix = "change:\(run.id):"
                 return run.shown(
@@ -153,7 +138,7 @@ final class PreviewView: NSView, AnnotationSurface {
                 )
             }
         )
-        changes = covered
+        runs = covered
         textView.openChanges = openChanges
         textView.changes = covered
         textView.window?.invalidateCursorRects(for: textView)
@@ -165,7 +150,7 @@ final class PreviewView: NSView, AnnotationSurface {
 
     /// Where the file differs from the committed one, as `preview` shows it.
     private func makeChanges(in preview: PreviewText) -> PreviewChanges {
-        guard let text = committed.text else { return .empty }
+        guard let text = committedText else { return .empty }
         return PreviewChanges(
             LineChanges(committed: text, now: markdown, merging: false),
             committed: text,
@@ -174,12 +159,6 @@ final class PreviewView: NSView, AnnotationSurface {
             accepted: found.acceptedRanges,
             reviewed: found.reviewedRanges
         )
-    }
-
-    /// A change bar was tapped: its run opens in place, or closes.
-    private func toggleChange(_ id: Int) {
-        openChanges = ChangeReview.toggled(openChanges, id)
-        rebuild()
     }
 
     /// Text put into the preview that is not in the file: what a suggestion would put in, the words a change took out.
@@ -250,78 +229,37 @@ final class PreviewView: NSView, AnnotationSurface {
         return (marks, ghosts)
     }
 
-    /// Go ▸ Next Change and Previous Change: the caret goes to the next (or previous) run of text changed since
-    /// the last commit, round from the last to the first, and says where that is.
-    /// The run it goes to opens in place and the one it leaves closes: from the run that is open, or from the caret.
-    func goToChange(forward: Bool) -> (top: Double, bottom: Double)? {
-        let caret = textView.selectedRange().location
-        guard let run = ChangeReview.step(changes, open: openChanges, caret: caret, forward: forward) else {
+    var changePlace: KeyPath<PreviewChanges.Run, NSRange> { \.range }
+
+    var caret: Int { textView.selectedRange().location }
+
+    func select(change id: Int) -> (top: Double, bottom: Double)? {
+        guard let run = runs.run(id: id), let spot = TextSurface.position(of: run.range.location, in: textView) else {
             return nil
         }
-        return open(run)
-    }
-
-    /// Go ▸ Toggle Change: the run the caret is in (or the next one after it) opens, or closes; the others stay as they
-    /// are.
-    func toggleChangeAtCaret() {
-        if let run = runAtCaret() { toggleChange(run.id) }
-    }
-
-    /// The run the caret is in, or the next one after it.
-    func runAtCaret() -> PreviewChanges.Run? {
-        ChangeReview.atCaret(textView.selectedRange().location, in: changes, place: \.range)
-    }
-
-    /// Opens `run` and closes the others; returns where it is.
-    private func open(_ run: PreviewChanges.Run) -> (top: Double, bottom: Double)? {
-        openChanges = [run.id]
-        rebuild()
-        // Opening puts the removed words in the text: the run is where it is now.
-        let shown = changes.runs.first { $0.id == run.id } ?? run
-        guard let spot = TextSurface.position(of: shown.range.location, in: textView) else { return nil }
         window?.makeFirstResponder(textView)
-        textView.setSelectedRange(NSRange(location: shown.range.location, length: 0))
+        textView.setSelectedRange(NSRange(location: run.range.location, length: 0))
         return (spot.top, spot.bottom)
     }
 
-    /// After a change was kept: the next run nothing explains opens, from the one kept (at the displayed `location`)
-    /// on, and the one kept closes. With none left they all close.
-    func openNextUnreviewed(after location: Int) -> (top: Double, bottom: Double)? {
-        guard let run = ChangeReview.nextUnreviewed(changes, after: location) else {
-            openChanges = []
-            rebuild()
-            return nil
-        }
-        return open(run)
-    }
-
-    /// Where the run `id` is shown (its first character), or nil when it is not there.
-    func shownLocation(ofChange id: Int) -> Int? {
-        changes.runs.first { $0.id == id }?.range.location
-    }
-
-    /// Puts the lines of the run back as committed, and opens what takes its place.
-    func revertChange(_ id: Int) {
-        guard let document, let run = changes.runs.first(where: { $0.id == id }) else { return }
-        do { try document.writeFile(run.reverting(markdown)) } catch { return }
-        openChanges = [id]
+    /// Writes the file with the lines of the run put back as committed.
+    func revertChange(_ id: Int) -> Bool {
+        guard let document, let run = runs.run(id: id) else { return false }
+        do { try document.writeFile(run.reverting(markdown)) } catch { return false }
         reloadFromDisk()
+        return true
     }
 
-    /// Selects the text of the run, for a comment on it. Returns whether it has any.
-    @discardableResult
-    func selectChange(_ id: Int) -> Bool {
-        guard let run = changes.runs.first(where: { $0.id == id }), run.kind != .deleted, run.range.length > 0 else {
-            return false
-        }
+    func selectWords(ofChange id: Int) -> Bool {
+        guard let run = runs.run(id: id), run.kind != .deleted, run.range.length > 0 else { return false }
         textView.setSelectedRange(run.range)
         return true
     }
 
     /// Tells where the open runs are, for their cards.
     private func reportChanges() {
-        let total = changes.runs.count
-        let open: [ChangeAnchor] = changes.runs.enumerated().compactMap { index, run in
+        let total = runs.runs.count
+        let open: [ChangeAnchor] = runs.runs.enumerated().compactMap { index, run in
             guard openChanges.contains(run.id), let first = TextSurface.position(of: run.range.location, in: textView),
                 let last = TextSurface.position(of: max(run.range.location, run.range.upperBound - 1), in: textView)
             else { return nil }
@@ -363,9 +301,6 @@ final class PreviewView: NSView, AnnotationSurface {
         rebuild()
     }
 
-    /// What the sidecar says about the changes since the last commit: the suggestions accepted in this file, whose text
-    /// explains the runs it is all of, and the marks the reader made on changes (Keep). Set by `AnnotationController`
-    /// from the store.
     var explanations: (accepted: [Annotation], reviewed: [Annotation]) = ([], []) {
         didSet {
             guard explanations.accepted != oldValue.accepted || explanations.reviewed != oldValue.reviewed else {
@@ -380,11 +315,6 @@ final class PreviewView: NSView, AnnotationSurface {
 
     private func anchorExplanations() {
         found = ChangeExplanations(accepted: explanations.accepted, reviewed: explanations.reviewed, in: markdown)
-    }
-
-    /// What to write down to mark the run `id` as reviewed (`PreviewChanges.reviewMark`).
-    func reviewMark(for id: Int) -> TextPlace? {
-        changes.run(id: id).flatMap { PreviewChanges.reviewMark(of: $0, in: markdown) }
     }
 
     private func setMarkdown(_ text: String) {

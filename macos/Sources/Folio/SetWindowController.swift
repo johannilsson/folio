@@ -236,6 +236,8 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
         // Looked at now: its mark goes.
         if marks.removeValue(forKey: id) != nil { sidebar.reload() }
         sidebar.select(id)
+        // First of all, so that neither view compares the new file with the last one's committed text.
+        refreshCommitted()
         // The source shows the file it was opened on until it is told otherwise. It comes first: the
         // annotation UI then hands the new file's annotations to it.
         if mode == .source { scrollHost.source.load(entry.document) }
