@@ -733,9 +733,10 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     }
 
     func textViewDidChangeSelection(_ notification: Notification) {
-        reportSelection()
         // The caret going into a diagram or an image gives its lines back; coming out puts the picture back.
         showPictures()
+        // After the pictures, which move the text: the report says where the selection is, for the Comment button.
+        reportSelection()
     }
 
     private func annotation(hovering index: Int?) -> String? {
@@ -785,11 +786,11 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     }
 
     func select(passage text: String, before: String) -> (top: Double, bottom: Double)? {
-        guard let range = TextSurface.anchorPassage(text: text, before: before, in: textView.string),
-            let spot = TextSurface.position(of: range.location, in: textView)
-        else { return nil }
+        guard let range = TextSurface.anchorPassage(text: text, before: before, in: textView.string) else { return nil }
         window?.makeFirstResponder(textView)
         textView.setSelectedRange(range)
+        // Measured after, as in `select(offset:)`: selecting can fold or unfold a picture.
+        guard let spot = TextSurface.position(of: range.location, in: textView) else { return nil }
         return (spot.top, spot.bottom)
     }
 
