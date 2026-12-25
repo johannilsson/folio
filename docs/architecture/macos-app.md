@@ -79,6 +79,7 @@ See [the native preview](preview.md).
   - `SourcePictures` in FolioKit is the rule: which lines are a picture, when the caret opens one (`opens`; the start of the line after the block is not in it), and how big it is and how much room it needs (`Fit`).
   - The lines stay in the text. `InlineRoom.swapped` gives the first line's fragment the picture's room and the others one point, and `SourceLayoutManager.hidden` leaves their glyphs undrawn, so anchors, the caret and undo still work on the real text. `SourceTextView.drawSwapped` draws the picture; `LineNumberView` shows the block's first number, a "⋮" and its last.
   - Pictures come from `PreviewAsset.load`, as in the preview. A block whose picture is not had (a mistake in the diagram, no PlantUML, a missing file) stays as text. A block being edited is not drawn again with each key: it is asked for when the caret leaves.
+  - Moving the caret can fold or unfold a picture, which moves the text below it. To scroll to where the caret goes, set the selection first and measure after (`SourceEditorView.select(offset:)`).
   - While the pointer is over a picture, a chip at its top right (`‹› mermaid`, `SourceTextView.drawHint`) says it has source behind it; a click anywhere on the picture opens it.
 - It writes the file itself (debounced, `Document.writeFile`).
 - It reloads on outside changes unless there are unsaved edits. Then the save asks whether to keep the typing or the file. Accepting and ticking an open item save first, and do nothing when that save has to ask or fails.

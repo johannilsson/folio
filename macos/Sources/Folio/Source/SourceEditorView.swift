@@ -494,12 +494,7 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     }
 
     func select(change id: Int) -> (top: Double, bottom: Double)? {
-        guard let run = runs.run(id: id), let spot = TextSurface.position(of: run.range.location, in: textView) else {
-            return nil
-        }
-        window?.makeFirstResponder(textView)
-        textView.setSelectedRange(NSRange(location: run.range.location, length: 0))
-        return (spot.top, spot.bottom)
+        runs.run(id: id).flatMap { select(offset: $0.range.location) }
     }
 
     /// Puts the run's lines back as committed, as typing would: one step of the text's own history, so Undo puts the
@@ -802,7 +797,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         flushSave()
     }
 
-    /// Puts the caret at `offset` in the text, and says where that is.
+    /// Puts the caret at `offset` in the text, and says where that is: after the caret is there, because it folds the
+    /// picture it leaves and unfolds the one it goes into, which moves the text.
     func select(offset: Int) -> (top: Double, bottom: Double)? {
         let offset = min(offset, (textView.string as NSString).length)
         window?.makeFirstResponder(textView)
