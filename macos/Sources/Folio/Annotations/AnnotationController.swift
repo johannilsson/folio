@@ -230,6 +230,10 @@ final class AnnotationController {
         refresh()
     }
 
+    /// Closes every change. Called before another file is loaded: which are open is kept by number, so the new file's
+    /// changes with the same numbers would open.
+    func closeChanges() { review.closeAll() }
+
     /// Another file is on screen (a set's sidebar): nothing of the last one carries over.
     func fileChanged(store newStore: AnnotationStore) {
         store.onChange = nil

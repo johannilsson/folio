@@ -294,6 +294,57 @@ extension SelfTest {
         }
         source.flushSave()
         (window.document as? NSDocument)?.close()
+        await setChangeChecks(in: folder, runGit: runGit)
+    }
+
+    /// A set of two files with two changes each, in the repository in `folder`: which changes are open does not carry
+    /// over from one file to the other.
+    private func setChangeChecks(in folder: URL, runGit: ([String]) -> Bool) async {
+        let config = FileManager.default.temporaryDirectory
+            .appendingPathComponent("folio-selftest-config-\(UUID().uuidString)").resolvingSymlinksInPath()
+        dirs.append(config)
+        setenv("FOLIO_CONFIG_DIR", config.path, 1)
+        defer { unsetenv("FOLIO_CONFIG_DIR") }
+        let first = folder.appendingPathComponent("first.md")
+        let second = folder.appendingPathComponent("second.md")
+        func write(_ one: String, _ two: String) -> Bool {
+            [first, second].allSatisfy { file in
+                let text = "# Fruit\n\n\(one)\n\nA line that stays.\n\n\(two)\n"
+                return (try? text.write(to: file, atomically: true, encoding: .utf8)) != nil
+            }
+        }
+        guard write("Apples", "Pears"), runGit(["add", "first.md", "second.md"]),
+            runGit(["commit", "-q", "-m", "fruit"]), write("Plums", "Figs"),
+            (try? Rust.setAdd("changes", files: [first, second])) != nil,
+            let win = app.openSet("changes"), win.sidebar.fileIDs.count == 2
+        else {
+            report("a set of two files with changes opens", false)
+            return
+        }
+        let preview = win.scrollHost.preview
+        let source = win.scrollHost.source
+        let firstID = win.sidebar.fileIDs[0]
+        let secondID = win.sidebar.fileIDs[1]
+        await check("Show All Changes in a set opens the changes of the file on screen") {
+            let found = await self.until { win.currentID == firstID && preview.runs.runs.count == 2 }
+            win.toggleAllChanges(nil)
+            return found && preview.textView.string.contains("Apples") && preview.textView.string.contains("Pears")
+        }
+        win.sidebar.choose(secondID)
+        await check("another file of the set starts with every change closed, in the preview") {
+            let found = await self.until { win.currentID == secondID && preview.runs.runs.count == 2 }
+            return found && !preview.textView.string.contains("Apples") && !preview.textView.string.contains("Pears")
+        }
+        win.setMode(.source)
+        _ = await until { win.sourceOn && source.runs.runs.count == 2 }
+        win.toggleAllChanges(nil)
+        let opened = source.textView.removedBlocks.count == 2
+        win.sidebar.choose(firstID)
+        await check("and in the source") {
+            let found = await self.until { win.currentID == firstID && source.runs.runs.count == 2 }
+            return opened && found && source.textView.removedBlocks.isEmpty && source.textView.removedWords.isEmpty
+        }
+        win.window?.close()
     }
 
     /// Diagrams and images in the source are pictures in place of their lines until the caret goes into them.
