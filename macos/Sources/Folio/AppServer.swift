@@ -150,6 +150,11 @@ enum AppServer {
                 let document = editor.workspace.documents.first(where: isWanted)
             {
                 set.openFile(document.id)
+                // It stays on a file whose typing cannot be saved, and asks about that.
+                guard set.currentID == document.id else {
+                    set.showWindow(nil)
+                    return reply(error: "the file on screen has typing that could not be saved")
+                }
             }
             editor.showWindow(nil)
             if let id { focus(id, in: editor) } else if let passage { focus(passage, in: editor) }

@@ -152,6 +152,8 @@ extension SelfTest {
         win.sidebar.choose(betaID)
         _ = await until { filename() == "beta.md" }
 
+        await unsavedTypingChecks(win, shown: beta, shownID: betaID, otherID: alphaID)
+
         // An agent annotates the second file; its badge appears.
         let annotate = cli(
             [
@@ -270,6 +272,53 @@ extension SelfTest {
             (try? Rust.setLoad("demo")) == nil && self.app.openSetCount == 0
         }
         await check("deleting the set leaves the files") { FileManager.default.fileExists(atPath: alpha.path) }
+    }
+
+    /// Typing that cannot be saved keeps the window on its file, whichever way another one is asked for. The source
+    /// shows `shown`, and does so again at the end.
+    private func unsavedTypingChecks(_ win: SetWindowController, shown: URL, shownID: String, otherID: String) async {
+        let source = win.scrollHost.source
+        let history = win.history
+        func disk() -> String { (try? String(contentsOf: shown, encoding: .utf8)) ?? "" }
+        func stays(with typing: String) -> Bool {
+            win.currentID == shownID && win.window?.subtitle == shown.lastPathComponent
+                && win.sidebar.selectedID == shownID && source.textView.string.hasPrefix(typing)
+                && win.window?.attachedSheet != nil && win.history == history
+        }
+
+        // Another program changes the file before the typing is saved.
+        win.window?.makeFirstResponder(source.textView)
+        source.textView.insertText("KEPT-TYPING", replacementRange: NSRange(location: 0, length: 0))
+        try? (disk() + "\nChanged by another program.\n").write(to: shown, atomically: false, encoding: .utf8)
+        win.sidebar.choose(otherID)
+        await check("picking another file stays on the one whose typing conflicts with a change on disk, and asks") {
+            stays(with: "KEPT-TYPING")
+        }
+        win.goBack(nil)
+        await check("Back stays on the file too, and so does the history") { stays(with: "KEPT-TYPING") }
+        pressSheetButton("Keep Mine", in: win)
+        await check("Keep Mine writes the typing to its file") {
+            await self.until { disk().hasPrefix("KEPT-TYPING") && win.window?.attachedSheet == nil }
+        }
+
+        // The file cannot be written.
+        try? FileManager.default.setAttributes([.posixPermissions: 0o444], ofItemAtPath: shown.path)
+        source.textView.insertText("UNWRITTEN", replacementRange: NSRange(location: 0, length: 0))
+        var wentOn = false
+        win.sidebar.choose(otherID)
+        win.openFile(otherID) { wentOn = true }
+        await check("picking another file stays on the one whose save fails, and shows the error") {
+            stays(with: "UNWRITTEN") && !wentOn && !disk().contains("UNWRITTEN")
+        }
+        if let sheet = win.window?.attachedSheet { win.window?.endSheet(sheet) }
+        try? FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: shown.path)
+        win.sidebar.choose(otherID)
+        await check("once it can be saved, the other file is shown and the typing is on disk") {
+            await self.until { win.currentID == otherID && win.sidebar.selectedID == otherID }
+                && disk().hasPrefix("UNWRITTEN") && !source.textView.string.contains("UNWRITTEN")
+        }
+        win.sidebar.choose(shownID)
+        _ = await until { win.currentID == shownID }
     }
 
     /// Which changes are open is kept by number, so another file of the set must not open its own changes of the same

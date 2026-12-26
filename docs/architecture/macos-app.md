@@ -82,7 +82,7 @@ See [the native preview](preview.md).
   - Moving the caret can fold or unfold a picture, which moves the text below it. To scroll to where the caret goes, set the selection first and measure after (`SourceEditorView.select(offset:)`).
   - While the pointer is over a picture, a chip at its top right (`‹› mermaid`, `SourceTextView.drawHint`) says it has source behind it; a click anywhere on the picture opens it.
 - It writes the file itself (debounced, `Document.writeFile`).
-- It reloads on outside changes unless there are unsaved edits. Then the save asks whether to keep the typing or the file. Accepting and ticking an open item save first, and do nothing when that save has to ask or fails.
+- It reloads on outside changes unless there are unsaved edits. Then the save asks whether to keep the typing or the file. Accepting and ticking an open item save first, and do nothing when that save has to ask or fails. A set window that is asked for another file does the same: it stays on the file with the typing in it (`SetWindowController.openFile`), unless that file is no longer in the set.
 - It anchors with `Rust.anchor(raw: true)` against its own text.
 - ⌘-click on a link follows it as a click in the preview would (`FolioWindowController.follow(source:)`). `SourceLinks` in FolioKit finds the link under the character: `[text](target)`, `[[page]]`, a web address. While ⌘ is held, the pointer is a hand over a link (`SourceTextView.mouseMoved`, `flagsChanged`).
 
