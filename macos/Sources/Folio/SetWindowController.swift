@@ -594,7 +594,7 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
                 case .passage(let words, let before):
                     let markdown = text ?? ((try? current.document.readFile()) ?? "")
                     text = markdown
-                    let ranges = placed ?? TextSurface.anchor(currentStore.pending, in: markdown)
+                    let ranges = placed ?? TextSurface.anchor(currentStore.pending, in: markdown).mapValues(\.range)
                     placed = ranges
                     guard let passage = TextSurface.anchorPassage(text: words, before: before, in: markdown) else {
                         continue

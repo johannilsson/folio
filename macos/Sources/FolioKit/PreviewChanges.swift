@@ -282,14 +282,11 @@ public struct PreviewChanges: Equatable {
             return TextPlace(contextBefore: found.contextBefore, target: found.target)
         }
         // Text taken out: the words just before the gap are all there is to find it by.
-        let start = max(0, run.source.location - 120)
-        guard run.source.location > start,
-            let before = try? Rust.renderedSelection(
-                doc: markdown,
-                range: NSRange(location: start, length: run.source.location - start)
-            )
-        else { return nil }
-        return TextPlace(contextBefore: String((before.contextBefore + before.target).suffix(30)), target: nil)
+        let gap = NSRange(location: run.source.location, length: 0)
+        guard let point = try? Rust.renderedSelection(doc: markdown, range: gap), !point.contextBefore.isEmpty else {
+            return nil
+        }
+        return TextPlace(contextBefore: point.contextBefore, target: nil)
     }
 
     /// The next (or previous) run to look at after the run `id`, round the ends; with no `id`, after (or before) the
@@ -348,6 +345,13 @@ public struct TextPlace: Equatable {
     public let contextBefore: String
     /// The words themselves; nil for a point, where words were taken out.
     public let target: String?
+
+    /// Whether a mark of a change as reviewed with these words, found at `place`, is on the text it was made on. One
+    /// that fits several places may be on another copy, unless it was made at the start of the file: only there does
+    /// it have less than the usual 30 characters before it, and the first place is the one.
+    public func marks(_ place: Rust.Place) -> Bool {
+        !place.isAmbiguous || contextBefore.unicodeScalars.count < 30
+    }
 }
 
 extension Annotation {

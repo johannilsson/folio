@@ -6,7 +6,7 @@
 //! turned on Allow MCP Clients in the app (`allowed`): a client that was set up before still starts the
 //! server, but every tool answers that access is off.
 
-use crate::commands::annotate::{parse_kind, validate};
+use crate::commands::annotate::{parse_kind, validate, MORE_CONTEXT};
 use crate::commands::link::Form;
 use crate::commands::open::Subject;
 use crate::commands::{self, Run};
@@ -211,7 +211,8 @@ fn tools() -> Vec<Value> {
         tool(
             "list_annotations",
             "The annotations on a markdown file, with their replies. Each pending one says whether it still \
-             `anchored` in the text. Resolved (accepted, rejected or dismissed) ones are left out unless asked for.",
+             `anchored` in the text, and whether it is `ambiguous`: it fits more than one place, so a \
+             suggestion cannot be accepted. Resolved (accepted, rejected or dismissed) ones are left out unless asked for.",
             Effect::Reads,
             &json!({ "file": file, "include_resolved": { "type": "boolean", "description": "Also list resolved annotations." } }),
             &["file"],
@@ -239,7 +240,8 @@ fn tools() -> Vec<Value> {
              (target), `comment` (comment; with a target to attach it to a passage, without one to attach it after \
              context_before). `context_before` is the 30 to 60 characters of plain text just before the target and \
              `target` is the exact text, both as `render` shows them: no markdown syntax. All annotations are checked \
-             against the document first; if any does not anchor, none is written and the error says which.",
+             against the document first; if any does not anchor, or fits more than one place, none is written and the error \
+             says which. For text that repeats, start `context_before` earlier.",
             Effect::Changes,
             &json!({
                 "file": file,
@@ -277,7 +279,8 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "verify",
-            "Check that every pending annotation of a markdown file still anchors in the text. Run it after annotating, \
+            "Check that every pending annotation of a markdown file still anchors in the text, and in only one \
+             place (`ambiguous` lists those that do not). Run it after annotating, \
              and after the document has changed.",
             Effect::Reads,
             &json!({ "file": file }),
@@ -392,8 +395,8 @@ fn tools() -> Vec<Value> {
         tool(
             "current_selection",
             "The text the person has selected in the front Folio window, as rendered text with the `context_before` \
-             that `annotate` takes (pass them as `target` and `context_before`), and whether it anchors. Use it for \
-             requests like \"this passage\" or \"comment on this\".",
+             that `annotate` takes (pass them as `target` and `context_before`), and whether it anchors, \
+             or is `ambiguous`. Use it for requests like \"this passage\" or \"comment on this\".",
             Effect::Reads,
             &json!({}),
             &[],
@@ -563,7 +566,9 @@ fn list_annotations(args: &Value) -> Result<Value, String> {
         .map(|a| {
             let mut value = annotation_json(a);
             if !a.resolved {
-                value["anchored"] = json!(a.anchor(&content).is_some());
+                let place = a.anchor(&content);
+                value["anchored"] = json!(place.is_some());
+                value["ambiguous"] = json!(place.is_some_and(|place| !place.unique));
             }
             value
         })
@@ -605,7 +610,8 @@ fn annotate(args: &Value) -> Result<Value, String> {
     Ok(json!({ "sidecar": folio, "added": added }))
 }
 
-/// Adds the annotation `item` describes to `sidecar`. It is an error when it does not anchor in `content`.
+/// Adds the annotation `item` describes to `sidecar`. It is an error when it does not anchor in
+/// `content`, or fits more than one place there.
 fn add_annotation<'a>(sidecar: &'a mut Sidecar, item: &Value, author: &str, content: &str) -> Result<&'a Annotation, String> {
     let text = |key| Ok::<_, String>(text_arg(item, key)?.map(str::to_string));
     let new = NewAnnotation {
@@ -619,12 +625,13 @@ fn add_annotation<'a>(sidecar: &'a mut Sidecar, item: &Value, author: &str, cont
     };
     validate(&new).map_err(|e| e.to_string().replace("--", ""))?;
     let annotation = sidecar.add(new);
-    if annotation.anchor(content).is_none() {
-        return Err("does not anchor: `context_before` + `target` is not in the document's text. \
-                    Copy both from `render`, without markdown syntax"
-            .to_string());
+    match annotation.anchor(content) {
+        None => Err("does not anchor: `context_before` + `target` is not in the document's text. \
+                     Copy both from `render`, without markdown syntax"
+            .to_string()),
+        Some(place) if !place.unique => Err(format!("ambiguous: {MORE_CONTEXT}")),
+        Some(_) => Ok(annotation),
     }
-    Ok(annotation)
 }
 
 fn reply(args: &Value) -> Result<Value, String> {
@@ -650,8 +657,12 @@ fn verify(args: &Value) -> Result<Value, String> {
     let content = read(&file)?;
     let folio = crate::location::folio_path(&file);
     let sidecar = load_sidecar(&folio)?;
-    let unanchored: Vec<&str> = sidecar.unanchored(&content).iter().map(|a| a.id.as_str()).collect();
-    Ok(json!({ "valid": unanchored.is_empty(), "pending": sidecar.pending().count(), "unanchored": unanchored, "sidecar": folio }))
+    let ids = |found: Vec<&Annotation>| found.iter().map(|a| a.id.clone()).collect::<Vec<_>>();
+    let (unanchored, ambiguous) = (ids(sidecar.unanchored(&content)), ids(sidecar.ambiguous(&content)));
+    Ok(json!({
+        "valid": unanchored.is_empty() && ambiguous.is_empty(), "pending": sidecar.pending().count(),
+        "unanchored": unanchored, "ambiguous": ambiguous, "sidecar": folio,
+    }))
 }
 
 // MARK: sets
@@ -796,13 +807,12 @@ fn current_selection(app: &dyn App) -> Result<Value, String> {
         return Ok(Value::String(format!("No text is selected in {file}.")));
     };
     let mut selection = selection.clone();
-    let anchored = match (selection["text"].as_str(), selection["context_before"].as_str()) {
-        (Some(text), Some(before)) if selection["truncated"] != true => {
-            anchor_raw_chars(&read(Path::new(file))?, before, Some(text)).is_some()
-        }
-        _ => false,
+    let place = match (selection["text"].as_str(), selection["context_before"].as_str()) {
+        (Some(text), Some(before)) if selection["truncated"] != true => anchor_raw_chars(&read(Path::new(file))?, before, Some(text)),
+        _ => None,
     };
-    selection["anchored"] = json!(anchored);
+    selection["anchored"] = json!(place.is_some());
+    selection["ambiguous"] = json!(place.is_some_and(|place| !place.unique));
     Ok(json!({ "file": file, "sidecar": window["sidecar"], "selection": selection }))
 }
 
@@ -1478,6 +1488,24 @@ mod tests {
         assert_eq!(checked["unanchored"], json!([pending[0]["id"]]));
         std::fs::write(&file, DOC).unwrap();
         assert_eq!(ok(&NoApp, "verify", json!({ "file": file }))["valid"], true);
+    }
+
+    #[test]
+    fn text_that_repeats_needs_enough_context_to_tell_the_copies_apart() {
+        let file = document("ambiguous", "One: the quick fox.\n");
+        let delete =
+            |before: &str| json!({ "file": file, "annotations": [{ "kind": "delete", "context_before": before, "target": "quick " }] });
+        ok(&NoApp, "annotate", delete("the "));
+        // The sentence is copied underneath it.
+        std::fs::write(&file, "One: the quick fox.\n\nTwo: the quick fox.\n").unwrap();
+        let listed = ok(&NoApp, "list_annotations", json!({ "file": file }))["annotations"][0].clone();
+        assert_eq!((&listed["anchored"], &listed["ambiguous"]), (&json!(true), &json!(true)));
+        let checked = ok(&NoApp, "verify", json!({ "file": file }));
+        assert_eq!((&checked["valid"], &checked["ambiguous"]), (&json!(false), &json!([listed["id"]])));
+        assert_eq!(checked["unanchored"], json!([]));
+
+        assert!(err(&NoApp, "annotate", delete("the ")).contains("annotations[0]: ambiguous"));
+        ok(&NoApp, "annotate", delete("Two: the "));
     }
 
     #[test]

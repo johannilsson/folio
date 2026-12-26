@@ -113,5 +113,18 @@ import Testing
         let accepted = try Rust.accept(doc: "The old words.\n", sidecarJSON: sidecar, id: "a")
         #expect(accepted.doc == "The new words.\n")
         #expect(try Sidecar.parse(accepted.sidecar).pending.isEmpty)
+        // With the words there twice, nothing says which are meant.
+        #expect(throws: RustError.self) {
+            try Rust.accept(doc: "The old words.\n\nThe old words.\n", sidecarJSON: sidecar, id: "a")
+        }
+    }
+
+    @Test func anAnchorSaysWhenItFitsSeveralPlaces() throws {
+        let anchor = Rust.Anchor(id: "a", contextBefore: "The ", target: "old")
+        let once = try Rust.anchor([anchor], in: "The old words.\n")["a"]
+        #expect(once == Rust.Place(range: NSRange(location: 4, length: 3), isAmbiguous: false))
+        let twice = try Rust.anchor([anchor], in: "The old words.\n\nThe old words.\n")["a"]
+        #expect(twice == Rust.Place(range: NSRange(location: 4, length: 3), isAmbiguous: true))
+        #expect(try Rust.anchor([anchor], in: "Something else.\n").isEmpty)
     }
 }

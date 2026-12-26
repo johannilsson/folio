@@ -11,6 +11,8 @@ struct AnchorRect: Equatable {
     var left: Double
     /// The row its text ends in, which its card goes under when the cards are inline.
     var row: CardLayout.Row?
+    /// Its words are in the text more than once, and this is the first place.
+    var isAmbiguous: Bool
 }
 
 /// The text the reader has selected, and the words an annotation on it is anchored by.

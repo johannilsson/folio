@@ -127,7 +127,7 @@ Proposes substituting one phrase for another. Both `target` and `replacement` ar
 }
 ```
 
-**Accept:** finds `context_before + target` in the source, replaces `target` with `replacement`. Without a `replacement` it is refused.
+**Accept:** finds `context_before + target` in the source, replaces `target` with `replacement`. Without a `replacement`, or when it fits [more than one place](#more-than-one-place), it is refused.
 **Reject:** no source change. Entry marked `resolved: true, resolved_as: "rejected"`.
 
 ---
@@ -145,7 +145,7 @@ Proposes removing text entirely. `target` is required. `replacement` is null.
 }
 ```
 
-**Accept:** finds and removes `target` from the source.
+**Accept:** finds and removes `target` from the source. Refused when it fits [more than one place](#more-than-one-place).
 **Reject:** no source change.
 
 ---
@@ -164,7 +164,7 @@ Proposes inserting new text after a context anchor. `target` is null. `replaceme
 }
 ```
 
-**Accept:** finds `context_before` in the source, inserts `replacement` immediately after it. Without a `replacement` it is refused.
+**Accept:** finds `context_before` in the source, inserts `replacement` immediately after it. Without a `replacement`, or when it fits [more than one place](#more-than-one-place), it is refused.
 **Reject:** no source change.
 
 ---
@@ -223,6 +223,7 @@ The reader looked at a change in the file since its last commit (the app compare
 
 - `target` is the rendered text of the changed lines, like any target. It is absent for a change that only took text out: the mark is then the point after `context_before`.
 - A mark belongs to the text it was made on. It is anchored like any annotation, so it follows edits above it, and once its text is changed again it is no longer found, so that change is unreviewed again. Nothing removes it then.
+- A mark that fits [more than one place](#more-than-one-place) does not count, as it may be on another copy. The exception is one with fewer than 30 characters of context: the app writes that only at the start of the file, so it is on the first place.
 - It is a note about what the reader saw, not a change to apply: `folio accept` and `folio reject` do not touch it, and `folio changes` leaves it out, so an agent's feed does not fill with the reader's marks.
 - Taking the mark off (Unreview, or Undo) deletes the entry.
 - Compatibility: a Folio from before this kind existed does not know it and cannot read a sidecar that has one. The CLI and the app read the whole file or fail, so update them together.
@@ -241,11 +242,27 @@ Annotations are anchored to their position in the source using `context_before` 
 4. If not found with exact concat, a single space is tried between `context_before` and `target`.
 5. If still not found, the annotation is shown as unresolvable in the UI (the source has diverged).
 
+### More than one place
+
+An annotation is **ambiguous** when `context_before + target` fits more than one place. Nothing in the sidecar then says which is meant, so it is shown at the first and never applied:
+
+- Accepting it is refused when that would change the source (`replace`, `delete`, `insert`), and nothing is written.
+- `folio annotate` and the MCP `annotate` refuse to add it. `folio check` and `verify` list it as `ambiguous`, apart from those that are not found, and call the sidecar invalid. `folio review --json --positions` and `list_annotations` give `ambiguous` with each annotation.
+- In the app its card stays at the first place and says "Fits several places", with Accept disabled for a suggestion.
+- A link to an ambiguous passage opens the first place; `folio link` refuses to write one.
+
+What counts as a place:
+
+- Copies in the raw markdown and in the rendered text both count: `the limit` also fits `the **limit**`. Only a `context_before` or `target` that has markdown syntax itself is matched as written.
+- Case is ignored, so copies that differ only in case are two places.
+- Without any text to search for (an empty `context_before` and no `target`), the place is the start of the document.
+
 **Guidelines for producers:**
 
 - `context_before` should be at least 20 characters and end at a natural word boundary.
 - Avoid using the very start or end of the document as context — there is nothing before or after to disambiguate.
-- If `target` appears multiple times in the document, extend `context_before` until the combination is unique.
+- If `target` appears multiple times in the document, extend `context_before` until the combination is unique. Near the start of the document, where there is no more text before it, take a longer `target`.
+- The app stores 30 characters of context for a selection, or as many more as it takes to be unique. At the start of the document it may not get there; the annotation is then ambiguous.
 
 ---
 

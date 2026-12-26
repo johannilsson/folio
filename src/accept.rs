@@ -18,7 +18,7 @@ pub struct Splice {
 ///
 /// # Errors
 ///
-/// When an annotation does not anchor in `doc`, one that needs a `replacement` has none, or two of the edits overlap.
+/// When an annotation does not anchor in `doc`, an edit fits more than one place in it, one that needs a `replacement` has none, or two of the edits overlap.
 pub fn compute_ops(doc: &str, sidecar: &Sidecar, indices: &[usize]) -> Result<Vec<Splice>, String> {
     // A file with Windows line endings keeps them: line breaks in a replacement are written as "\r\n".
     let crlf = doc.contains("\r\n");
@@ -26,10 +26,11 @@ pub fn compute_ops(doc: &str, sidecar: &Sidecar, indices: &[usize]) -> Result<Ve
     let mut ids = Vec::new();
     for &index in indices {
         let ann = &sidecar.annotations[index];
-        let (start, end) = ann.anchor(doc).ok_or_else(|| {
+        let place = ann.anchor(doc).ok_or_else(|| {
             let target = ann.target.as_deref().unwrap_or("(none)");
             format!("anchoring failed for {} ({}): could not find {:?} + {:?}", ann.id, ann.kind, ann.context_before, target)
         })?;
+        let (start, end) = place.range;
         // The sidecar may be written by hand: without a replacement, a replace would take its target out unasked.
         let replacement = || ann.replacement.as_deref().ok_or_else(|| format!("{} ({}) has no `replacement`", ann.id, ann.kind));
         let (range, text) = match ann.kind {
@@ -38,6 +39,9 @@ pub fn compute_ops(doc: &str, sidecar: &Sidecar, indices: &[usize]) -> Result<Ve
             AnnotationKind::Insert => (start..start, replacement()?),
             AnnotationKind::Comment | AnnotationKind::Highlight | AnnotationKind::Reviewed => continue,
         };
+        if !place.unique {
+            return Err(format!("{} ({}) is ambiguous: it fits more than one place in the text", ann.id, ann.kind));
+        }
         let text = if crlf { text.replace("\r\n", "\n").replace('\n', "\r\n") } else { text.to_string() };
         ops.push(Splice { range, text });
         ids.push(&ann.id);
@@ -131,6 +135,22 @@ mod tests {
         let s = sidecar(vec![ann("gone", AnnotationKind::Delete, "nowhere ", Some("missing"), None)]);
         let err = compute_ops("some text", &s, &[0]).unwrap_err();
         assert!(err.contains("gone"), "{err}");
+    }
+
+    #[test]
+    fn an_annotation_that_fits_two_places_is_refused() {
+        let doc = "## Replace\n\nIt is refused without one.\n\n**Reject:** no change.\n\n\
+                   ## Insert\n\nIt is refused without one.\n\n**Reject:** no change.\n";
+        let replace = |ctx| sidecar(vec![ann("r", AnnotationKind::Replace, ctx, Some("no change."), Some("none."))]);
+        let err = compute_ops(doc, &replace("It is refused without one.Reject: "), &[0]).unwrap_err();
+        assert!(err.contains("r (replace) is ambiguous"), "{err}");
+        // With the heading before it, only the second one is left.
+        let ops = compute_ops(doc, &replace("InsertIt is refused without one.Reject: "), &[0]).unwrap();
+        assert_eq!(ops[0].range.start, doc.rfind("no change.").unwrap());
+        assert!(compute_ops(doc, &sidecar(vec![ann("i", AnnotationKind::Insert, "without one.", None, Some("!"))]), &[0]).is_err());
+        // A comment changes nothing, wherever it is.
+        let comment = sidecar(vec![ann("c", AnnotationKind::Comment, "without one.", None, None)]);
+        assert_eq!(compute_ops(doc, &comment, &[0]).unwrap(), []);
     }
 
     #[test]

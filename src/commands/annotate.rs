@@ -4,19 +4,25 @@ use crate::file;
 use crate::sidecar::{AnnotationKind, AnnotationSource, NewAnnotation, Sidecar};
 use std::path::Path;
 
+/// What to do about a new annotation that fits more than one place.
+pub(crate) const MORE_CONTEXT: &str = "context_before + target is there more than once. Start context_before earlier, or \
+                                       near the start of the document, take a longer target";
+
 /// Adds an annotation to the sidecar of `file`, once it is known to anchor there, and prints its id.
 ///
 /// # Errors
 ///
-/// When a field the kind needs is missing, the annotation does not anchor, or a file cannot be read or written.
+/// When a field the kind needs is missing, the annotation does not anchor or is ambiguous, or a file cannot be read or written.
 pub fn run(file: &Path, new: NewAnnotation) -> anyhow::Result<()> {
     validate(&new)?;
     let folio_path = crate::location::folio_path(file);
     let mut sidecar = Sidecar::load_or_empty(&folio_path)?;
     let content = file::read(file)?;
     let annotation = sidecar.add(new);
-    if annotation.anchor(&content).is_none() {
-        anyhow::bail!("annotation cannot be anchored: context_before + target not found in {}", file.display());
+    match annotation.anchor(&content) {
+        None => anyhow::bail!("annotation cannot be anchored: context_before + target not found in {}", file.display()),
+        Some(place) if !place.unique => anyhow::bail!("annotation is ambiguous in {}: {MORE_CONTEXT}", file.display()),
+        Some(_) => {}
     }
     let id = annotation.id.clone();
     sidecar.save(&folio_path)?;

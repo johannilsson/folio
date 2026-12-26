@@ -31,6 +31,11 @@ offsets, so it survives edits around it. The anchoring text is the rendered text
 separator between blocks, so an agent can copy from what it reads
 ([anchoring](architecture/annotation-ui.md#anchoring)).
 
+Text that fits more than one place is never edited on a guess: accepting took the first copy once, changed
+the wrong section and reported success. The annotation is still shown, at the first place and marked, as
+hiding it would lose what someone wrote
+([more than one place](reference/sidecar-format.md#more-than-one-place)).
+
 ## No browser or server mode
 
 Folio is a native macOS app with a CLI. The only web view is a hidden page that draws diagrams

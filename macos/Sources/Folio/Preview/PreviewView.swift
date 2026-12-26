@@ -51,7 +51,7 @@ final class PreviewView: NSView, AnnotationSurface {
     private var ghosts: [String] = []
     private var pending: [Annotation] = []
     /// Where each pending annotation is in the file (UTF-16), and in the text on screen.
-    private var sourceRanges: [String: NSRange] = [:]
+    private var places: [String: Rust.Place] = [:]
     private(set) var ranges: [String: NSRange] = [:]
     private var ghostRanges: [String: NSRange] = [:]
     private var pendingRange: (from: Int, to: Int)?
@@ -607,10 +607,10 @@ final class PreviewView: NSView, AnnotationSurface {
     /// Anchors the pending annotations in the file, puts the preview of suggestions into the text,
     /// and draws the marks. The text itself is only touched when a suggestion's preview changed.
     private func rebuild() {
-        sourceRanges = TextSurface.anchor(pending, in: markdown)
+        places = TextSurface.anchor(pending, in: markdown)
         var inserts: [Ghost] = []
         for annotation in pending {
-            guard let range = sourceRanges[annotation.id], let replacement = annotation.replacement,
+            guard let range = places[annotation.id]?.range, let replacement = annotation.replacement,
                 !replacement.isEmpty
             else { continue }
             // The words a suggestion would put in: in the green of an addition, slightly heavier than the text, with no
@@ -697,7 +697,7 @@ final class PreviewView: NSView, AnnotationSurface {
         startOpening()
         ranges = [:]
         for annotation in pending {
-            guard let range = sourceRanges[annotation.id] else { continue }
+            guard let range = places[annotation.id]?.range else { continue }
             if range.length == 0 {
                 // A point (an insertion): where its preview starts.
                 if let at = ghostRanges[annotation.id]?.location
@@ -851,11 +851,12 @@ final class PreviewView: NSView, AnnotationSurface {
             let last = max(range.location, max(range.upperBound, ghostRanges[annotation.id]?.upperBound ?? 0) - 1)
             return AnchorRect(
                 id: annotation.id,
-                from: sourceRanges[annotation.id]?.location ?? range.location,
+                from: places[annotation.id]?.range.location ?? range.location,
                 top: spot.top,
                 bottom: spot.bottom,
                 left: spot.left,
-                row: row(display: last)
+                row: row(display: last),
+                isAmbiguous: places[annotation.id]?.isAmbiguous == true
             )
         }
         onAnchors?(anchors)

@@ -6,7 +6,8 @@ import FolioKit
 /// anchored (libfolio), by the preview and by the source alike, so both give a change the same state.
 @MainActor
 struct ChangeExplanations {
-    /// Each accepted suggestion with where its text is in the file now, in the order `PreviewChanges.Run.state` counts.
+    /// Each accepted suggestion with where its text is in the file now, in the order `PreviewChanges.Run.state` counts. One
+    /// whose text fits several places is left out: it may not be what changed there.
     private(set) var accepted: [(annotation: Annotation, range: NSRange)] = []
     /// Each mark with where its text is, or for text taken out, the point.
     private(set) var reviewed: [(annotation: Annotation, range: NSRange)] = []
@@ -25,12 +26,18 @@ struct ChangeExplanations {
         }
         if !edits.isEmpty {
             let found = TextSurface.anchor(edits, in: markdown)
-            accepted = edits.compactMap { edit in found[edit.id].map { (edit, $0) } }
+            accepted = edits.compactMap { edit in
+                guard let place = found[edit.id], !place.isAmbiguous else { return nil }
+                return (edit, place.range)
+            }
         }
         let marks = marks.filter { $0.reviewMark != nil }
         if !marks.isEmpty {
             let found = TextSurface.anchor(marks, in: markdown)
-            reviewed = marks.compactMap { mark in found[mark.id].map { (mark, $0) } }
+            reviewed = marks.compactMap { mark in
+                guard let place = found[mark.id], mark.reviewMark?.marks(place) == true else { return nil }
+                return (mark, place.range)
+            }
         }
     }
 

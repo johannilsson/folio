@@ -12,18 +12,18 @@ enum TextSurface {
     /// pictures use.
     static let column: CGFloat = 760
 
-    /// Where each annotation is in the markdown `text`, as UTF-16 ranges, found with the same matcher the CLI uses.
-    static func anchor(_ pending: [Annotation], in text: String) -> [String: NSRange] {
+    /// Where each annotation is in the markdown `text`, found with the same matcher the CLI uses.
+    static func anchor(_ pending: [Annotation], in text: String) -> [String: Rust.Place] {
         guard !pending.isEmpty else { return [:] }
         let anchors = pending.map { Rust.Anchor(id: $0.id, contextBefore: $0.contextBefore, target: $0.target) }
         return (try? Rust.anchor(anchors, in: text)) ?? [:]
     }
 
     /// Where a passage is in the markdown `text`, found the way an annotation's target is: `before` is the
-    /// rendered words just ahead of it, for a passage that appears more than once.
+    /// rendered words just ahead of it, for a passage that appears more than once. The first one that fits.
     static func anchorPassage(text target: String, before: String, in text: String) -> NSRange? {
         let passage = Rust.Anchor(id: "passage", contextBefore: before, target: target)
-        return (try? Rust.anchor([passage], in: text))?[passage.id]
+        return (try? Rust.anchor([passage], in: text))?[passage.id]?.range
     }
 
     /// Draws each annotation over its text without touching the text: temporary attributes. `ranges` are

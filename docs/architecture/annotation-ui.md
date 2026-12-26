@@ -79,11 +79,12 @@ The preview and the source anchor with `Rust.anchor(raw: true)` against the mark
 - The anchoring text is flat: block boundaries are invisible, with **no separator** between blocks.
 - So `context_before` is plain rendered text (not markdown syntax), and it never has a newline for a block break.
 - Annotations written by agents must use rendered text too.
+- An annotation that fits [more than one place](../reference/sidecar-format.md#more-than-one-place) is given at the first, marked `isAmbiguous` (`Rust.Place`, `AnchorRect`). `AnnotationPlacement` in FolioKit says what its card shows and whether it can be accepted.
 
 ## How the cards behave
 
 - **Pane layout.** The cards sit beside the text and scroll with it: the window's scroll view scrolls the text and the pane together ([scrolling](macos-app.md#scrolling)). When open, the pane takes 304 points of the width (280 plus a 24 margin), and the text reflows.
-- **Card positioning.** A card sits at its anchor's top minus 4, in document order. It is pushed down 6 points when it would overlap the one above (real heights, measured). An annotation not found in the document is parked after the text, dimmed, with "Not found in document".
+- **Card positioning.** A card sits at its anchor's top minus 4, in document order. It is pushed down 6 points when it would overlap the one above (real heights, measured). An annotation not found in the document is parked after the text, dimmed, with "Not found in document". One that fits several places stays at the first, with "Fits several places".
 - **Focus.** Clicking annotated text (or ⌃J/⌃K) focuses an annotation: its card gets the accent border and its reply field. Clicking plain text clears it.
 - **Open card.** When the comments pane is closed, the focused annotation's full card is shown next to the text.
   - It flips above the anchor near the bottom of the visible area.
