@@ -467,17 +467,34 @@ pub fn rendered_selection(doc: &str, from: usize, to: usize) -> Option<RenderedS
 
 /// Markdown without its markers, and where in the markdown each character came from.
 #[derive(Default)]
-struct Stripped {
-    text: String,
+pub(crate) struct Stripped {
+    pub(crate) text: String,
     /// One for each character of `text`.
-    sources: Vec<Source>,
+    pub(crate) sources: Vec<Source>,
+    /// The inline formatting that was taken out.
+    pub(crate) markup: Vec<Markup>,
+}
+
+/// The markers around formatted text or a link, in bytes of the markdown. They are on one line.
+#[derive(Clone)]
+pub(crate) struct Markup {
+    pub(crate) open: Range<usize>,
+    pub(crate) close: Range<usize>,
+}
+
+impl Markup {
+    /// The same markers with `offset` text before them.
+    fn shifted(&self, offset: usize) -> Self {
+        let shift = |range: &Range<usize>| range.start + offset..range.end + offset;
+        Self { open: shift(&self.open), close: shift(&self.close) }
+    }
 }
 
 /// The bytes a rendered character was written as: its own, or those of the HTML entity it decodes.
 #[derive(Clone, Copy)]
-struct Source {
-    start: usize,
-    len: usize,
+pub(crate) struct Source {
+    pub(crate) start: usize,
+    pub(crate) len: usize,
 }
 
 impl Stripped {
@@ -498,20 +515,21 @@ impl Stripped {
         let inner = strip_from(&doc[bytes.clone()], Position::MidLine);
         self.text.push_str(&inner.text);
         self.sources.extend(inner.sources.iter().map(|source| Source { start: bytes.start + source.start, len: source.len }));
+        self.markup.extend(inner.markup.iter().map(|markup| markup.shifted(bytes.start)));
     }
 
     /// The first character from the byte `at` in the markdown on.
-    fn index_at(&self, at: usize) -> usize {
+    pub(crate) fn index_at(&self, at: usize) -> usize {
         self.sources.partition_point(|source| source.start < at)
     }
 
     /// Where the character at `index` starts in the markdown; past the last one, where that ends.
-    fn source_start(&self, index: usize) -> usize {
+    pub(crate) fn source_start(&self, index: usize) -> usize {
         self.sources.get(index).map_or_else(|| self.source_end(index), |source| source.start)
     }
 
     /// Where the characters before `index` end in the markdown.
-    fn source_end(&self, index: usize) -> usize {
+    pub(crate) fn source_end(&self, index: usize) -> usize {
         index.checked_sub(1).map_or(0, |last| self.sources[last].start + self.sources[last].len)
     }
 }
@@ -519,7 +537,7 @@ impl Stripped {
 /// Strip inline and block-level markdown markers from `doc`.
 ///
 /// Block boundaries (newlines) are dropped; text is concatenated with no separator.
-fn strip_markdown(doc: &str) -> Stripped {
+pub(crate) fn strip_markdown(doc: &str) -> Stripped {
     if !doc.contains("\r\n") {
         return strip_from(doc, Position::LineStart);
     }
@@ -530,6 +548,9 @@ fn strip_markdown(doc: &str) -> Stripped {
     let mut stripped = strip_from(&doc.replace("\r\n", "\n"), Position::LineStart);
     for source in &mut stripped.sources {
         source.start += removed.partition_point(|&r| r <= source.start);
+    }
+    for markup in &mut stripped.markup {
+        *markup = markup.shifted(removed.partition_point(|&r| r <= markup.open.start));
     }
     stripped
 }
@@ -702,6 +723,7 @@ fn strip_from(doc: &str, position: Position) -> Stripped {
         if ch == '`' {
             let content = skip_while(&chars, i, |c| c == '`');
             if let Some(close) = closing_run(&chars, content, '`', content - i) {
+                out.markup.push(Markup { open: bytes(i..content), close: bytes(close.clone()) });
                 out.push_literal(&chars[content..close.start]);
                 i = close.end;
             } else {
@@ -721,6 +743,7 @@ fn strip_from(doc: &str, position: Position) -> Stripped {
                 out.push_literal(&chars[i..content]);
                 i = content;
             } else if let Some(close) = closing_run(&chars, content, ch, len) {
+                out.markup.push(Markup { open: bytes(i..content), close: bytes(close.clone()) });
                 out.push_inline(doc, bytes(content..close.start));
                 i = close.end;
             } else {
@@ -737,6 +760,7 @@ fn strip_from(doc: &str, position: Position) -> Stripped {
             let end = line_end(&chars, content);
             let close = (content..end).find(|&at| chars[at].1 == '~' && char_at(&chars, at + 1) == Some('~'));
             if let Some(close) = close {
+                out.markup.push(Markup { open: bytes(i..content), close: bytes(close..close + 2) });
                 out.push_inline(doc, bytes(content..close));
                 i = close + 2;
             } else {
@@ -755,6 +779,9 @@ fn strip_from(doc: &str, position: Position) -> Stripped {
         // --- Markdown link: [text](url) → emit only the link text ---
         if ch == '[' {
             if let Some(link) = link_at(&chars, i) {
+                let image = i > 0 && chars[i - 1].1 == '!';
+                let open = i - usize::from(image)..link.text.start;
+                out.markup.push(Markup { open: bytes(open), close: bytes(link.text.end..link.end) });
                 out.push_inline(doc, bytes(link.text));
                 i = link.end;
                 continue;
@@ -1481,7 +1508,7 @@ mod tests {
 
     #[test]
     fn strip_markdown_table_data_row_extracts_cells() {
-        let Stripped { text: s, sources: map } = strip_markdown("| Cell1 | Cell2 |");
+        let Stripped { text: s, sources: map, .. } = strip_markdown("| Cell1 | Cell2 |");
         assert_eq!(s, "Cell1Cell2");
         // 'C' of Cell1 is at raw byte 2; 'C' of Cell2 is at raw byte 10.
         assert_eq!(map[0].start, 2);
@@ -1591,7 +1618,7 @@ mod tests {
     #[test]
     fn pos_map_offset_for_heading() {
         // "## Hello world" → stripped "Hello world", 'H' is at raw byte 3
-        let Stripped { text: s, sources: map } = strip_markdown("## Hello world");
+        let Stripped { text: s, sources: map, .. } = strip_markdown("## Hello world");
         assert_eq!(s, "Hello world");
         assert_eq!(map[0].start, 3); // 'H'
         assert_eq!(map[5].start, 8); // ' ' between Hello and world
@@ -1600,7 +1627,7 @@ mod tests {
     #[test]
     fn pos_map_offset_for_bold() {
         // "Some **bold** text." → stripped "Some bold text.", 'b' is at raw byte 7
-        let Stripped { text: s, sources: map } = strip_markdown("Some **bold** text.");
+        let Stripped { text: s, sources: map, .. } = strip_markdown("Some **bold** text.");
         assert_eq!(s, "Some bold text.");
         assert_eq!(map[5].start, 7); // 'b' of "bold"
     }
@@ -1622,7 +1649,7 @@ mod tests {
         // "*a **b** c*" — 'b' is nested inside italic+bold.
         // Raw bytes: 0:'*', 1:'a', 2:' ', 3:'*', 4:'*', 5:'b', 6:'*', 7:'*', 8:' ', 9:'c', 10:'*'
         // Stripped: "a b c"
-        let Stripped { text: s, sources: map } = strip_markdown("*a **b** c*");
+        let Stripped { text: s, sources: map, .. } = strip_markdown("*a **b** c*");
         assert_eq!(s, "a b c");
         assert_eq!(map[0].start, 1); // 'a' at raw byte 1
         assert_eq!(map[2].start, 5); // 'b' at raw byte 5
