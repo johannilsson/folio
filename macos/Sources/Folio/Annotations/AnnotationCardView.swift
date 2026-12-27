@@ -224,10 +224,12 @@ final class AnnotationCardView: NSView {
             handlers.relayout()
         }
     }
-    /// Not found in the document, so there is nowhere to put it: parked at the end.
-    var isUnanchored = false {
-        didSet { if isUnanchored != oldValue { rebuild() } }
+    /// Whether the text has its place. The card says so when it does not, or not for sure.
+    var placement = AnnotationPlacement.placed {
+        didSet { if placement != oldValue { rebuild() } }
     }
+    /// Not found in the document, so there is nowhere to put it: parked at the end.
+    var isUnanchored: Bool { placement == .missing }
     /// Open next to the text rather than in the comments pane: lifted off the page with a shadow.
     var isFloating = false {
         didSet {
@@ -513,8 +515,8 @@ final class AnnotationCardView: NSView {
 
     private func rebuild() {
         clear()
-        if isUnanchored {
-            let badge = label("Not found in document", font: .systemFont(ofSize: 10), color: AnnotationStyle.metaColor)
+        if let note = placement.note {
+            let badge = label(note, font: .systemFont(ofSize: 10), color: AnnotationStyle.metaColor)
             addSubview(badge)
             self.badge = badge
         }
@@ -751,8 +753,7 @@ final class AnnotationCardView: NSView {
             guard let self else { return }
             if annotation.isComment { handlers.resolve(annotation.id) } else { handlers.accept(annotation.id) }
         }
-        // A suggestion that is not in the text has nowhere to be applied.
-        accept.isEnabled = isComment || !isUnanchored
+        accept.isEnabled = placement.canAccept(annotation.kind)
         let more = ClosureButton(symbol: "ellipsis", description: "More", identifier: "more")
         more.onClick = { [weak self, weak more] in
             guard let self, let more else { return }

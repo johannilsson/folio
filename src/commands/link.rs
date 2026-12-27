@@ -94,7 +94,7 @@ pub fn target(id: Option<&str>, passage: Option<&str>, before: Option<&str>) -> 
 /// # Errors
 ///
 /// When the annotation or the passage is not in the file, the passage is empty or appears more than once with
-/// nothing before it to tell which, or the file cannot be read.
+/// too little before it to tell which, or the file cannot be read.
 pub fn build(file: &Path, target: &LinkTarget, form: Form) -> anyhow::Result<String> {
     let (link, text) = match target {
         LinkTarget::Annotation { id } => {
@@ -112,12 +112,10 @@ pub fn build(file: &Path, target: &LinkTarget, form: Form) -> anyhow::Result<Str
                 anyhow::bail!("the passage is empty: give the text to link to");
             }
             let doc = file::read(file)?;
-            let found = render_plain_text(&doc).matches(text).count();
-            if found == 0 || anchor_raw_chars(&doc, before, Some(text)).is_none() {
-                anyhow::bail!("{:?} is not in {}", text, file.display());
-            }
-            if found > 1 && before.is_empty() {
-                anyhow::bail!("{:?} appears {} times in {}: add --before with the words just ahead of it", text, found, file.display());
+            let place = anchor_raw_chars(&doc, before, Some(text)).filter(|_| render_plain_text(&doc).contains(text));
+            let Some(place) = place else { anyhow::bail!("{:?} is not in {}", text, file.display()) };
+            if !place.unique {
+                anyhow::bail!("{:?} is in {} more than once: give --before more of the words just ahead of it", text, file.display());
             }
             (passage_url(file, text, before), label(text))
         }
@@ -196,8 +194,10 @@ mod tests {
         let file = repo_with("We rotate here. We rotate there and there.\n");
         assert!(build(&file, &passage("nowhere", ""), Form::Address).unwrap_err().to_string().contains("is not in"));
         let err = build(&file, &passage("rotate", ""), Form::Address).unwrap_err().to_string();
-        assert!(err.contains("appears 2 times") && err.contains("--before"), "{err}");
-        assert!(build(&file, &passage("rotate", "We "), Form::Address).is_ok());
+        assert!(err.contains("more than once") && err.contains("--before"), "{err}");
+        // Both have "We " before them.
+        assert!(build(&file, &passage("rotate", "We "), Form::Address).unwrap_err().to_string().contains("more than once"));
+        assert!(build(&file, &passage("rotate", "here. We "), Form::Address).is_ok());
         assert!(build(&file, &passage("there and there", ""), Form::Address).is_ok());
         // An empty passage is in every text, but a link to it selects nothing.
         for blank in ["", "  "] {

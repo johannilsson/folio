@@ -206,30 +206,55 @@ impl Annotation {
         self.resolved_at = Some(at);
     }
 
-    /// Returns `(raw_start, raw_end)` byte offsets of `target` within `doc`.
+    /// Where `target` is in the markdown `doc`, in bytes.
     ///
-    /// Three-pass strategy:
+    /// Four passes, until one finds it:
     /// 1. Raw exact: search raw markdown bytes (backward-compatible).
     /// 2. Raw spaced: same with a single space between context and target.
     /// 3. Stripped: strip inline markdown markers, search rendered plain text,
     ///    then map the found position back to raw byte offsets.
+    /// 4. Normalized: the same without stray markers and with whitespace collapsed.
     ///
-    /// For `insert`/`comment` (no target) both values are the same insertion point.
+    /// The copies in the raw markdown and in the rendered text both count for whether it is the only one.
+    ///
+    /// For `insert`/`comment` (no target) both ends are the same insertion point.
     #[must_use]
-    pub fn anchor(&self, doc: &str) -> Option<(usize, usize)> {
+    pub fn anchor(&self, doc: &str) -> Option<Place> {
         anchor_raw_bytes(doc, &self.context_before, self.target.as_deref())
     }
 }
 
-/// Search `doc` for `context_before` + `target`, returning `(raw_start, raw_end)`
-/// byte offsets into `doc`. Shared by `Annotation::anchor` (CLI patching) and
+/// Where the text of an annotation is in a document.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Place {
+    /// The start and end of the target; without a target, the insertion point twice.
+    pub range: (usize, usize),
+    /// Whether the annotation fits nowhere else. When it does, `range` is the first place it fits: enough to show it
+    /// at, but not to edit.
+    pub unique: bool,
+}
+
+impl Place {
+    /// The start of the document, where an annotation without any text to find it by goes.
+    const START: Self = Self { range: (0, 0), unique: true };
+
+    /// The same place with its offsets counted another way.
+    fn map(self, convert: impl Fn((usize, usize)) -> (usize, usize)) -> Self {
+        Self { range: convert(self.range), ..self }
+    }
+}
+
+/// Search `doc` for `context_before` + `target`, in byte offsets into `doc`. Shared by `Annotation::anchor` (CLI patching) and
 /// `anchor_raw_chars` (browser raw-mode anchoring) so both work off the same
 /// proven 4-pass matcher without requiring a full `Annotation` in hand.
-fn anchor_raw_bytes(doc: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
+fn anchor_raw_bytes(doc: &str, context_before: &str, target: Option<&str>) -> Option<Place> {
     or_without_hard_breaks(context_before, target, |context, target| anchor_raw_bytes_once(doc, context, target))
 }
 
-fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
+fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) -> Option<Place> {
+    if context_before.is_empty() && target.is_none_or(str::is_empty) {
+        return Some(Place::START);
+    }
     // Decode HTML entities from annotation values so that agents who copied
     // raw entity text (e.g. &amp;) match the same way as agents who used the
     // rendered output (e.g. &).
@@ -237,52 +262,49 @@ fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) 
     let tgt_decoded = target.map(decode_html_entities);
     let has_entities = ctx_decoded != context_before || tgt_decoded.as_deref() != target;
 
-    // --- Passes 1 & 2: raw search ---
-    // Skip when the annotation contained HTML entities: the decoded text may
-    // produce partial-entity matches against the raw bytes (e.g. "&" matching
-    // the "&" inside "&amp;"), so fall straight to the stripped pass instead.
-    if !has_entities {
-        let doc_lower = fold_case(doc);
-        let ctx = fold_case(&ctx_decoded);
-        if let Some(target) = &tgt_decoded {
-            let tgt = fold_case(target);
-            for separator in SEPARATORS {
-                if let Some(pos) = doc_lower.find(&format!("{ctx}{separator}{tgt}")) {
-                    let start = pos + ctx.len() + separator.len();
-                    let end = start + tgt.len();
-                    if !ends_at_partial_entity(&doc_lower, end) {
-                        return Some((start, end));
-                    }
-                }
-            }
-        } else if let Some(pos) = doc_lower.find(&ctx) {
-            let offset = pos + ctx.len();
-            return Some((offset, offset));
-        }
-    }
-
-    // --- Pass 3: stripped search ---
-    let stripped = strip_markdown(doc);
-    let stripped_lower = fold_case(&stripped.text);
-
     // context_before/target may themselves contain markdown syntax (e.g. an
     // agent copied a raw table row, pipes and all, into context_before) that
     // won't appear verbatim in the already-stripped document — strip them the
     // same way before searching, mirroring what anchor_chars (the browser's
     // rendered-text resolver) already does. Stripping plain text is a no-op,
     // so this only ever adds matches, never removes ones passes 1/2 found.
-    let ctx = fold_case(&strip_markdown(&ctx_decoded).text);
+    let stripped = strip_markdown(doc);
+    let stripped_lower = fold_case(&stripped.text);
+    let ctx_stripped = strip_markdown(&ctx_decoded).text;
+    let tgt_stripped = tgt_decoded.as_deref().map(|target| strip_markdown(target).text);
+    let ctx = fold_case(&ctx_stripped);
+    let tgt = tgt_stripped.as_deref().map(fold_case);
+    let rendered = find_after(&stripped_lower, &ctx, tgt.as_deref().unwrap_or_default());
 
-    let Some(target) = &tgt_decoded else {
-        let at = stripped_lower.find(&ctx)?;
-        let offset = stripped.source_end(char_count(&stripped_lower[..at]) + char_count(&ctx));
-        return Some((offset, offset));
+    // --- Passes 1 & 2: raw search ---
+    // Skip when the annotation contained HTML entities: the decoded text may
+    // produce partial-entity matches against the raw bytes (e.g. "&" matching
+    // the "&" inside "&amp;"), so fall straight to the stripped pass instead.
+    if !has_entities {
+        let doc_lower = fold_case(doc);
+        let (ctx, tgt) = (fold_case(&ctx_decoded), fold_case(tgt_decoded.as_deref().unwrap_or_default()));
+        let starts =
+            starts_after(&doc_lower, &ctx, &tgt).filter(|start| target.is_none() || !ends_at_partial_entity(&doc_lower, start + tgt.len()));
+        if let Some((start, alone)) = first_of(starts) {
+            // The raw search passes over a copy with markup in it, which plain fields may as well mean: "the limit" is
+            // also "the **limit**". Fields that have markup themselves say which copy they mean.
+            let plain = ctx_stripped == ctx_decoded && tgt_stripped == tgt_decoded;
+            let same = |place: Place| place.unique && place.range.0 == stripped.index_at(start);
+            return Some(Place { range: (start, start + tgt.len()), unique: alone && (!plain || rendered.is_none_or(same)) });
+        }
+    }
+
+    // --- Pass 3: stripped search ---
+    let Some(tgt) = tgt else {
+        return rendered.map(|place| place.map(|(at, _)| (stripped.source_end(at), stripped.source_end(at))));
     };
-    let tgt = fold_case(&strip_markdown(target).text);
-    if let Some((from, to)) = find_after(&stripped_lower, &ctx, &tgt) {
+    // A target that is only markup strips to nothing: an empty range, not a reversed one.
+    let in_source = |(from, to): (usize, usize)| {
         let start = stripped.source_start(from);
-        // A target that is only markup strips to nothing: an empty range, not a reversed one.
-        return Some((start, stripped.source_end(to).max(start)));
+        (start, stripped.source_end(to).max(start))
+    };
+    if let Some(place) = rendered {
+        return Some(place.map(in_source));
     }
 
     // Pass 4: normalized fuzzy — strip stray markers and collapse whitespace,
@@ -294,24 +316,47 @@ fn anchor_raw_bytes_once(doc: &str, context_before: &str, target: Option<&str>) 
     let norm_ctx = Normalized::of(strip_trailing_table_pipe(&ctx)).text;
     let norm_tgt = Normalized::of(strip_leading_table_pipe(&tgt)).text;
     let normalized = Normalized::of(&stripped_lower);
-    let at = normalized.text.find(&format!("{norm_ctx}{norm_tgt}"))?;
+    let (at, unique) = first_of(occurrences(&normalized.text, format!("{norm_ctx}{norm_tgt}")))?;
     let norm_from = char_count(&normalized.text[..at]) + char_count(&norm_ctx);
-    let (from, to) = normalized.original_range(norm_from, norm_from + char_count(&norm_tgt))?;
-    let start = stripped.source_start(from);
-    eprintln!("warning: strict anchor failed, matched via normalization at offset {start}");
-    Some((start, stripped.source_end(to).max(start)))
+    let range = in_source(normalized.original_range(norm_from, norm_from + char_count(&norm_tgt))?);
+    eprintln!("warning: strict anchor failed, matched via normalization at offset {}", range.0);
+    Some(Place { range, unique })
 }
 
 /// What may stand between the context and the target: nothing, or a space that neither of them has.
 const SEPARATORS: [&str; 2] = ["", " "];
 
-/// Where `target` is in `text`, right after `context` or a space from it, as a range of characters.
-fn find_after(text: &str, context: &str, target: &str) -> Option<(usize, usize)> {
-    SEPARATORS.into_iter().find_map(|separator| {
-        let at = text.find(&format!("{context}{separator}{target}"))?;
-        let from = char_count(&text[..at]) + char_count(context) + separator.len();
-        Some((from, from + char_count(target)))
+/// Where `target` is in `text`, right after `context` or a space from it, in characters.
+fn find_after(text: &str, context: &str, target: &str) -> Option<Place> {
+    let (start, unique) = first_of(starts_after(text, context, target))?;
+    let from = char_count(&text[..start]);
+    Some(Place { range: (from, from + char_count(target)), unique })
+}
+
+/// The byte where each copy of `target` right after `context` starts in `text`, then of each a space from it.
+fn starts_after<'a>(text: &'a str, context: &'a str, target: &'a str) -> impl Iterator<Item = usize> + 'a {
+    // Without a target, the place after the space is the same one.
+    let separators = if target.is_empty() { &SEPARATORS[..1] } else { &SEPARATORS[..] };
+    separators.iter().flat_map(move |separator| {
+        occurrences(text, format!("{context}{separator}{target}")).map(move |at| at + context.len() + separator.len())
     })
+}
+
+/// Where `needle` is in `text`, in bytes, copies that overlap included. An empty one is nowhere.
+fn occurrences(text: &str, needle: String) -> impl Iterator<Item = usize> + '_ {
+    let mut from = 0;
+    std::iter::from_fn(move || {
+        let first = needle.chars().next()?;
+        let at = from + text[from..].find(&needle)?;
+        from = at + first.len_utf8();
+        Some(at)
+    })
+}
+
+/// The first of `places`, and whether there is no other.
+fn first_of(mut places: impl Iterator<Item = usize>) -> Option<(usize, bool)> {
+    let first = places.next()?;
+    Some((first, places.all(|place| place == first)))
 }
 
 fn char_count(text: &str) -> usize {
@@ -339,18 +384,16 @@ fn fold_case(s: &str) -> String {
 /// `doc` — i.e. offsets that cover the literal source text including `**`,
 /// `#`, list markers, table pipes, etc.
 #[must_use]
-pub fn anchor_raw_chars(doc: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
-    let (byte_from, byte_to) = anchor_raw_bytes(doc, context_before, target)?;
-    let char_from = doc[..byte_from].chars().count();
-    let char_to = char_from + doc[byte_from..byte_to].chars().count();
-    Some((char_from, char_to))
+pub fn anchor_raw_chars(doc: &str, context_before: &str, target: Option<&str>) -> Option<Place> {
+    let place = anchor_raw_bytes(doc, context_before, target)?;
+    Some(place.map(|(from, to)| (char_count(&doc[..from]), char_count(&doc[..to]))))
 }
 
 /// `anchor_raw_chars` with UTF-16 offsets, which is how the macOS source editor (an
 /// `NSString`) counts: a character outside the BMP is two units there and one char here.
 #[must_use]
-pub fn anchor_raw_utf16(doc: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
-    anchor_raw_chars(doc, context_before, target).map(|range| utf16_range(doc, range))
+pub fn anchor_raw_utf16(doc: &str, context_before: &str, target: Option<&str>) -> Option<Place> {
+    anchor_raw_chars(doc, context_before, target).map(|place| place.map(|range| utf16_range(doc, range)))
 }
 
 /// A range of characters in `text`, as UTF-16 offsets.
@@ -359,19 +402,24 @@ fn utf16_range(text: &str, (from, to): (usize, usize)) -> (usize, usize) {
     (utf16(from), utf16(to))
 }
 
+/// How many characters of context a selection has at least, where there are as many.
+const CONTEXT_LENGTH: usize = 30;
+
 /// The words a selection is anchored by, as rendered text.
 #[derive(Debug, PartialEq, Eq, Serialize)]
 pub struct RenderedSelection {
-    /// The selected text.
+    /// The selected text; empty for a point.
     pub target: String,
-    /// Up to 30 characters before it.
+    /// The 30 characters before it, or as many more as it takes to be found nowhere else. When nothing tells it from
+    /// another copy (the text before it runs out first), 30.
     pub context_before: String,
 }
 
 /// The words a selection of the raw markdown `doc` is anchored by, as rendered text (what
 /// the preview and `folio render` show, which is what agents copy their contexts from),
-/// without markdown syntax. `from` and `to` are UTF-16 offsets into `doc`. `None` when none of the
-/// selection is rendered text (only markup, or code in a fenced block).
+/// without markdown syntax. `from` and `to` are UTF-16 offsets into `doc`; the same one twice is a point, which has
+/// only the words before it. `None` when none of the selection is rendered text (only markup, or code in a fenced
+/// block).
 #[must_use]
 pub fn rendered_selection(doc: &str, from: usize, to: usize) -> Option<RenderedSelection> {
     let byte_at = |utf16: usize| {
@@ -387,15 +435,34 @@ pub fn rendered_selection(doc: &str, from: usize, to: usize) -> Option<RenderedS
     let (from_byte, to_byte) = (byte_at(from), byte_at(to));
     let stripped = strip_markdown(doc);
     let chars: Vec<char> = stripped.text.chars().collect();
-    let first = stripped.sources.partition_point(|source| source.start < from_byte);
-    let last = stripped.sources.partition_point(|source| source.start < to_byte);
-    if first >= last {
+    let (first, last) = (stripped.index_at(from_byte), stripped.index_at(to_byte));
+    if first >= last && from != to {
         return None;
     }
-    Some(RenderedSelection {
-        target: chars[first..last].iter().collect(),
-        context_before: chars[first.saturating_sub(30)..first].iter().collect(),
-    })
+    let target: String = chars[first..last].iter().collect();
+    let context = |length: usize| chars[first - length..first].iter().collect::<String>();
+    let finds_it = |length: usize| {
+        let place = anchor_raw_bytes(doc, &context(length), Some(target.as_str()).filter(|target| !target.is_empty()));
+        place.is_some_and(|place| place.unique && stripped.index_at(place.range.0) == first)
+    };
+    let shortest = first.min(CONTEXT_LENGTH);
+    let length = if finds_it(shortest) || !finds_it(first) {
+        shortest
+    } else {
+        // Halving the range down to a length that finds it, where one character less does not.
+        let (mut short, mut long) = (shortest, first);
+        while long - short > 1 {
+            let middle = short.midpoint(long);
+            if finds_it(middle) {
+                long = middle;
+            } else {
+                short = middle;
+            }
+        }
+        long
+    };
+    let context_before = context(length);
+    Some(RenderedSelection { target, context_before })
 }
 
 /// Markdown without its markers, and where in the markdown each character came from.
@@ -431,6 +498,11 @@ impl Stripped {
         let inner = strip_from(&doc[bytes.clone()], Position::MidLine);
         self.text.push_str(&inner.text);
         self.sources.extend(inner.sources.iter().map(|source| Source { start: bytes.start + source.start, len: source.len }));
+    }
+
+    /// The first character from the byte `at` in the markdown on.
+    fn index_at(&self, at: usize) -> usize {
+        self.sources.partition_point(|source| source.start < at)
     }
 
     /// Where the character at `index` starts in the markdown; past the last one, where that ends.
@@ -792,7 +864,7 @@ pub fn render_plain_text(doc: &str) -> String {
 }
 
 /// Search `doc` for an annotation identified by `context_before` + `target`,
-/// returning `(from_ci, to_ci)` — character indices of the target in the
+/// in character indices of the target in the
 /// rendered plain text (i.e. what `render_plain_text` produces).
 ///
 /// Both the document and annotation fields are stripped of markdown syntax
@@ -801,7 +873,7 @@ pub fn render_plain_text(doc: &str) -> String {
 ///
 /// Returns `None` if no match is found.
 #[must_use]
-pub fn anchor_chars(doc: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
+pub fn anchor_chars(doc: &str, context_before: &str, target: Option<&str>) -> Option<Place> {
     anchor_in_rendered(&strip_markdown(doc).text, context_before, target)
 }
 
@@ -810,21 +882,17 @@ pub fn anchor_chars(doc: &str, context_before: &str, target: Option<&str>) -> Op
 /// so the offsets line up with its positions whatever markdown it renders
 /// differently from `strip_markdown`.
 #[must_use]
-pub fn anchor_text(text: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
-    anchor_in_rendered(text, context_before, target).map(|range| utf16_range(text, range))
+pub fn anchor_text(text: &str, context_before: &str, target: Option<&str>) -> Option<Place> {
+    anchor_in_rendered(text, context_before, target).map(|place| place.map(|range| utf16_range(text, range)))
 }
 
-fn anchor_in_rendered(text: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
+fn anchor_in_rendered(text: &str, context_before: &str, target: Option<&str>) -> Option<Place> {
     or_without_hard_breaks(context_before, target, |context, target| anchor_chars_once(text, context, target))
 }
 
 /// What `find` finds for the fields, or else for them without runs of 2+ spaces: anchors saved before hard breaks lost
 /// their two spaces in the rendered text still carry them.
-fn or_without_hard_breaks(
-    context_before: &str,
-    target: Option<&str>,
-    find: impl Fn(&str, Option<&str>) -> Option<(usize, usize)>,
-) -> Option<(usize, usize)> {
+fn or_without_hard_breaks(context_before: &str, target: Option<&str>, find: impl Fn(&str, Option<&str>) -> Option<Place>) -> Option<Place> {
     let strip = |s: &str| {
         let mut out = String::new();
         let mut spaces = 0;
@@ -852,21 +920,21 @@ fn or_without_hard_breaks(
     })
 }
 
-fn anchor_chars_once(stripped_doc: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
+fn anchor_chars_once(stripped_doc: &str, context_before: &str, target: Option<&str>) -> Option<Place> {
+    if context_before.is_empty() && target.is_none_or(str::is_empty) {
+        return Some(Place::START);
+    }
     let stripped_lower = fold_case(stripped_doc);
     let ctx = fold_case(&strip_markdown(context_before).text);
 
     let Some(target) = target else {
-        if let Some(at) = stripped_lower.find(&ctx) {
-            let end = char_count(&stripped_lower[..at]) + char_count(&ctx);
-            return Some((end, end));
-        }
-        // Fuzzy fallback: handles padding spaces in table rows, etc.
-        let norm_ctx = Normalized::of(&ctx).text;
-        let normalized = Normalized::of(&stripped_lower);
-        let at = normalized.text.find(&norm_ctx)?;
-        let end = normalized.original_end(char_count(&normalized.text[..at]) + char_count(&norm_ctx));
-        return Some((end, end));
+        return find_after(&stripped_lower, &ctx, "").or_else(|| {
+            // Fuzzy fallback: handles padding spaces in table rows, etc.
+            let norm_ctx = Normalized::of(&ctx).text;
+            let normalized = Normalized::of(&stripped_lower);
+            let place = find_after(&normalized.text, &norm_ctx, "")?;
+            Some(place.map(|(from, to)| (normalized.original_end(from), normalized.original_end(to))))
+        });
     };
     let tgt = fold_case(&strip_markdown(target).text);
     find_after(&stripped_lower, &ctx, &tgt).or_else(|| {
@@ -875,8 +943,9 @@ fn anchor_chars_once(stripped_doc: &str, context_before: &str, target: Option<&s
         let norm_tgt = Normalized::of(strip_leading_table_pipe(&tgt)).text;
         let normalized = Normalized::of(&stripped_lower);
         // The separator supplies any space between context and target.
-        let (from, to) = find_after(&normalized.text, norm_ctx.trim_end(), &norm_tgt)?;
-        normalized.original_range(from, to)
+        let place = find_after(&normalized.text, norm_ctx.trim_end(), &norm_tgt)?;
+        let (from, to) = place.range;
+        Some(Place { range: normalized.original_range(from, to)?, ..place })
     })
 }
 
@@ -1017,6 +1086,12 @@ impl Sidecar {
         self.pending().filter(|a| a.anchor(doc).is_none()).collect()
     }
 
+    /// The pending annotations that fit more than one place in the markdown `doc`.
+    #[must_use]
+    pub fn ambiguous(&self, doc: &str) -> Vec<&Annotation> {
+        self.pending().filter(|a| a.anchor(doc).is_some_and(|place| !place.unique)).collect()
+    }
+
     /// Adds `new`, unresolved and without replies, with an id of its own and the time now.
     pub fn add(&mut self, new: NewAnnotation) -> &mut Annotation {
         let NewAnnotation { kind, source, author, context_before, target, replacement, comment } = new;
@@ -1097,6 +1172,23 @@ mod tests {
     use super::*;
     use crate::testing::temp_dir;
     use std::cell::Cell;
+
+    // Where each finds the text. Whether that is the only place has tests of its own.
+    fn anchor_chars(doc: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
+        super::anchor_chars(doc, context_before, target).map(|place| place.range)
+    }
+
+    fn anchor_text(text: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
+        super::anchor_text(text, context_before, target).map(|place| place.range)
+    }
+
+    fn anchor_raw_chars(doc: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
+        super::anchor_raw_chars(doc, context_before, target).map(|place| place.range)
+    }
+
+    fn anchor_raw_utf16(doc: &str, context_before: &str, target: Option<&str>) -> Option<(usize, usize)> {
+        super::anchor_raw_utf16(doc, context_before, target).map(|place| place.range)
+    }
 
     #[test]
     fn fresh_id_has_the_prefix_and_eight_id_characters() {
@@ -1542,33 +1634,33 @@ mod tests {
     #[test]
     fn anchor_target_in_middle_of_paragraph() {
         let doc = "Hello world, this is a test.";
-        assert_eq!(ann("Hello ", Some("world")).anchor(doc), Some((6, 11)));
+        assert_eq!(ann("Hello ", Some("world")).anchor(doc).map(|place| place.range), Some((6, 11)));
     }
 
     #[test]
     fn anchor_target_at_end_of_first_block() {
         // "line." ends the first paragraph; raw search finds it directly.
         let doc = "First line.\n\nSecond line.";
-        assert_eq!(ann("First ", Some("line.")).anchor(doc), Some((6, 11)));
+        assert_eq!(ann("First ", Some("line.")).anchor(doc).map(|place| place.range), Some((6, 11)));
     }
 
     #[test]
     fn anchor_case_insensitive() {
         let doc = "Hello World.";
-        assert_eq!(ann("HELLO ", Some("WORLD")).anchor(doc), Some((6, 11)));
+        assert_eq!(ann("HELLO ", Some("WORLD")).anchor(doc).map(|place| place.range), Some((6, 11)));
     }
 
     #[test]
     fn anchor_no_target_returns_insertion_point() {
         // insert/comment annotations have no target; both offsets are identical.
         let doc = "Hello world.";
-        assert_eq!(ann("Hello ", None).anchor(doc), Some((6, 6)));
+        assert_eq!(ann("Hello ", None).anchor(doc).map(|place| place.range), Some((6, 6)));
     }
 
     #[test]
     fn anchor_not_found_returns_none() {
         let doc = "Hello world.";
-        assert_eq!(ann("does not exist", Some("here")).anchor(doc), None);
+        assert_eq!(ann("does not exist", Some("here")).anchor(doc).map(|place| place.range), None);
     }
 
     #[test]
@@ -1577,7 +1669,7 @@ mod tests {
         // Raw search "Some important" won't match; stripped search will.
         // "Some **important** text." — 'i' of "important" is at raw byte 7.
         let doc = "Some **important** text.";
-        assert_eq!(ann("Some ", Some("important")).anchor(doc), Some((7, 16)));
+        assert_eq!(ann("Some ", Some("important")).anchor(doc).map(|place| place.range), Some((7, 16)));
     }
 
     #[test]
@@ -1588,7 +1680,7 @@ mod tests {
         // Pass 1 raw: "headerfirst" not in raw doc (block markers and newlines separate them).
         // Pass 3 stripped: "HeaderFirst bullet text" → from_ci=6 → pos_map[6]=13.
         let doc = "## Header\n\n- First bullet text";
-        assert_eq!(ann("Header", Some("First")).anchor(doc), Some((13, 18)));
+        assert_eq!(ann("Header", Some("First")).anchor(doc).map(|place| place.range), Some((13, 18)));
     }
 
     #[test]
@@ -1598,7 +1690,7 @@ mod tests {
         // bullet and not to anything inside the heading.
         let doc = "## Intro\n\n- Start of bullet here";
         // "Intro" ends at raw byte 8. "- " is at 10-11. 'S' of "Start" is at raw byte 12.
-        assert_eq!(ann("Intro", Some("Start")).anchor(doc), Some((12, 17)));
+        assert_eq!(ann("Intro", Some("Start")).anchor(doc).map(|place| place.range), Some((12, 17)));
     }
 
     #[test]
@@ -1607,7 +1699,7 @@ mod tests {
         // can bridge a paragraph boundary that is invisible in rendered text.
         // "End of first.\n\nStart of second." — 's' of "second." is at raw byte 24.
         let doc = "End of first.\n\nStart of second.";
-        assert_eq!(ann("End of first.Start of ", Some("second.")).anchor(doc), Some((24, 31)));
+        assert_eq!(ann("End of first.Start of ", Some("second.")).anchor(doc).map(|place| place.range), Some((24, 31)));
     }
 
     #[test]
@@ -1618,7 +1710,7 @@ mod tests {
         let doc = "*This paragraph has **documented instructions** inside it.*";
         // Raw bytes: 0:'*', then "This paragraph has " (1-19), then "**" (20-21),
         // then "documented instructions" (22-44), then "**" (45-46), ...
-        let result = ann("This paragraph has ", Some("documented instructions")).anchor(doc);
+        let result = ann("This paragraph has ", Some("documented instructions")).anchor(doc).map(|place| place.range);
         assert!(result.is_some(), "should anchor nested bold target");
         let (start, end) = result.unwrap();
         assert_eq!(&doc[start..end], "documented instructions");
@@ -1637,7 +1729,7 @@ mod tests {
         // When target="" and context_before ends at the document end,
         // from_ci == pos_map.len() — must not panic.
         let doc = "hello";
-        let result = ann("hello", Some("")).anchor(doc);
+        let result = ann("hello", Some("")).anchor(doc).map(|place| place.range);
         assert!(result.is_some());
         let (start, end) = result.unwrap();
         assert_eq!(start, end); // insertion point at end of doc
@@ -1649,7 +1741,7 @@ mod tests {
         // Pass 4 normalized fuzzy match finds the annotation anyway.
         let doc = "Some important text here.";
         // Target has stray markers that should have been stripped; fuzzy removes them.
-        let result = ann("Some ", Some("**important**")).anchor(doc);
+        let result = ann("Some ", Some("**important**")).anchor(doc).map(|place| place.range);
         assert!(result.is_some(), "fuzzy pass should match stray-marker target");
         let (start, end) = result.unwrap();
         assert_eq!(&doc[start..end], "important");
@@ -1670,7 +1762,7 @@ mod tests {
         // all 5 bytes of &amp;, not just the leading "&".
         let doc = "foo &amp; bar";
         // "&amp;" occupies bytes 4-8; space after is byte 9.
-        let result = ann("foo ", Some("&")).anchor(doc);
+        let result = ann("foo ", Some("&")).anchor(doc).map(|place| place.range);
         assert!(result.is_some(), "decoded annotation should anchor against entity doc");
         let (start, end) = result.unwrap();
         assert_eq!(&doc[start..end], "&amp;");
@@ -1681,7 +1773,7 @@ mod tests {
         // Agent copied &amp; literally from the raw file.
         // Pass 1 raw search finds it; byte range spans the full entity.
         let doc = "foo &amp; bar";
-        let result = ann("foo ", Some("&amp;")).anchor(doc);
+        let result = ann("foo ", Some("&amp;")).anchor(doc).map(|place| place.range);
         assert!(result.is_some());
         let (start, end) = result.unwrap();
         assert_eq!(&doc[start..end], "&amp;");
@@ -1691,7 +1783,7 @@ mod tests {
     fn anchor_entity_in_context_before() {
         // Entity appears in context_before, not target.
         let doc = "foo &amp; bar baz";
-        let result = ann("foo &amp; bar ", Some("baz")).anchor(doc);
+        let result = ann("foo &amp; bar ", Some("baz")).anchor(doc).map(|place| place.range);
         assert!(result.is_some());
         let (start, end) = result.unwrap();
         assert_eq!(&doc[start..end], "baz");
@@ -1790,6 +1882,91 @@ mod tests {
     fn rendered_selection_context_is_at_most_30_characters() {
         let doc = format!("{} end", "x".repeat(50));
         assert_eq!(select(&doc, "end"), Some(selection("end", &format!("{} ", "x".repeat(29)))));
+    }
+
+    const TWICE: &str = "# Kinds\n\n## Replace\n\nIt is refused without one of these.\n\n**Reject:** no source change.\n\n\
+                         ## Insert\n\nIt is refused without one of these.\n\n**Reject:** no source change.\n";
+
+    /// `rendered_selection` for the last `selected` in `doc` (without characters outside the BMP).
+    fn select_last(doc: &str, selected: &str) -> RenderedSelection {
+        let from = doc[..doc.rfind(selected).unwrap()].encode_utf16().count();
+        rendered_selection(doc, from, from + selected.encode_utf16().count()).unwrap()
+    }
+
+    #[test]
+    fn rendered_selection_context_grows_until_it_fits_one_place() {
+        let second = select_last(TWICE, "no source change.");
+        // One character past what the two sections share.
+        assert_eq!(second.context_before, "tIt is refused without one of these.Reject: ");
+        let place = super::anchor_raw_utf16(TWICE, &second.context_before, Some(&second.target)).unwrap();
+        assert_eq!((place.unique, place.range.0), (true, TWICE.rfind("no source").unwrap()));
+        // The first one too, of which the copy comes later.
+        let first = select(TWICE, "no source change.").unwrap();
+        assert_eq!(first.context_before, "eIt is refused without one of these.Reject: ");
+    }
+
+    #[test]
+    fn rendered_selection_that_nothing_tells_apart_keeps_the_usual_context() {
+        // Before the title there is nothing to add.
+        assert_eq!(select("# Folio\n\nFolio is an app.", "Folio"), Some(selection("Folio", "")));
+        let doc = format!("{0}end.\n\n## Again\n\n{0}end.", "x y ".repeat(20));
+        assert_eq!(select(&doc, "end").unwrap().context_before.chars().count(), 30);
+    }
+
+    #[test]
+    fn rendered_selection_of_a_point_has_the_words_before_it() {
+        let at = TWICE.rfind("no source").unwrap();
+        let point = rendered_selection(TWICE, at, at).unwrap();
+        assert_eq!(point, selection("", "tIt is refused without one of these.Reject: "));
+        let place = super::anchor_raw_utf16(TWICE, &point.context_before, None).unwrap();
+        assert_eq!((place.unique, place.range), (true, (at, at)));
+    }
+
+    // ── Whether a place is the only one ───────────────────────────────────────
+
+    fn is_unique(doc: &str, context_before: &str, target: Option<&str>) -> bool {
+        let raw = super::anchor_raw_chars(doc, context_before, target).unwrap();
+        let rendered = super::anchor_chars(doc, context_before, target).unwrap();
+        assert_eq!(raw.unique, rendered.unique, "the markdown and the rendered text agree");
+        raw.unique
+    }
+
+    #[test]
+    fn text_that_fits_two_places_is_not_unique_and_the_first_is_given() {
+        let doc = "One fox here.\n\nTwo fox here.";
+        assert_eq!(super::anchor_raw_chars(doc, "", Some("fox")), Some(Place { range: (4, 7), unique: false }));
+        assert_eq!(super::anchor_raw_chars(doc, "Two ", Some("fox")), Some(Place { range: (19, 22), unique: true }));
+        assert!(!is_unique(doc, " fox here", None));
+        // Copies that overlap are two.
+        assert!(!is_unique("a-a-a", "", Some("a-a")));
+        // With and without the space between context and target.
+        assert!(!is_unique("the cat, thecat", "the", Some("cat")));
+    }
+
+    #[test]
+    fn a_copy_with_markup_counts() {
+        // The raw search finds only the plain one, which comes second.
+        for doc in ["Set the **limit** now. Set the limit.", "Set the limit. Set the **limit** now."] {
+            assert!(!is_unique(doc, "Set the ", Some("limit")), "{doc}");
+            assert!(!is_unique(doc, "Set the limit", None), "{doc}");
+        }
+        // Markup in the annotation says which one is meant.
+        let place = super::anchor_raw_chars("Set the limit. Set the **limit**.", "Set the **", Some("limit")).unwrap();
+        assert!(place.unique);
+    }
+
+    #[test]
+    fn one_place_found_in_more_than_one_way_is_unique() {
+        assert!(is_unique("Hello world.", "Hello", Some(" world")));
+        assert!(is_unique("Hello world.", "", Some("world")));
+        assert!(is_unique("Hello world.", "Hello world.", Some("")));
+        assert!(is_unique("## One\n\n- The **bold** word\n", "OneThe ", Some("bold")));
+        assert!(is_unique("| a | b |\r\n|---|---|\r\n| x | y |\r\n", "x | ", Some("y")));
+        // Without any text to find, the start of the document.
+        assert!(is_unique("Hello world.", "", None));
+        // Text that is only found with its whitespace collapsed.
+        assert!(is_unique("A wide   gap.", "A ", Some("wide gap")));
+        assert!(!is_unique("A wide   gap. A wide    gap.", "A ", Some("wide gap")));
     }
 
     #[test]

@@ -503,7 +503,7 @@ final class AnnotationController {
             card.tags = owner.openTags
             card.items = owner.openItems(for: annotation.id)
             card.isFocused = annotation.id == focusedID
-            card.isUnanchored = anchorsKnown && anchors[annotation.id] == nil
+            card.placement = placement(of: annotation.id)
             card.isInline = inlineShown
             let collapse = showsCollapsed(annotation.id)
             if collapse != card.isCollapsed, folds[annotation.id] == nil, card.isInline,
@@ -516,6 +516,11 @@ final class AnnotationController {
         }
         surface.emphasized = Set([focusedID, hoveredID].compactMap { $0 })
         layout()
+    }
+
+    private func placement(of id: String) -> AnnotationPlacement {
+        guard let anchor = anchors[id] else { return anchorsKnown ? .missing : .placed }
+        return anchor.isAmbiguous ? .ambiguous : .placed
     }
 
     private func makeCard(_ annotation: Annotation) -> AnnotationCardView {

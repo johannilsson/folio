@@ -8,7 +8,7 @@ use crate::accept::{apply_ops, compute_ops, resolve};
 use crate::file;
 use crate::location::{detect_root, folio_path_in};
 use crate::set;
-use crate::sidecar::{anchor_raw_utf16, anchor_text, rendered_selection, Decision, Sidecar};
+use crate::sidecar::{anchor_raw_utf16, anchor_text, rendered_selection, Decision, Place, Sidecar};
 use crate::wiki;
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -36,6 +36,15 @@ struct AnchorResultItem {
 struct CharSpan {
     char_from: usize,
     char_to: usize,
+    /// It fits more than one place, and this is the first.
+    ambiguous: bool,
+}
+
+impl From<Place> for CharSpan {
+    fn from(place: Place) -> Self {
+        let (char_from, char_to) = place.range;
+        Self { char_from, char_to, ambiguous: !place.unique }
+    }
 }
 
 /// The text that annotations are anchored in.
@@ -58,7 +67,7 @@ fn anchor_json(doc: &str, items_json: &str, kind: AnchorIn) -> Result<String, St
                 AnchorIn::RenderedText => anchor_text,
             };
             let found = anchor(doc, &item.context_before, item.target.as_deref());
-            AnchorResultItem { id: item.id.clone(), span: found.map(|(char_from, char_to)| CharSpan { char_from, char_to }) }
+            AnchorResultItem { id: item.id.clone(), span: found.map(CharSpan::from) }
         })
         .collect();
     serde_json::to_string(&results).map_err(|e| e.to_string())
@@ -570,12 +579,15 @@ mod tests {
     fn anchor_matches_direct_call_in_both_modes() {
         let items =
             r#"[{"id":"a","context_before":"The quick ","target":"brown"},{"id":"b","context_before":"nothing like this","target":"x"}]"#;
-        let raw = anchor_raw_utf16(DOC, "The quick ", Some("brown")).unwrap();
-        let rendered = anchor_text(DOC, "The quick ", Some("brown")).unwrap();
+        let raw = anchor_raw_utf16(DOC, "The quick ", Some("brown")).unwrap().range;
+        let rendered = anchor_text(DOC, "The quick ", Some("brown")).unwrap().range;
         for (kind, (from, to)) in [(AnchorIn::Markdown, raw), (AnchorIn::RenderedText, rendered)] {
             let out: Vec<Value> = serde_json::from_str(&anchor_json(DOC, items, kind).unwrap()).unwrap();
             assert_eq!((&out[0]["char_from"], &out[0]["char_to"]), (&json!(from), &json!(to)));
+            assert_eq!(out[0]["ambiguous"], false);
             assert!(out[1].get("char_from").is_none());
+            let twice: Vec<Value> = serde_json::from_str(&anchor_json(&DOC.repeat(2), items, kind).unwrap()).unwrap();
+            assert_eq!((&twice[0]["char_from"], &twice[0]["ambiguous"]), (&json!(from), &json!(true)));
         }
     }
 

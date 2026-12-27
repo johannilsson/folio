@@ -1,6 +1,7 @@
-import FolioKit
 import Foundation
 import Testing
+
+@testable import FolioKit
 
 @Suite @MainActor struct PreviewChangesTests {
     let committed = "# Title\n\nFirst paragraph.\n\nSecond paragraph.\n"
@@ -241,6 +242,15 @@ import Testing
         #expect(changes.step(from: second.id, caret: 0, forward: true)?.id == second.id)
     }
 
+    @Test func aMarkThatFitsSeveralPlacesCountsOnlyAtTheStartOfTheFile() {
+        let range = NSRange(location: 0, length: 5)
+        let (one, several) = (Rust.Place(range: range, isAmbiguous: false), Rust.Place(range: range, isAmbiguous: true))
+        let title = TextPlace(contextBefore: "", target: "Folio")
+        let further = TextPlace(contextBefore: String(repeating: "x", count: 30), target: "Folio")
+        #expect(title.marks(one) && further.marks(one))
+        #expect(title.marks(several) && !further.marks(several))
+    }
+
     /// The mark written for a run, found again the way the preview finds one.
     private func markFound(for run: PreviewChanges.Run, in markdown: String) throws -> NSRange? {
         let mark = try #require(PreviewChanges.reviewMark(of: run, in: markdown))
@@ -248,7 +258,8 @@ import Testing
     }
 
     private func found(_ contextBefore: String, _ target: String?, in markdown: String) throws -> NSRange? {
-        try Rust.anchor([Rust.Anchor(id: "mark", contextBefore: contextBefore, target: target)], in: markdown)["mark"]
+        try Rust.anchor([Rust.Anchor(id: "mark", contextBefore: contextBefore, target: target)], in: markdown)["mark"]?
+            .range
     }
 
     @Test func aMarkWrittenFromARunFindsTheRunAgain() throws {

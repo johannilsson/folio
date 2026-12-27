@@ -39,11 +39,11 @@ Tools only take absolute paths to markdown files, and to folders for `set_add`. 
 | Tool | What it does |
 |---|---|
 | `render` | The plain text that annotations are anchored against. Read it before annotating. |
-| `list_annotations` | A file's annotations with their replies, and whether each pending one still anchors. |
+| `list_annotations` | A file's annotations with their replies, and whether each pending one still anchors, and in one place only (`ambiguous`). |
 | `annotations_since` | What is new since the `cursor` of the last call: annotations, replies, resolutions. `exclude_author` is optional. |
 | `annotate` | Adds annotations, all or nothing, checked against the text before anything is written. |
 | `reply` | Replies to an annotation. |
-| `verify` | Checks that every pending annotation still anchors in the text. |
+| `verify` | Checks that every pending annotation still anchors in the text, and in [one place only](reference/sidecar-format.md#more-than-one-place). |
 | `set_list` | The names of the sets, or the files in one. |
 | `set_add` | Adds files, and wiki folders with `folders`, to a set, creating it if needed. |
 | `set_remove` | Removes files from a set. The files themselves are not touched. |
@@ -59,7 +59,7 @@ Tools only take absolute paths to markdown files, and to folders for `set_add`. 
 |---|---|
 | `current_document` | The files open in Folio, the front one first. |
 | `focused_annotation` | The annotation (and its thread) the reader has open: by clicking its card or its text, or by stepping to it. So you can say "answer this one". |
-| `current_selection` | The text the reader has selected in the front window: `text` and `context_before` as rendered text, so they can be passed to `annotate` as `target` and `context_before`; `length`, `truncated` (the text is cut at 4000 characters) and `anchored`. A plain message when nothing is selected. Each window's `selection` is also in the app's `state`. |
+| `current_selection` | The text the reader has selected in the front window: `text` and `context_before` as rendered text, so they can be passed to `annotate` as `target` and `context_before`; `length`, `truncated` (the text is cut at 4000 characters), `anchored` and `ambiguous`. A plain message when nothing is selected. Each window's `selection` is also in the app's `state`. |
 | `reveal` | Brings a file into view, opening it if needed, and focuses one of its annotations. |
 
 ## Adding a tool

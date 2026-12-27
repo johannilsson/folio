@@ -49,6 +49,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
     private var pending: [Annotation] = []
     /// Where each pending annotation is in the text, as UTF-16 ranges, kept right through edits.
     private(set) var ranges: [String: NSRange] = [:]
+    /// Those that fit more than one place in the text.
+    private var ambiguous: Set<String> = []
     private var pendingRange: (from: Int, to: Int)?
     private var flash: String?
     private var lastLayoutWidth: CGFloat = 0
@@ -639,7 +641,9 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
 
     /// Anchors the pending annotations in the text as it is now, with the same matcher the CLI uses.
     func reanchor() {
-        ranges = TextSurface.anchor(pending, in: textView.string)
+        let places = TextSurface.anchor(pending, in: textView.string)
+        ranges = places.mapValues(\.range)
+        ambiguous = Set(places.filter(\.value.isAmbiguous).keys)
         applyMarks()
         reportAnchors()
     }
@@ -696,7 +700,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
                 top: spot.top,
                 bottom: spot.bottom,
                 left: spot.left,
-                row: row(at: max(range.location, range.upperBound - 1))
+                row: row(at: max(range.location, range.upperBound - 1)),
+                isAmbiguous: ambiguous.contains(annotation.id)
             )
         }
         onAnchors?(anchors)

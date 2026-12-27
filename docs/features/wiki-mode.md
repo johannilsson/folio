@@ -61,7 +61,7 @@ Two kinds, both plain markdown links, so the files read the same outside Folio:
   branch and path (the absolute `file` stays as a fallback):
   - an annotation: `folio://annotation/c3d4?repo=payments-svc&branch=main&path=docs/token-refresh.md&file=…`
   - a passage: `folio://passage?repo=payments-svc&branch=main&path=docs/token-refresh.md&file=…&q=rotate%20on%20every%20use`,
-    anchored with the engine like an annotation (`before=` is added when `q` alone is not unique).
+    anchored with the engine like an annotation (`before=` is added when `q` alone is not unique; `folio link` refuses a passage that still is not).
 
   A link names repo and branch and the file's path in that checkout, never a worktree's folder:
   folders come and go, the wiki outlives them. Without `branch`, any checkout of the repo has it.

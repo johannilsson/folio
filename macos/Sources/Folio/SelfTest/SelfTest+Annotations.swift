@@ -180,6 +180,18 @@ extension SelfTest {
                     && (self.button("accept", in: comment) as? NSControl)?.isEnabled == true
             }
         }
+        var repeated = commentJSON("repeated", before: "", target: "the")
+        repeated["kind"] = "replace"
+        repeated["replacement"] = "a"
+        replaceSidecar([repeated])
+        await check("a suggestion that fits several places stays at the first one, says so, and cannot be accepted") {
+            await self.until(seconds: 8) {
+                guard let card = self.pane.cards["repeated"] else { return false }
+                return card.placement == .ambiguous && !card.isUnanchored && card.alphaValue == 1
+                    && self.pane.anchors["repeated"] != nil
+                    && (self.button("accept", in: card) as? NSControl)?.isEnabled == false
+            }
+        }
         replaceSidecar([commentJSON("edit", before: "Natural wine is made with ", target: "no additives")])
         _ = await until(seconds: 8) { self.pane.cards["edit"] != nil && self.pane.anchors["edit"] != nil }
         self.pane.cards["edit"]?.editComment()

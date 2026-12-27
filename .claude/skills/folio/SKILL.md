@@ -33,13 +33,13 @@ Folio is a local markdown editor with an AI annotation system. Your job as an ag
 4. Read the sidecar at the path shown by `folio check` — if it doesn't exist, start with `{"version": 1, "annotations": []}`
 5. Build your annotation objects and append them to the `annotations` array
 6. Write the full updated sidecar back to the same path
-7. Run `folio accept <file.md> --all --source agent --dry-run` to verify every annotation anchors. If any fail, re-check the `folio render` output and fix the offending `context_before`/`target` values before finishing.
+7. Run `folio check <file.md>` to verify every annotation anchors in one place, then `folio accept <file.md> --all --source agent --dry-run` to verify the edits apply. If any fail, re-check the `folio render` output and fix the offending `context_before`/`target` values before finishing.
 
 ---
 
 ## If the Folio MCP server is connected
 
-When tools named `render`, `annotate`, `focused_annotation` and so on come from a `folio` MCP server (Folio ▸ Settings… ▸ Agents in the app), use them instead of the CLI and of writing the sidecar by hand. The workflow is the same: `render`, then `annotate` with `context_before` and `target` copied from it, then `verify`. `annotate` refuses the whole batch, naming the ones that do not anchor, so fix those and send it again. `reply` answers a thread, and `list_annotations` shows the threads. `annotations_since` (or `folio changes`) polls for what is new: pass the `cursor` it returned as `since`, and your own `author` as `exclude_author` to skip your own writes (optional). `focused_annotation` gives the annotation the person has open, with its thread, so "answer this one" can be done without asking which. Paths must be absolute.
+When tools named `render`, `annotate`, `focused_annotation` and so on come from a `folio` MCP server (Folio ▸ Settings… ▸ Agents in the app), use them instead of the CLI and of writing the sidecar by hand. The workflow is the same: `render`, then `annotate` with `context_before` and `target` copied from it, then `verify`. `annotate` refuses the whole batch, naming the ones that do not anchor or are ambiguous, so fix those and send it again. `reply` answers a thread, and `list_annotations` shows the threads. `annotations_since` (or `folio changes`) polls for what is new: pass the `cursor` it returned as `since`, and your own `author` as `exclude_author` to skip your own writes (optional). `focused_annotation` gives the annotation the person has open, with its thread, so "answer this one" can be done without asking which. Paths must be absolute.
 
 ---
 
@@ -163,7 +163,7 @@ Do not add `\n`, `\n\n`, or block markers at the boundary.
 
 ### Rule 3: Use enough context
 
-`context_before` should be approximately 50–100 characters of plain text immediately preceding the target. Short context risks false matches if the same phrase appears elsewhere in the document. Longer is safer.
+`context_before` should be approximately 50–100 characters of plain text immediately preceding the target. With `target` it must be in the document only once: if the same phrase appears elsewhere, start `context_before` earlier. Longer is safer.
 
 ---
 
@@ -198,7 +198,7 @@ folio annotate <file.md> --kind insert --context-before "rendered text before" -
 
 # List pending annotations (optionally filter by kind or source)
 folio review <file.md> [--kind replace] [--source agent] [--json]
-# With --json, --positions adds where each one anchors: `anchored`, and byte offsets `start` and `end` into the file
+# With --json, --positions adds where each one anchors: `anchored`, `ambiguous`, and byte offsets `start` and `end` into the file
 folio review <file.md> --json --positions
 
 # Reply on an annotation's thread; prints the new reply id
@@ -218,7 +218,7 @@ folio accept <file.md> --all --source agent
 folio reject <file.md> --all --source agent
 ```
 
-If `folio check` fails, your sidecar JSON is malformed. If `folio accept --dry-run` reports that an annotation failed to anchor, run `folio render <file.md>` and compare its output against your `context_before`/`target` — the rendered text is the ground truth.
+If `folio check` fails, its message says whether the sidecar JSON is malformed, an annotation does not anchor, or one is ambiguous (add to its `context_before`). If an annotation does not anchor, run `folio render <file.md>` and compare its output against your `context_before`/`target` — the rendered text is the ground truth.
 
 ---
 
@@ -275,7 +275,7 @@ Write only the visible link text, not the markdown `[text](url)` wrapper. `folio
 Backslashes in text (e.g., in inline code or LaTeX) must be doubled inside JSON strings: `\\` not `\`. A single unescaped backslash is invalid JSON and will make `folio check` fail. Similarly, backtick characters in markdown source (`\``) are just `` ` `` in the rendered text — write them as a literal backtick in the JSON value, not as `\``.
 
 **Short `context_before` on repeated phrases**
-If "the" appears 50 times in the document, `context_before: "the"` will anchor to the first one. Use a long, unique slice of text.
+If "the" appears 50 times in the document, nothing says which one `context_before: "the"` means, and the annotation is ambiguous: `folio annotate` refuses it, `folio check` fails on it, and a suggestion cannot be accepted. Use a long, unique slice of text. In sections with the same structure, start `context_before` in the section's own heading or text. Near the start of the document, where there is nothing more before it, take a longer `target`.
 
 ## Linking to an annotation or a passage
 

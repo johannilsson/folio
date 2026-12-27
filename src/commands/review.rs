@@ -27,12 +27,14 @@ fn pending<'a>(sidecar: &'a Sidecar, kind: Option<&str>, source: Option<Annotati
 }
 
 /// An annotation as JSON, with where it anchors in `content`: `anchored`, and when it does,
-/// the `start` and `end` byte offsets into the file (equal for a comment or an insertion).
+/// the `start` and `end` byte offsets into the file (equal for a comment or an insertion). When it is `ambiguous`, it
+/// fits more than one place, and these are of the first.
 fn with_position(ann: &Annotation, content: &str) -> serde_json::Value {
     let mut value = serde_json::to_value(ann).expect("an annotation is JSON");
-    let span = ann.anchor(content);
-    value["anchored"] = json!(span.is_some());
-    if let Some((start, end)) = span {
+    let place = ann.anchor(content);
+    value["anchored"] = json!(place.is_some());
+    value["ambiguous"] = json!(place.is_some_and(|place| !place.unique));
+    if let Some((start, end)) = place.map(|place| place.range) {
         value["start"] = json!(start);
         value["end"] = json!(end);
     }
@@ -167,7 +169,10 @@ mod tests {
         let doc = "Hello world.\n";
         let delete = with_position(&s.annotations[0], doc);
         assert_eq!((delete["anchored"].as_bool(), delete["start"].as_u64(), delete["end"].as_u64()), (Some(true), Some(6), Some(11)));
-        assert_eq!(delete["id"], s.annotations[0].id);
+        assert_eq!((delete["ambiguous"].as_bool(), &delete["id"]), (Some(false), &json!(s.annotations[0].id)));
+        // In a text that has it twice, the first one's.
+        let twice = with_position(&s.annotations[0], "Hello world. Hello world.\n");
+        assert_eq!((twice["ambiguous"].as_bool(), twice["start"].as_u64()), (Some(true), Some(6)));
     }
 
     #[test]

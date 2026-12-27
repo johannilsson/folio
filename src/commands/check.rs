@@ -2,7 +2,7 @@
 
 use super::{printable, printable_line, Format};
 use crate::file;
-use crate::sidecar::Sidecar;
+use crate::sidecar::{Annotation, Sidecar};
 use serde_json::json;
 use std::path::Path;
 use std::process;
@@ -24,7 +24,7 @@ fn warn_adjacent_sidecar(file: &Path, folio_path: &Path) {
     }
 }
 
-/// Says whether the sidecar of `file` is valid and every pending annotation in it anchors. Exits with 3 when not.
+/// Says whether the sidecar of `file` is valid and every pending annotation in it anchors in one place. Exits with 3 when not.
 ///
 /// # Errors
 ///
@@ -42,9 +42,10 @@ pub fn run(file: &Path, format: Format) -> anyhow::Result<()> {
     let s = Sidecar::load(&folio_path).unwrap_or_else(|e| fail(e));
 
     // A document that cannot be read (gone, or not UTF-8) is an error, not one with nothing to check.
-    let unanchored = s.unanchored(&file::read(file).unwrap_or_else(|e| fail(e)));
+    let content = file::read(file).unwrap_or_else(|e| fail(e));
+    let (unanchored, ambiguous) = (s.unanchored(&content), s.ambiguous(&content));
 
-    if unanchored.is_empty() {
+    if unanchored.is_empty() && ambiguous.is_empty() {
         match format {
             Format::Json => println!("{}", json!({ "valid": true, "sidecar": folio_path, "annotations": s.annotations.len() })),
             Format::Text => println!("{}  valid  ({} annotations)", printable_line(&folio_path.display().to_string()), s.annotations.len()),
@@ -53,13 +54,23 @@ pub fn run(file: &Path, format: Format) -> anyhow::Result<()> {
     }
     match format {
         Format::Json => {
-            let ids: Vec<&str> = unanchored.iter().map(|a| a.id.as_str()).collect();
-            println!("{}", json!({ "valid": false, "sidecar": folio_path, "annotations": s.annotations.len(), "unanchorable": ids }));
+            let ids = |found: &[&Annotation]| json!(found.iter().map(|a| &a.id).collect::<Vec<_>>());
+            println!(
+                "{}",
+                json!({
+                    "valid": false, "sidecar": folio_path, "annotations": s.annotations.len(),
+                    "unanchorable": ids(&unanchored), "ambiguous": ids(&ambiguous),
+                })
+            );
         }
         Format::Text => {
             for a in &unanchored {
                 let id = printable_line(&a.id);
                 eprintln!("error: {id} ({}): cannot anchor — context_before + target not found in rendered document", a.kind);
+            }
+            for a in &ambiguous {
+                let id = printable_line(&a.id);
+                eprintln!("error: {id} ({}): ambiguous — context_before + target fits more than one place in the document", a.kind);
             }
         }
     }

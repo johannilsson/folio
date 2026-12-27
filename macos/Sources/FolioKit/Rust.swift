@@ -30,32 +30,45 @@ public enum Rust {
         }
     }
 
-    /// Where each of `anchors` is in the markdown `doc`, by id, in UTF-16 units. One that is not found is left out.
-    public static func anchor(_ anchors: [Anchor], in doc: String) throws -> [String: NSRange] {
-        struct Place: Decodable {
+    /// Where an annotation or a passage is in a document.
+    public struct Place: Equatable {
+        /// In UTF-16 units.
+        public let range: NSRange
+        /// It fits more than one place, and `range` is the first of them.
+        public let isAmbiguous: Bool
+    }
+
+    /// Where each of `anchors` is in the markdown `doc`, by id. One that is not found is left out.
+    public static func anchor(_ anchors: [Anchor], in doc: String) throws -> [String: Place] {
+        struct Found: Decodable {
             let id: String
             let charFrom: Int?
             let charTo: Int?
+            let ambiguous: Bool?
         }
-        let places = try answer(folio_anchor(doc, json(anchors), true), as: [Place].self)
-        var ranges: [String: NSRange] = [:]
-        for place in places {
-            guard let from = place.charFrom, let to = place.charTo else { continue }
-            ranges[place.id] = NSRange(location: from, length: max(0, to - from))
+        var places: [String: Place] = [:]
+        for found in try answer(folio_anchor(doc, json(anchors), true), as: [Found].self) {
+            guard let from = found.charFrom, let to = found.charTo else { continue }
+            places[found.id] = Place(
+                range: NSRange(location: from, length: max(0, to - from)),
+                isAmbiguous: found.ambiguous == true
+            )
         }
-        return ranges
+        return places
     }
 
     /// The words a selection is anchored by, as rendered text.
     public struct RenderedSelection: Equatable, Decodable {
+        /// Empty for a point.
         public let target: String
-        /// Up to 30 characters before it.
+        /// The 30 characters before it, or as many more as it takes to be found nowhere else.
         public let contextBefore: String
     }
 
     /// The selection `range` (UTF-16, as the text view has it) of the markdown `doc` as rendered text,
-    /// which is what agents and the preview anchor by: the selected words and up to 30 characters
-    /// before them, without markdown syntax. Nil when none of it is rendered text.
+    /// which is what agents and the preview anchor by: the selected words and enough of the
+    /// text before them to find them by, without markdown syntax. An empty range is a point, which has only the words
+    /// before it. Nil when none of it is rendered text.
     public static func renderedSelection(doc: String, range: NSRange) throws -> RenderedSelection? {
         let json = try text(folio_rendered_selection(doc, range.location, range.upperBound))
         return json == "{}" ? nil : try decode(json)
