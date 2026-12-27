@@ -77,7 +77,7 @@ flowchart TB
 - `location.rs`:
   - `folio_path`: the sidecar is `<git root, else the file's folder>/.folio/<path relative to root>.folio`, wherever the command runs (`detect_root`, `folio_path_in`). The CLI, sets, MCP and the app use the same rule.
   - `repo_identity`: the repo (origin's last path segment, else the main checkout's folder) and branch of a root, read from `.git` without running `git`. It names a worktree by its repo and branch, never by its folder.
-- `file.rs`: reading a file with its path in the error, replacing one whole through a temporary file and a rename (sidecars, sets, wiki pages, other tools' configs), and a file's name as text.
+- `file.rs`: reading a file with its path in the error, replacing one whole through a temporary file and a rename (sidecars, sets, wiki pages, other tools' configs), following a link and keeping the file's permissions, and a file's name as text.
 
 ### The desktop around it
 
