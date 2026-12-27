@@ -110,6 +110,8 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         pendingRange = nil
         pictures = [:]
         requestedPictures = []
+        // The mouse is over none of its changes until it moves, and is then reported again.
+        overRun = nil
         marks.reset()
         replace(with: (try? document.readFile()) ?? "", keepingSelection: false)
         // Undo never reaches into the previous file.

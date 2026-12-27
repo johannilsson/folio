@@ -230,16 +230,13 @@ final class AnnotationController {
         refresh()
     }
 
-    /// Another file is about to be shown (a set's sidebar): it starts with its changes closed. Before the views load it,
-    /// which would draw it with the last file's open: they are kept by number (`ChangeReview.open`).
-    func closeChanges() {
-        review.closeAll()
-    }
-
     /// Another file is on screen (a set's sidebar): nothing of the last one carries over.
     func fileChanged(store newStore: AnnotationStore) {
         store.onChange = nil
         cancelForm()
+        // Changes are known by number: the same numbers in this file are other changes.
+        review.closeAll()
+        hoveredChange = nil
         stopMotion()
         unseen = [:]
         for card in cards.values { card.removeFromSuperview() }

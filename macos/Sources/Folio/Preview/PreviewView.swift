@@ -115,6 +115,7 @@ final class PreviewView: NSView, AnnotationSurface {
         markdown = ""
         pending = []
         pendingRange = nil
+        textView.forgetHoveredChange()
         marks.reset()
         room.reset()
         setMarkdown((try? document.readFile()) ?? "")
