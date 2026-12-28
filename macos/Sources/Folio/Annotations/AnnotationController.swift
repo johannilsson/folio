@@ -874,9 +874,16 @@ final class AnnotationController {
             gone.view.drawnHeight = height
             views.append(gone.view)
             let row = gone.anchor.flatMap { anchor in
-                guard gone.accepted else { return anchor.row.flatMap { surface.row(again: $0) } }
-                let replacement = gone.view.annotation.replacement
-                return surface.row(at: CardMotion.acceptedEnd(from: anchor.from, replacement: replacement))
+                let annotation = gone.view.annotation
+                guard gone.accepted,
+                    let place = CardMotion.acceptedPlace(
+                        annotation.kind,
+                        from: anchor.from,
+                        replacement: annotation.replacement,
+                        in: surface.markdown
+                    )
+                else { return anchor.row.flatMap { surface.row(again: $0) } }
+                return surface.row(of: place)
             }
             items.append(
                 .init(
@@ -1277,6 +1284,9 @@ final class AnnotationController {
             showToast("Accepted \(annotation.kind.name)")
         } catch {
             surface.flashAfterReload(nil)
+            // The text may have been written and the sidecar not: then its words are gone, and it is lost as any other.
+            accepting.remove(id)
+            anchorsChanged(Array(reported.values))
             fail(error)
         }
     }

@@ -275,7 +275,15 @@ extension SelfTest {
         another["kind"] = "replace"
         another["replacement"] = "as it is"
         replaceSidecar([another])
-        _ = await until(seconds: 8) { self.pane.anchors["in5"] != nil && card("in5")?.superview === host.gutter }
+        // The cards before it go first, and it glides up as they do: accepted once it is still.
+        var last: CGFloat?
+        _ = await until(seconds: 8) {
+            guard self.pane.anchors["in5"] != nil, let new = card("in5"), new.superview === host.gutter,
+                self.pane.cards.count == 1
+            else { return false }
+            defer { last = new.frame.minY }
+            return new.frame.minY == last
+        }
         await check("the card of an accepted suggestion goes from its place in the pane") { acceptedStays("in5") }
 
         AppConfig.commentsInline = wasInline

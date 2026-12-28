@@ -817,6 +817,10 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
         self.row(at: row.end)
     }
 
+    func row(of place: CardMotion.AcceptedPlace) -> CardLayout.Row? {
+        row(at: place.character)
+    }
+
     func setInlineRoom(_ new: [Int: CGFloat]) -> Bool {
         guard room.set(new, in: textView) else { return false }
         relayout()

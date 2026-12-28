@@ -82,10 +82,48 @@ import Testing
         #expect(kept == ["a", "b"])
     }
 
-    @Test func anAcceptedSuggestionEndsWhereItsNewWordsDo() {
-        #expect(CardMotion.acceptedEnd(from: 10, replacement: "words") == 14)
-        #expect(CardMotion.acceptedEnd(from: 10, replacement: nil) == 10)
-        #expect(CardMotion.acceptedEnd(from: 10, replacement: "") == 10)
+    @Test func onlyAnAcceptThatChangesTheTextHasANewPlace() {
+        // A highlight keeps the row it had: the one its words end in, not the one they start in.
+        #expect(CardMotion.acceptedPlace(.highlight, from: 0, replacement: nil, in: "One\n\nTwo\n") == nil)
+        #expect(CardMotion.acceptedPlace(.comment, from: 0, replacement: nil, in: "One\n\nTwo\n") == nil)
+    }
+
+    /// Accepting `replacement` for `target` in the text below, or putting it in after `target`: the paragraph of the
+    /// preview that the card goes from under.
+    @Test(arguments: [
+        (AnnotationKind.replace, "foo.", "bar.", "First para bar."),
+        (.replace, "foo.", "**foo.**", "First para foo."),
+        (.replace, "foo.", "`bar`", "First para bar"),
+        (.replace, "foo.", "[bar](http://x.y)", "First para bar"),
+        (.replace, "foo.", "bar.\n", "First para bar."),
+        (.replace, "foo.", "bar.\n\nMore.", "More."),
+        (.delete, " foo.", "", "First para"),
+        (.delete, "para ", "", "First foo."),
+        (.delete, "Second ", "", "one here."),
+        (.delete, "Second one here.", "", "First para foo."),
+        (.delete, "Third.", "", "one here."),
+        (.insert, "First para foo.\n\n", "New para.\n\n", "New para."),
+        (.insert, "First para foo.", "\n\nNew para.", "New para."),
+    ])
+    @MainActor
+    func theCardOfAnAcceptedSuggestionGoesFromTheRowOfItsWords(
+        kind: AnnotationKind,
+        target: String,
+        replacement: String,
+        row expected: String
+    ) throws {
+        let file = "First para foo.\n\nSecond one here.\n\nThird.\n" as NSString
+        var range = file.range(of: target)
+        if kind == .insert { range = NSRange(location: range.upperBound, length: 0) }
+        let accepted = file.replacingCharacters(in: range, with: replacement)
+        let place = try #require(
+            CardMotion.acceptedPlace(kind, from: range.location, replacement: replacement, in: accepted)
+        )
+        let preview = PreviewBuilder.build(accepted, plantUML: false)
+        let shown = try #require(preview.displayLocation(of: place))
+        let text = preview.text.string as NSString
+        let row = text.substring(with: text.paragraphRange(for: NSRange(location: shown, length: 0)))
+        #expect(row.contains(expected))
     }
 
     @Test func anAnnotationAcceptedInTimeIsNotLost() {
