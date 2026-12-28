@@ -71,6 +71,7 @@ See [the native preview](preview.md).
 
 - `SourceEditorView` is a TextKit 1 `NSTextView`, laid out at full height inside `EditorScrollView` (it does not scroll itself).
 - It comes with `MarkdownHighlighter` (line-based, in FolioKit), `LineNumberView`, and annotation marks drawn as temporary attributes.
+  - The highlighter runs over the whole text with every key, but sets attributes only where they differ: setting them, even to what they were, makes TextKit lay that text out again. It compares after `fixAttributes`, as the storage holds AppKit's fallback fonts (for "↩", say).
 - The text is in the preview's font; code and tables are monospaced. A table's rows are not wrapped, so its columns stay lined up: a table wider than the text scrolls sideways on its own, with a thin bar under it.
   - `MarkdownHighlighter.tables` finds the tables; `TableScroll` (FolioKit) is how far one may scroll and where it goes to show the caret.
   - `TableScroller` keeps how far each table is scrolled. `TableContainer` gives a table's row room past the edge, moved left by that much, and `SourceLayoutManager` clips what it draws to the text.

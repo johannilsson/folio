@@ -122,6 +122,66 @@ import Testing
         #expect(lineCount("Text") > 1)
     }
 
+    /// Records the part of a text storage that each edit touches.
+    private final class Edits: NSObject, NSTextStorageDelegate {
+        var ranges: [NSRange] = []
+
+        func textStorage(
+            _ textStorage: NSTextStorage,
+            didProcessEditing editedMask: NSTextStorageEditActions,
+            range editedRange: NSRange,
+            changeInLength delta: Int
+        ) {
+            ranges.append(editedRange)
+        }
+    }
+
+    /// With characters the font does not have, before and after the edit: AppKit gives those another font.
+    let arrows = "First ↩ line\n\nSome text here\n\n## Heading ⋮\n\nLast `code` ↩ line\n"
+
+    @Test(arguments: [1, 1.5]) func stylingAgainTouchesNothing(zoom: CGFloat) {
+        let storage = NSTextStorage(string: arrows)
+        MarkdownHighlighter.apply(to: storage, zoom: zoom)
+        let edits = Edits()
+        storage.delegate = edits
+        MarkdownHighlighter.apply(to: storage, zoom: zoom)
+        #expect(edits.ranges.allSatisfy { $0.length == 0 })
+    }
+
+    @Test func stylingAgainTakesAwayALookPutOnTheText() {
+        // The space the editor leaves for removed words, which it puts back after each restyle.
+        let storage = highlighted()
+        storage.addAttribute(.kern, value: 9, range: NSRange(location: at("Some", storage), length: 1))
+        MarkdownHighlighter.apply(to: storage)
+        #expect(storage.isEqual(to: highlighted()))
+    }
+
+    @Test func anEditIsStyledWithoutTouchingTheOtherLines() {
+        let storage = NSTextStorage(string: arrows)
+        MarkdownHighlighter.apply(to: storage)
+        storage.replaceCharacters(in: NSRange(location: at("text", storage), length: 4), with: "**bold**")
+        let edits = Edits()
+        storage.delegate = edits
+        MarkdownHighlighter.apply(to: storage)
+        let line = (storage.string as NSString).lineRange(for: NSRange(location: at("**bold**", storage), length: 0))
+        let touched = edits.ranges.filter { $0.length > 0 }
+        #expect(!touched.isEmpty)
+        #expect(touched.allSatisfy { NSIntersectionRange($0, line) == $0 })
+    }
+
+    @Test(arguments: [1, 1.5]) func anEditedTextLooksLikeOneOpenedAnew(zoom: CGFloat) {
+        let storage = NSTextStorage(string: arrows)
+        MarkdownHighlighter.apply(to: storage, zoom: zoom)
+        // A fence that opens changes the look of all that follows it, and one that goes changes it back.
+        for (old, new) in [("Some text", "```\nSome text"), ("Heading", "# Heading ↩"), ("```\n", "> ")] {
+            storage.replaceCharacters(in: (storage.string as NSString).range(of: old), with: new)
+            MarkdownHighlighter.apply(to: storage, zoom: zoom)
+            let anew = NSTextStorage(string: storage.string)
+            MarkdownHighlighter.apply(to: anew, zoom: zoom)
+            #expect(storage.isEqual(to: anew))
+        }
+    }
+
     @Test func everyLineHasTheEditorsLineHeight() {
         let storage = highlighted()
         let style =
