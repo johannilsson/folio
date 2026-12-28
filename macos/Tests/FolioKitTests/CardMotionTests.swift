@@ -76,6 +76,18 @@ import Testing
         #expect(lost == ["b"])
     }
 
+    @Test func anAnnotationBeingAcceptedKeepsItsPlace() {
+        // Its words are gone from the text and it is still pending: its card stays where it was, as a suspect's does.
+        let kept = CardMotion.keepingPlace(suspects: ["b", "c"], accepting: ["a"], pending: ["a", "b"])
+        #expect(kept == ["a", "b"])
+    }
+
+    @Test func anAcceptedSuggestionEndsWhereItsNewWordsDo() {
+        #expect(CardMotion.acceptedEnd(from: 10, replacement: "words") == 14)
+        #expect(CardMotion.acceptedEnd(from: 10, replacement: nil) == 10)
+        #expect(CardMotion.acceptedEnd(from: 10, replacement: "") == 10)
+    }
+
     @Test func anAnnotationAcceptedInTimeIsNotLost() {
         // The sidecar saying it is resolved came before the grace ended: it is no longer pending.
         let lost = CardMotion.confirmedLost(ids: ["a", "b"], suspects: ["a", "b"], pending: ["b"], reported: [])

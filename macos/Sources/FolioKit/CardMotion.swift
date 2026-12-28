@@ -279,6 +279,23 @@ public enum CardMotion {
         before.subtracting(after).intersection(pending).subtracting(accepting)
     }
 
+    /// The annotations that keep their last place when a report of the text leaves them out: those whose words went a
+    /// moment ago (`suspects`), and those being accepted, whose cards go from where they are. Only while they are
+    /// pending.
+    public static func keepingPlace(
+        suspects: Set<String>,
+        accepting: Set<String>,
+        pending: Set<String>
+    ) -> Set<String> {
+        suspects.union(accepting).intersection(pending)
+    }
+
+    /// The last character in the file (UTF-16) of what an accepted suggestion at `from` put in: its card goes from
+    /// under the row that holds it. With nothing put in (a delete), where the words were.
+    public static func acceptedEnd(from: Int, replacement: String?) -> Int {
+        from + max(0, (replacement ?? "").utf16.count - 1)
+    }
+
     /// How long an annotation whose words went keeps its last place before it is lost (`confirmedLost`): the
     /// document polls every 0.3 s, and an agent's `folio accept` writes the text before the sidecar.
     public static let lostGrace: TimeInterval = 0.7

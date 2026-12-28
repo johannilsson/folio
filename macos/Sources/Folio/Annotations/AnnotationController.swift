@@ -293,7 +293,8 @@ final class AnnotationController {
                 self?.confirmLost(lost)
             }
         }
-        for id in suspects.intersection(pending) where latest[id] == nil { latest[id] = anchors[id] }
+        let kept = CardMotion.keepingPlace(suspects: suspects, accepting: accepting, pending: pending)
+        for id in kept where latest[id] == nil { latest[id] = anchors[id] }
         guard latest != anchors || !anchorsKnown else { return }
         // An accepted suggestion changes the text: the cards in the pane glide to where they go rather than jump.
         let glide = !accepting.isEmpty || leaving.values.contains(where: \.accepted)
@@ -872,7 +873,11 @@ final class AnnotationController {
             let height = leavingHeight(gone)
             gone.view.drawnHeight = height
             views.append(gone.view)
-            let row = gone.anchor?.row.flatMap { surface.row(again: $0) }
+            let row = gone.anchor.flatMap { anchor in
+                guard gone.accepted else { return anchor.row.flatMap { surface.row(again: $0) } }
+                let replacement = gone.view.annotation.replacement
+                return surface.row(at: CardMotion.acceptedEnd(from: anchor.from, replacement: replacement))
+            }
             items.append(
                 .init(
                     row: row,
