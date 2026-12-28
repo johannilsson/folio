@@ -31,7 +31,7 @@ final class SelfTest {
     /// document, and none relies on what the ones before it left behind: `source` sets up what it needs, and
     /// those after it start from `startOver`.
     enum Area: String, CaseIterable {
-        case preview, source, scrolling, annotations, inline, windows, sets, wiki, items, welcome
+        case preview, source, scrolling, annotations, inline, find, windows, sets, wiki, items, welcome
     }
 
     private func runs(_ area: Area) -> Bool { only?.contains(area) ?? true }
@@ -124,8 +124,13 @@ final class SelfTest {
             await startOver()
             await undoAcrossModesChecks()
         }
+        if runs(.find) {
+            await startOver()
+            await findChecks()
+        }
 
-        // For a human to look at: FOLIO_SNAPSHOT=/path/to/base saves base-*.png pictures.
+        // For a human to look at: FOLIO_SNAPSHOT=/path/to/base saves base-*.png pictures. These come with any area;
+        // the areas save the pictures of what they check.
         if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] { await tour(base) }
 
         // A second window shows its own file.
@@ -167,7 +172,7 @@ final class SelfTest {
 
     // MARK: helpers for the checks
 
-    /// The first window as `scrolling`, `annotations` and `inline` start from, whichever areas ran before: the
+    /// The first window as `scrolling`, `annotations`, `inline` and `find` start from, whichever areas ran before: the
     /// preview with the comments pane open, no annotations, and the document with two suggestions accepted.
     private func startOver() async {
         if controller.sourceOn { send("toggleSource:") }

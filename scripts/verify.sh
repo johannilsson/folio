@@ -7,12 +7,13 @@
 #   does not recognise, or a base it cannot find, runs everything. See docs/development.md.
 #   --system-only leaves out what gives the same answer on Linux (tokens, frontend, Rust format and lints), for
 #   CI's macOS and Windows jobs. The self-test then needs a frontend/dist built elsewhere.
-#   --plan runs nothing: it prints whether macOS and Windows have anything to check, for CI.
+#   --plan runs nothing: it prints whether macOS and Windows have anything to check, and the self-test areas whose
+#   pictures the change can affect (empty means all of them), for CI.
 cd "$(dirname "$0")/.."
 
 # What to run. Everything, unless --changed narrows it.
 run_frontend=1 run_rust=1 run_macos_build=1 run_swift_tests=1 run_selftest=1
-all_areas=0
+all_areas=0 all_pictures=0
 areas=""   # a comma-separated list for the self-test's --only; empty means all of it
 
 args=" $* "
@@ -49,7 +50,9 @@ if has --changed; then
         # Nothing the app runs.
         src/commands/status.rs|src/commands/init.rs|tests/*) rust ;;
 
-        macos/Sources/FolioKit/*|macos/Tests/*) app; run_swift_tests=1 ;;
+        # Its rules reach every view: no self-test, but all the pictures.
+        macos/Sources/FolioKit/*) app; run_swift_tests=1 all_pictures=1 ;;
+        macos/Tests/*) app; run_swift_tests=1 ;;
 
         # The app's views have no unit tests, so no FolioKit tests from here on.
         macos/Sources/Folio/SelfTest/SelfTest+Preview*|macos/Sources/Folio/SelfTest/SelfTest+MCP.swift) app preview ;;
@@ -57,6 +60,7 @@ if has --changed; then
         macos/Sources/Folio/SelfTest/SelfTest+Scrolling.swift) app scrolling sets ;;
         macos/Sources/Folio/SelfTest/SelfTest+Annotations.swift) app annotations ;;
         macos/Sources/Folio/SelfTest/SelfTest+Inline.swift) app inline ;;
+        macos/Sources/Folio/SelfTest/SelfTest+Find.swift) app find ;;
         macos/Sources/Folio/SelfTest/SelfTest+Sets.swift) app sets ;;
         macos/Sources/Folio/SelfTest/SelfTest+Wiki.swift) app wiki items ;;
         macos/Sources/Folio/SelfTest/SelfTest+Welcome.swift) app welcome ;;
@@ -89,6 +93,7 @@ if has --changed; then
     ((run_selftest)) && run_frontend=1
     echo "▸ --changed: frontend=$run_frontend rust=$run_rust macos-build=$run_macos_build swift-tests=$run_swift_tests self-test=${run_selftest}${areas:+ ($areas)}" >&2
   else
+    all_areas=1
     echo "▸ --changed: no base to compare with, running everything" >&2
   fi
 fi
@@ -96,6 +101,8 @@ fi
 if has --plan; then
   echo "macos=$run_macos_build"
   echo "windows=$run_rust"
+  # `find` stands for no area at all: --only needs one, and the pictures every run takes come with it.
+  if ((all_areas || all_pictures)) || ! has --changed; then echo "pictures="; else echo "pictures=${areas:-find}"; fi
   exit 0
 fi
 

@@ -24,6 +24,7 @@ jobs:
     outputs:
       macos: ${{ steps.plan.outputs.macos }}
       windows: ${{ steps.plan.outputs.windows }}
+      pictures: ${{ steps.plan.outputs.pictures }}
       dist: ${{ steps.dist.outputs.dist }}
     steps:
       - uses: actions/checkout@v7
@@ -63,8 +64,8 @@ jobs:
         working-directory: frontend
         run: pnpm dedupe --check
 
-      # A pull request runs only what its files can affect (--changed); main, and a pull request with the
-      # `pictures` label, run everything.
+      # A pull request runs only what its files can affect (--changed); main runs everything. So does a pull request
+      # with the `pictures` label, here only: the pictures need the frontend, whatever changed.
       - name: Verify
         env:
           NARROW: >-
@@ -89,7 +90,7 @@ jobs:
 
   macos:
     needs: linux
-    if: needs.linux.outputs.macos == '1' || contains(github.event.pull_request.labels.*.name, 'pictures')
+    if: needs.linux.outputs.macos == '1'
     # Write access is for the pictures branch and comment, see scripts/ci-pictures.sh.
     permissions:
       contents: write
@@ -115,10 +116,7 @@ jobs:
       - name: Verify
         if: github.event.action != 'labeled'
         env:
-          NARROW: >-
-            ${{ github.event_name == 'pull_request'
-            && !contains(github.event.pull_request.labels.*.name, 'pictures')
-            && '--changed HEAD^1' || '' }}
+          NARROW: ${{ github.event_name == 'pull_request' && '--changed HEAD^1' || '' }}
         run: ./scripts/verify.sh --system-only $NARROW
 
       # TEMPORARY, to be removed before merging: every self-test area on its own.
@@ -128,7 +126,7 @@ jobs:
           FOLIO_CLI: ${{ github.workspace }}/target/release/folio
         run: |
           failed=()
-          for area in preview source scrolling annotations inline windows sets wiki items welcome; do
+          for area in preview source scrolling annotations inline find windows sets wiki items welcome; do
             echo "▸ $area alone"
             start=$SECONDS
             # A run that hangs is ended after two minutes, so the others still run.
@@ -144,23 +142,27 @@ jobs:
         run: cargo build --release && swift build --package-path macos
 
       # The pictures are only taken for a pull request with the `pictures` label, for changes that
-      # touch what the app looks like. The tour only runs with FOLIO_SNAPSHOT set, as it does locally,
-      # so it is a separate run that does not gate the job; it is there to be looked at.
+      # touch what the app looks like, and only in the areas the change can affect. The tour only runs with
+      # FOLIO_SNAPSHOT set, as it does locally, so it is a separate run that does not gate the job; it is there to be
+      # looked at. A pull request opened with the label also gets a `labeled` event, whose run takes them.
       - name: Self-test pictures
-        if: always() && contains(github.event.pull_request.labels.*.name, 'pictures')
+        id: pictures
+        if: >-
+          always() && github.event.action != 'opened'
+          && contains(github.event.pull_request.labels.*.name, 'pictures')
         continue-on-error: true
         env:
           FOLIO_SNAPSHOT: ${{ runner.temp }}/snapshots/folio
           FOLIO_CLI: ${{ github.workspace }}/target/release/folio
+          AREAS: ${{ needs.linux.outputs.pictures }}
         run: |
           mkdir -p "$RUNNER_TEMP/snapshots"
-          macos/.build/debug/Folio --self-test macos/selftest.md
+          macos/.build/debug/Folio --self-test macos/selftest.md ${AREAS:+--only "$AREAS"}
 
       # Only for a pull request from this repository: forks and Dependabot get a read-only token.
       - name: Show the pictures on the pull request
         if: >-
-          always() && github.event_name == 'pull_request'
-          && contains(github.event.pull_request.labels.*.name, 'pictures')
+          always() && steps.pictures.outcome != 'skipped'
           && github.event.pull_request.head.repo.full_name == github.repository
           && github.actor != 'dependabot[bot]'
         continue-on-error: true
@@ -171,7 +173,7 @@ jobs:
         run: scripts/ci-pictures.sh
 
       - name: Upload self-test pictures
-        if: always() && contains(github.event.pull_request.labels.*.name, 'pictures')
+        if: always() && steps.pictures.outcome != 'skipped'
         uses: actions/upload-artifact@v7
         with:
           name: selftest-pictures
