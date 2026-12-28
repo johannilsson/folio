@@ -109,8 +109,26 @@ public enum MarkdownHighlighter {
         return tables
     }
 
-    /// Gives all of `storage` its look, its text at `zoom` (`TextZoom`).
+    /// Gives all of `storage` its look, its text at `zoom` (`TextZoom`). Only the parts that look different are
+    /// touched, so after an edit the rest of the text keeps its layout.
     public static func apply(to storage: NSTextStorage, zoom: CGFloat = 1) {
+        let styled = NSMutableAttributedString(string: storage.string)
+        style(styled, zoom: zoom)
+        // The storage has the fonts AppKit falls back to for characters its font does not have (an arrow). Without
+        // them here too, those characters would look different every time.
+        styled.fixAttributes(in: styled.fullRange)
+        storage.beginEditing()
+        styled.enumerateAttributes(in: styled.fullRange) { wanted, range, _ in
+            var stale: [NSRange] = []
+            storage.enumerateAttributes(in: range) { has, part, _ in
+                if !(has as NSDictionary).isEqual(to: wanted) { stale.append(part) }
+            }
+            for part in stale { storage.setAttributes(wanted, range: part) }
+        }
+        storage.endEditing()
+    }
+
+    private static func style(_ storage: NSMutableAttributedString, zoom: CGFloat) {
         let text = storage.string as NSString
         storage.beginEditing()
         storage.setAttributes(

@@ -46,9 +46,12 @@ public struct LineChanges: Equatable, Sendable {
         self.lineCount = lineCount
     }
 
-    /// The lines of `text`, split at "\n".
+    /// The lines of `text`, split at "\n". A text view's string is made native first: splitting it as it comes is
+    /// several times slower, and this runs with every key.
     public static func lines(_ text: String) -> [Substring] {
-        text.split(separator: "\n", omittingEmptySubsequences: false)
+        var text = text
+        text.makeContiguousUTF8()
+        return text.split(separator: "\n", omittingEmptySubsequences: false)
     }
 
     /// The runs of lines that differ between `committed` and `now`. With `merging`, runs with only blank lines

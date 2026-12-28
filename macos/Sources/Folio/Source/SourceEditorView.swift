@@ -532,8 +532,13 @@ final class SourceEditorView: NSView, AnnotationSurface, NSTextViewDelegate, NST
             new[word.at - 1, default: 0] += textView.ghostWidth(word.text)
         }
         guard !new.isEmpty || !gaps.isEmpty else { return }
+        // Only where there is a space: taking it off the whole text would lay all of it out again with every key.
+        var old: [NSRange] = []
+        storage.enumerateAttribute(.kern, in: storage.fullRange) { value, range, _ in
+            if value != nil { old.append(range) }
+        }
         storage.beginEditing()
-        storage.removeAttribute(.kern, range: storage.fullRange)
+        for range in old { storage.removeAttribute(.kern, range: range) }
         for (index, width) in new {
             storage.addAttribute(.kern, value: width, range: NSRange(location: index, length: 1))
         }
