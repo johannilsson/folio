@@ -425,12 +425,63 @@ extension SelfTest {
         }
         view.setSelectedRange(NSRange(location: 0, length: 0))
         await check("the caret leaving puts the picture back") { await self.until { view.swapped.count == 2 } }
+        let theme = AppConfig.theme
+        window.window?.appearance = NSAppearance(named: .aqua)
+        SettingsWindowController.apply(theme: Theme.named("solarized"))
+        await check("the hint over a picture is on the theme's paper") {
+            await self.until {
+                guard let layout = view.layoutManager, let container = view.textContainer,
+                    let image = view.swapped.first(where: { !$0.diagram })
+                else { return false }
+                let slot = layout.lineFragmentRect(
+                    forGlyphAt: layout.glyphIndexForCharacter(at: image.range.location),
+                    effectiveRange: nil
+                )
+                // In the hint, right of its words: it is 6 points in from the picture's top right corner.
+                let point = NSPoint(
+                    x: view.textContainerOrigin.x + container.lineFragmentPadding + image.fit.size.width - 10,
+                    y: view.textContainerOrigin.y + slot.minY + SourcePictures.Fit.margin + 16
+                )
+                guard
+                    let moved = NSEvent.mouseEvent(
+                        with: .mouseMoved,
+                        location: view.convert(point, to: nil),
+                        modifierFlags: [],
+                        timestamp: ProcessInfo.processInfo.systemUptime,
+                        windowNumber: window.window?.windowNumber ?? 0,
+                        context: nil,
+                        eventNumber: 0,
+                        clickCount: 0,
+                        pressure: 0
+                    )
+                else { return false }
+                view.mouseMoved(with: moved)
+                return self.isSolarizedPaper(at: point, in: view)
+            }
+        }
+        if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] {
+            await snapshot("\(base)-source-picture-hint.png", of: window)
+        }
+        SettingsWindowController.apply(theme: theme)
+        window.window?.appearance = nil
         view.setSelectedRange(NSRange(location: string.range(of: "![Qvevri").location, length: 0))
         await check("the caret on an image line gives its text back") {
             await self.until { view.swapped.count == 1 && view.swapped.first?.diagram == true }
         }
         source.flushSave()
         (window.document as? NSDocument)?.close()
+    }
+
+    /// Whether `view` draws Solarized's light paper at `point`, #fdf6e3: warm, where the system's text background is
+    /// white.
+    private func isSolarizedPaper(at point: NSPoint, in view: NSView) -> Bool {
+        let area = NSRect(x: point.x - 1, y: point.y - 1, width: 2, height: 2)
+        guard let rep = view.bitmapImageRepForCachingDisplay(in: area) else { return false }
+        view.cacheDisplay(in: area, to: rep)
+        guard let color = rep.colorAt(x: rep.pixelsWide / 2, y: rep.pixelsHigh / 2)?.usingColorSpace(.sRGB) else {
+            return false
+        }
+        return color.redComponent > 0.97 && color.blueComponent > 0.85 && color.blueComponent < 0.93
     }
 
     /// The annotation UI in the source: the marks on the text, ranges that follow the text as it is
@@ -503,6 +554,20 @@ extension SelfTest {
         if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] {
             await snapshot("\(base)-source-suggestions.png")
         }
+        let theme = AppConfig.theme
+        controller.window?.appearance = NSAppearance(named: .aqua)
+        SettingsWindowController.apply(theme: Theme.named("solarized"))
+        await check("the suggested text is on the theme's paper") {
+            guard let suggestion = textView.suggestions.first, let box = textView.box(for: suggestion) else {
+                return false
+            }
+            return self.isSolarizedPaper(at: NSPoint(x: box.maxX - 1, y: box.minY + 1), in: textView)
+        }
+        if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] {
+            await snapshot("\(base)-source-suggestions-solarized.png")
+        }
+        SettingsWindowController.apply(theme: theme)
+        controller.window?.appearance = nil
         await check("each range is the text the annotation is about") {
             let text = self.sourceText as NSString
             guard let comment = range(of: "comment"), let delete = range(of: "delete"),

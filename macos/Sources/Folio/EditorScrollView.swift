@@ -47,7 +47,7 @@ final class ToolbarBlurView: NSView {
 
     override func updateLayer() {
         effectiveAppearance.performAsCurrentDrawingAppearance {
-            layer?.backgroundColor = NSColor.windowBackgroundColor.withAlphaComponent(tint).cgColor
+            layer?.backgroundColor = AppConfig.color(\.background).withAlphaComponent(tint).cgColor
         }
     }
 

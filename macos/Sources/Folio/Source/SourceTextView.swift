@@ -204,7 +204,7 @@ final class SourceTextView: NSTextView {
         shadow.shadowBlurRadius = 6
         shadow.shadowOffset = NSSize(width: 0, height: -2)
         shadow.set()
-        NSColor.textBackgroundColor.setFill()
+        AppConfig.color(\.background).setFill()
         NSBezierPath(roundedRect: chip, xRadius: 6, yRadius: 6).fill()
         NSGraphicsContext.restoreGraphicsState()
         text.draw(at: NSPoint(x: chip.minX + 8, y: chip.midY - size.height / 2))
@@ -909,7 +909,7 @@ final class SourceTextView: NSTextView {
             }
             // Over the text that follows on the line, which it hides: no tint, as a tint in the accent is the
             // selection.
-            NSColor.textBackgroundColor.setFill()
+            AppConfig.color(\.background).setFill()
             for line in laid.lines { line.fill() }
             laid.layoutManager.drawGlyphs(
                 forGlyphRange: NSRange(location: 0, length: laid.layoutManager.numberOfGlyphs),
