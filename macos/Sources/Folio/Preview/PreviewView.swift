@@ -994,6 +994,10 @@ final class PreviewView: NSView, AnnotationSurface {
         self.row(display: row.end)
     }
 
+    func row(of place: CardMotion.AcceptedPlace) -> CardLayout.Row? {
+        model.displayLocation(of: place).flatMap { row(display: $0) }
+    }
+
     /// The row of the character at `index` on screen (`PreviewText.row`). Below a painted block, the
     /// cards clear its paint (`PreviewTextView.drawBackground` pads it by 10).
     private func row(display index: Int) -> CardLayout.Row? {

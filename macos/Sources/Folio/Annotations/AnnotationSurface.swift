@@ -116,6 +116,8 @@ protocol AnnotationSurface: AnyObject {
     func row(at index: Int) -> CardLayout.Row?
     /// The row that ends where `row` did (its `end`, a character on screen), as the text is laid out now.
     func row(again row: CardLayout.Row) -> CardLayout.Row?
+    /// The row of what an accepted suggestion left in the file.
+    func row(of place: CardMotion.AcceptedPlace) -> CardLayout.Row?
     /// Leaves room after rows (by `CardLayout.Row.end`) for the cards under them; empty for none.
     /// The text moves, and the surface reports where the annotations are now. Returns whether the room changed.
     @discardableResult

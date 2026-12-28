@@ -293,7 +293,8 @@ final class AnnotationController {
                 self?.confirmLost(lost)
             }
         }
-        for id in suspects.intersection(pending) where latest[id] == nil { latest[id] = anchors[id] }
+        let kept = CardMotion.keepingPlace(suspects: suspects, accepting: accepting, pending: pending)
+        for id in kept where latest[id] == nil { latest[id] = anchors[id] }
         guard latest != anchors || !anchorsKnown else { return }
         // An accepted suggestion changes the text: the cards in the pane glide to where they go rather than jump.
         let glide = !accepting.isEmpty || leaving.values.contains(where: \.accepted)
@@ -872,7 +873,18 @@ final class AnnotationController {
             let height = leavingHeight(gone)
             gone.view.drawnHeight = height
             views.append(gone.view)
-            let row = gone.anchor?.row.flatMap { surface.row(again: $0) }
+            let row = gone.anchor.flatMap { anchor in
+                let annotation = gone.view.annotation
+                guard gone.accepted,
+                    let place = CardMotion.acceptedPlace(
+                        annotation.kind,
+                        from: anchor.from,
+                        replacement: annotation.replacement,
+                        in: surface.markdown
+                    )
+                else { return anchor.row.flatMap { surface.row(again: $0) } }
+                return surface.row(of: place)
+            }
             items.append(
                 .init(
                     row: row,
@@ -1272,6 +1284,9 @@ final class AnnotationController {
             showToast("Accepted \(annotation.kind.name)")
         } catch {
             surface.flashAfterReload(nil)
+            // The text may have been written and the sidecar not: then its words are gone, and it is lost as any other.
+            accepting.remove(id)
+            anchorsChanged(Array(reported.values))
             fail(error)
         }
     }

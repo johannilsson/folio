@@ -258,8 +258,33 @@ extension SelfTest {
             }
             return kept
         }
+
+        // The card of an accepted suggestion shows its check and closes up where it was, not after the text.
+        func acceptedStays(_ id: String) -> Bool {
+            guard let going = card(id), going.superview != nil else { return false }
+            let was = going.frame.minY
+            press("accept", inCardOf: id)
+            let stayed = going.superview != nil && going.acceptance != nil && abs(going.frame.minY - was) < 30
+            if !stayed { print("    the card was at \(was), now at \(going.frame.minY)") }
+            return stayed
+        }
+        await check("the card of an accepted suggestion goes from under its row") { acceptedStays("in2") }
         send("toggleComments:")
         _ = await until { self.controller.commentsOn && host.paneWidth > 300 }
+        var another = commentJSON("in5", before: "Second paragraph stays ", target: "plain")
+        another["kind"] = "replace"
+        another["replacement"] = "as it is"
+        replaceSidecar([another])
+        // The cards before it go first, and it glides up as they do: accepted once it is still.
+        var last: CGFloat?
+        _ = await until(seconds: 8) {
+            guard self.pane.anchors["in5"] != nil, let new = card("in5"), new.superview === host.gutter,
+                self.pane.cards.count == 1
+            else { return false }
+            defer { last = new.frame.minY }
+            return new.frame.minY == last
+        }
+        await check("the card of an accepted suggestion goes from its place in the pane") { acceptedStays("in5") }
 
         AppConfig.commentsInline = wasInline
         replaceSidecar([])

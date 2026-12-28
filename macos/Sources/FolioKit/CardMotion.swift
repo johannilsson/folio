@@ -279,6 +279,47 @@ public enum CardMotion {
         before.subtracting(after).intersection(pending).subtracting(accepting)
     }
 
+    /// The annotations that keep their last place when a report of the text leaves them out: those whose words went a
+    /// moment ago (`suspects`), and those being accepted, whose cards go from where they are. Only while they are
+    /// pending.
+    public static func keepingPlace(
+        suspects: Set<String>,
+        accepting: Set<String>,
+        pending: Set<String>
+    ) -> Set<String> {
+        suspects.union(accepting).intersection(pending)
+    }
+
+    /// Where an accepted suggestion left its mark in the file: its card goes from under the row this is in.
+    public struct AcceptedPlace: Equatable {
+        /// The character in the file (UTF-16): the last one put in, or where the words taken out were.
+        public let character: Int
+        /// Which shown character to take when the preview leaves this one out (a bold mark, a line break): the one
+        /// before it, or the one after.
+        public let snapsBack: Bool
+    }
+
+    /// The place of an accepted `kind` at `from` in `markdown`, the file after the accept; nil for one that leaves the
+    /// text as it was (a highlight), whose row is still the row it had.
+    public static func acceptedPlace(
+        _ kind: AnnotationKind,
+        from: Int,
+        replacement: String?,
+        in markdown: String
+    ) -> AcceptedPlace? {
+        guard [.replace, .insert, .delete].contains(kind) else { return nil }
+        // Line breaks that end the new text are not in the row it ends in.
+        var new = Substring(kind == .delete ? "" : replacement ?? "")
+        while new.last?.isWhitespace == true { new.removeLast() }
+        if !new.isEmpty { return AcceptedPlace(character: from + new.utf16.count - 1, snapsBack: true) }
+        // Words taken out: with none left after them on their line, the text before them is nearest.
+        let text = markdown as NSString
+        let at = min(max(0, from), text.length)
+        let line = text.lineRange(for: NSRange(location: at, length: 0))
+        let rest = text.substring(with: NSRange(location: at, length: line.upperBound - at))
+        return AcceptedPlace(character: at, snapsBack: rest.allSatisfy(\.isWhitespace))
+    }
+
     /// How long an annotation whose words went keeps its last place before it is lost (`confirmedLost`): the
     /// document polls every 0.3 s, and an agent's `folio accept` writes the text before the sidecar.
     public static let lostGrace: TimeInterval = 0.7

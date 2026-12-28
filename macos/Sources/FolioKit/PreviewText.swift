@@ -116,6 +116,12 @@ public struct PreviewText {
         return segment.display.location + offset - segment.source.location
     }
 
+    /// The shown character that stands for what an accepted suggestion left in the file.
+    public func displayLocation(of place: CardMotion.AcceptedPlace) -> Int? {
+        guard place.snapsBack else { return displayLocation(forSource: place.character, end: false) }
+        return displayLocation(forSource: place.character + 1, end: true).map { max(0, $0 - 1) }
+    }
+
     // MARK: display to file
 
     /// The file's range for a displayed one, or nil when it holds nothing from the file (bullets, say).
