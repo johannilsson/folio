@@ -277,7 +277,7 @@ extension SelfTest {
         replaceSidecar([another])
         // The cards before it go first, and it glides up as they do: accepted once it is still.
         var last: CGFloat?
-        _ = await until(seconds: 8) {
+        _ = await until(seconds: 8, every: 0.1) {
             guard self.pane.anchors["in5"] != nil, let new = card("in5"), new.superview === host.gutter,
                 self.pane.cards.count == 1
             else { return false }

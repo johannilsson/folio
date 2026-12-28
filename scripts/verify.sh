@@ -22,28 +22,65 @@ if has --changed; then
   for a in "$@"; do [[ $a != --* ]] && base=$a; done
   if changed=$(git diff --name-only "$(git merge-base "$base" HEAD 2>/dev/null)" 2>/dev/null) && [[ -n $changed ]]; then
     run_frontend=0 run_rust=0 run_macos_build=0 run_swift_tests=0 run_selftest=0
-    add_area() { [[ ",$areas," == *",$1,"* ]] || areas="${areas:+$areas,}$1"; }
-    app() { run_macos_build=1 run_swift_tests=1 run_selftest=1 all_areas=1; }
-    full() { run_frontend=1 run_rust=1; app; }
+    # Builds the app and runs these areas of the self-test, or only builds it when none is named.
+    app() {
+      run_macos_build=1
+      for area in "$@"; do run_selftest=1; [[ ",$areas," == *",$area,"* ]] || areas="${areas:+$areas,}$area"; done
+    }
+    # The Rust steps and, as the app links the engine, the app. FolioKit's tests call the engine too.
+    rust() { run_rust=1 run_swift_tests=1; app "$@"; }
+    whole_app() { run_macos_build=1 run_swift_tests=1 run_selftest=1 all_areas=1; }
+    full() { run_frontend=1 run_rust=1; whole_app; }
+    texts="preview source annotations inline sets"
     while IFS= read -r f; do
       case "$f" in
         # Built into the CLI (src/skill.rs), and the document the self-test opens.
         .claude/skills/folio/SKILL.md) full; break ;;
-        macos/selftest.md) app ;;
+        macos/selftest.md) whole_app ;;
         docs/*|*.md|examples/*|LICENSE*|.github/dependabot.yml) ;;
-        frontend/*) run_frontend=1 run_macos_build=1 run_selftest=1; add_area preview ;;
-        macos/Sources/FolioKit/*|macos/Tests/*) run_macos_build=1 run_swift_tests=1 ;;
-        macos/Sources/Folio/SelfTest/SelfTest+Preview*|macos/Sources/Folio/SelfTest/SelfTest+MCP.swift|macos/Sources/Folio/Preview/*)
-          run_macos_build=1 run_selftest=1; add_area preview ;;
-        macos/Sources/Folio/SelfTest/SelfTest+Source.swift) run_macos_build=1 run_selftest=1; add_area source ;;
-        macos/Sources/Folio/SelfTest/SelfTest+Scrolling.swift) run_macos_build=1 run_selftest=1; add_area scrolling ;;
-        macos/Sources/Folio/SelfTest/SelfTest+Sets.swift) run_macos_build=1 run_selftest=1; add_area sets ;;
-        macos/Sources/Folio/SelfTest/SelfTest+Wiki.swift) run_macos_build=1 run_selftest=1; add_area wiki; add_area items ;;
-        macos/Sources/Folio/SelfTest/SelfTest+Welcome.swift) run_macos_build=1 run_selftest=1; add_area welcome ;;
-        # The annotation and inline checks too, which rely on the areas before them.
-        macos/*) app ;;
-        design/*) run_frontend=1; app ;;
-        # Rust code too: the app links it.
+        frontend/*) run_frontend=1; app preview ;;
+
+        # The MCP server and what only it calls of the CLI: SelfTest+MCP.swift, in the preview area.
+        src/mcp.rs|src/live.rs|src/commands/changes.rs|src/commands/items.rs|src/commands/open.rs) rust preview ;;
+        src/commands/refs.rs|src/commands/render.rs|src/commands/reply.rs) rust preview ;;
+        src/skill.rs) rust preview welcome ;;
+        src/wiki.rs) rust wiki items ;;
+        src/set.rs) rust preview sets wiki items welcome ;;
+        # Nothing the app runs.
+        src/commands/status.rs|src/commands/init.rs|tests/*) rust ;;
+
+        macos/Sources/FolioKit/*|macos/Tests/*) app; run_swift_tests=1 ;;
+
+        # The app's views have no unit tests, so no FolioKit tests from here on.
+        macos/Sources/Folio/SelfTest/SelfTest+Preview*|macos/Sources/Folio/SelfTest/SelfTest+MCP.swift) app preview ;;
+        macos/Sources/Folio/SelfTest/SelfTest+Source.swift) app source annotations ;;
+        macos/Sources/Folio/SelfTest/SelfTest+Scrolling.swift) app scrolling sets ;;
+        macos/Sources/Folio/SelfTest/SelfTest+Annotations.swift) app annotations ;;
+        macos/Sources/Folio/SelfTest/SelfTest+Inline.swift) app inline ;;
+        macos/Sources/Folio/SelfTest/SelfTest+Sets.swift) app sets ;;
+        macos/Sources/Folio/SelfTest/SelfTest+Wiki.swift) app wiki items ;;
+        macos/Sources/Folio/SelfTest/SelfTest+Welcome.swift) app welcome ;;
+
+        # What both text views share, and the committed text and changes drawn in them.
+        macos/Sources/Folio/Annotations/TextSurface.swift|macos/Sources/Folio/Annotations/Change*) app $texts ;;
+        macos/Sources/Folio/Annotations/CommittedText.swift|macos/Sources/Folio/ChangesPill.swift) app $texts ;;
+        macos/Sources/Folio/Annotations/*) app preview annotations inline items ;;
+        macos/Sources/Folio/Preview/*|macos/Sources/Folio/SchemeHandler.swift) app preview ;;
+        macos/Sources/Folio/Source/*) app source scrolling annotations inline sets ;;
+        macos/Sources/Folio/Settings/*|macos/Sources/Folio/PalettePanel.swift) app preview ;;
+        macos/Sources/Folio/SidebarViewController.swift|macos/Sources/Folio/SetWindowController.swift) app sets wiki items ;;
+        macos/Sources/Folio/FolderWatcher.swift) app sets wiki items ;;
+        macos/Sources/Folio/OpenListView.swift) app items ;;
+        macos/Sources/Folio/WelcomeWindowController.swift) app welcome ;;
+        # Pictures and packaging, which no check runs, and the lints, which are part of building the app.
+        macos/Sources/Folio/Screenshot.swift|macos/Sources/Folio/SelfTest/SelfTest+Pictures.swift) app ;;
+        macos/scripts/*|macos/Resources/*|macos/.swift*) app ;;
+        # The rest of the app (its windows, documents and launch) reaches every area.
+        macos/Sources/Folio/*) run_macos_build=1 run_selftest=1 all_areas=1 ;;
+
+        macos/*) whole_app ;;
+        design/*) run_frontend=1; whole_app ;;
+        # The rest of the engine and the CLI too: annotating, anchoring and accepting are in every area.
         *) full; break ;;
       esac
     done <<< "$changed"
