@@ -8,7 +8,7 @@ The style of the crate in `src/`: what the compiler and clippy check, and the ru
 - **Formatting** is `cargo fmt`, with lines up to 140 characters (`rustfmt.toml`). `verify.sh` checks it.
 - **The toolchain** is pinned in `rust-toolchain.toml`, so a new clippy does not turn an unchanged tree red. Bump it deliberately: change the line and fix what the new clippy reports.
 - **To silence a lint on one item**, use `#[expect(clippy::…, reason = "…")]`, not `#[allow]`. A lint allowed for the whole crate goes in `[lints]`, with a comment saying why.
-- **CI lints on Linux, macOS and Windows.** Code behind `#[cfg(unix)]` or `#[cfg(windows)]` is only linted where it is compiled. To lint another system's from yours: `rustup target add x86_64-pc-windows-gnu`, then `cargo clippy --all-targets --target x86_64-pc-windows-gnu`.
+- **CI lints for Linux, macOS and Windows**, all from Linux. Code behind `#[cfg(unix)]` or `#[cfg(windows)]` is only linted for a target that compiles it. To lint for the others from your system: `rustup target add x86_64-pc-windows-gnu aarch64-apple-darwin`; `verify.sh` then lints for each one installed.
 
 ## For you to check
 

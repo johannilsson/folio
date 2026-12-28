@@ -42,8 +42,17 @@ macos/.build/debug/Folio --self-test macos/selftest.md --only wiki,sets   # only
 ### Running less
 
 - **`--only <areas>`** runs the checks that open the first window, then only the named areas of the self-test: `preview`, `source`, `scrolling`, `annotations`, `inline`, `windows`, `sets`, `wiki`, `items`, `welcome`. Without it every area runs. An unknown name exits with the list.
-- **`verify.sh --changed [<base>]`** looks at `git diff` against `<base>` (default `origin/main`) and picks the steps, and the self-test areas. The map is the `case` in the script: docs only runs just the token check, FolioKit only runs the unit tests, a `Preview/` file or most `SelfTest+<area>.swift` files run their area. Rust code runs everything, and so do the annotation and inline checks: `annotations` works on the text and the open pane that `source` leaves behind. A run with the self-test also builds the frontend: the app reads the diagram page from `frontend/dist`. Any file the map does not name, and a base it cannot find, run everything.
-- **CI** uses `--changed` for a pull request, and everything on `main` and for a pull request with the `pictures` label. What a narrowed run misses (a change in one area breaking a check of another) is caught on `main`.
+- **`verify.sh --changed [<base>]`** looks at `git diff` against `<base>` (default `origin/main`) and picks the steps, and the self-test areas. The map is the `case` in the script: docs only runs just the token check, FolioKit only runs the unit tests, a `Preview/` file or most `SelfTest+<area>.swift` files run their area. Other files in `macos/` run every check of the app but no Rust. That includes the annotation and inline checks: `annotations` works on the text and the open pane that `source` leaves behind. Rust code runs everything. A run with the self-test also builds the frontend: the app reads the diagram page from `frontend/dist`. Any file the map does not name, and a base it cannot find, run everything.
+- **CI** does on Linux all it can, and starts macOS and Windows only once Linux has passed, and only when the change can affect them (`verify.sh --plan`):
+
+  | Job | Runs when | Does |
+  |---|---|---|
+  | `linux` | always | tokens, the frontend, Rust format, build and tests, and the Rust lints for all three systems |
+  | `macos` | the app, the frontend or Rust changed | Rust tests (when Rust changed), Swift format and lints, the app and its tests, with the `frontend/dist` that `linux` built |
+  | `windows` | Rust changed | Rust tests and the DLL |
+
+  A pull request uses `--changed`. On `main`, and for a pull request with the `pictures` label, a job that runs does all of its checks. What a narrowed run misses (a change in one area breaking a check of another) is caught on `main`. A new push to a pull request cancels the run before it. Adding the `pictures` label only builds the app and takes the pictures.
+- **`verify.sh --system-only`** is what `macos` and `windows` run: it leaves out what gives the same answer on Linux.
 - The first window's areas run in order on one document. If an area fails alone and passes in the full run, it relies on one before it: run both.
 
 Which kind of test a rule gets depends on its layer ([where code goes](architecture/app-layers.md#tests)):
