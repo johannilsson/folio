@@ -100,6 +100,21 @@ import Testing
         #expect(found.map { (text as NSString).substring(with: $0) } == ["A | B\n---|---\n1 | 2"])
     }
 
+    /// Fences that do not close the block they are in: of the other character, shorter, or with text after them.
+    @Test(arguments: ["```\n~~~\ncode\n```\n", "````\n```\ncode\n````\n", "```\none\n```js\ncode\n```\n"])
+    func theTextAfterABlockWithAFenceInItIsNotCode(block: String) {
+        let text = block + "\nAfter\n\nA | B\n---|---\n"
+        let storage = NSTextStorage(string: text)
+        MarkdownHighlighter.apply(to: storage)
+        func font(_ text: String) -> NSFont? {
+            storage.attribute(.font, at: at(text, storage), effectiveRange: nil) as? NSFont
+        }
+        #expect(font("code") == MarkdownHighlighter.mono)
+        #expect(font("After") == MarkdownHighlighter.regular)
+        let found = MarkdownHighlighter.tables(in: text)
+        #expect(found.map { (text as NSString).substring(with: $0) } == ["A | B\n---|---"])
+    }
+
     @Test func aLongTableLineStaysOneLine() {
         let storage = NSTextStorage(
             string: "| a | b |\n|---|---|\n| " + String(repeating: "wide cell ", count: 40) + "| x |\nText "

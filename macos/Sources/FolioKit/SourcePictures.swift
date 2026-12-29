@@ -56,18 +56,13 @@ public struct SourcePicture: Equatable {
 /// The rules for pictures in the source: which lines are one, when they show their text instead, and how big the
 /// picture is. The view only draws them (`SourceTextView`).
 public enum SourcePictures {
-    private static let opening = NSRegularExpression(constant: #"^ {0,3}(`{3,}|~{3,})[ \t]*([^\s`]*)"#)
-    private static let closing = NSRegularExpression(constant: #"^ {0,3}(`{3,}|~{3,})[ \t]*$"#)
     /// An image alone on its line: `![alt](path)`, with a title after the path if it has one.
     private static let image = NSRegularExpression(
         constant: #"^ {0,3}!\[([^\]]*)\]\([ \t]*([^)\s]+)(?:[ \t]+"[^"]*")?[ \t]*\)[ \t]*$"#
     )
 
     /// A fenced block being read.
-    private struct Fence {
-        /// The character of its marks, and how many there are.
-        let mark: unichar
-        let count: Int
+    private struct Block {
         /// Where it started, in the text and by line.
         let start: Int
         let line: Int
@@ -81,19 +76,19 @@ public enum SourcePictures {
         let string = text as NSString
         var found: [SourcePicture] = []
         var line = -1
-        var fence: Fence?
+        var fences = SourceFences()
+        var block: Block?
         string.enumerateSubstrings(in: string.fullRange, options: .byLines) { substring, _, enclosing, _ in
             guard let substring else { return }
             line += 1
-            let whole = (substring as NSString).fullRange
-            if let open = fence {
-                guard let match = closing.firstMatch(in: substring, range: whole),
-                    (substring as NSString).substring(with: match.range(at: 1)).utf16.first == open.mark,
-                    match.range(at: 1).length >= open.count
-                else {
-                    fence?.code.append(substring)
-                    return
-                }
+            switch fences.read(substring) {
+            case .opening(let language):
+                block = Block(start: enclosing.location, line: line, language: language)
+            case .code:
+                block?.code.append(substring)
+            case .closing:
+                guard let open = block else { return }
+                block = nil
                 let range = NSRange(location: open.start, length: enclosing.upperBound - open.start)
                 let code = open.code.joined(separator: "\n")
                 let kind: SourcePicture.Kind? =
@@ -112,17 +107,9 @@ public enum SourcePictures {
                         )
                     )
                 }
-                fence = nil
-            } else if let match = opening.firstMatch(in: substring, range: whole) {
-                let mark = (substring as NSString).substring(with: match.range(at: 1))
-                fence = Fence(
-                    mark: mark.utf16.first ?? 0,
-                    count: mark.utf16.count,
-                    start: enclosing.location,
-                    line: line,
-                    language: (substring as NSString).substring(with: match.range(at: 2)).lowercased()
-                )
-            } else if let match = image.firstMatch(in: substring, range: whole) {
+            case .text:
+                let whole = (substring as NSString).fullRange
+                guard let match = image.firstMatch(in: substring, range: whole) else { return }
                 found.append(
                     SourcePicture(
                         kind: .image(
