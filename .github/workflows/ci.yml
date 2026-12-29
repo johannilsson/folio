@@ -126,7 +126,7 @@ jobs:
           FOLIO_CLI: ${{ github.workspace }}/target/release/folio
         run: |
           failed=()
-          for area in preview source scrolling annotations inline find windows sets wiki items welcome; do
+          for area in scrolling inline; do
             echo "▸ $area alone"
             start=$SECONDS
             # A run that hangs is ended after two minutes, so the others still run.

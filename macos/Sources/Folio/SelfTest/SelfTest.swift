@@ -201,10 +201,12 @@ final class SelfTest {
 
     func replaceSidecar(_ annotations: [[String: Any]]) {
         let sidecar = controller.files.sidecar
-        let tmp = sidecar.deletingLastPathComponent().appendingPathComponent("incoming-sidecar.tmp")
+        let folder = sidecar.deletingLastPathComponent()
+        // The first area to run may find neither the sidecar nor its folder.
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let tmp = folder.appendingPathComponent("incoming-sidecar.tmp")
         let object: [String: Any] = ["version": 1, "annotations": annotations]
         try? JSONSerialization.data(withJSONObject: object).write(to: tmp)
-        // The first area to run may find no sidecar to replace.
         if FileManager.default.fileExists(atPath: sidecar.path) {
             _ = try? FileManager.default.replaceItemAt(sidecar, withItemAt: tmp)
         } else {
