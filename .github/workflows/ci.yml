@@ -119,23 +119,6 @@ jobs:
           NARROW: ${{ github.event_name == 'pull_request' && '--changed HEAD^1' || '' }}
         run: ./scripts/verify.sh --system-only $NARROW
 
-      # TEMPORARY, to be removed before merging: every self-test area on its own.
-      - name: Each self-test area alone
-        if: always() && github.event.action != 'labeled'
-        env:
-          FOLIO_CLI: ${{ github.workspace }}/target/release/folio
-        run: |
-          failed=()
-          for area in inline source inline source inline source inline source inline source; do
-            echo "▸ $area alone"
-            start=$SECONDS
-            # A run that hangs is ended after two minutes, so the others still run.
-            perl -e 'alarm 120; exec @ARGV' macos/.build/debug/Folio --self-test macos/selftest.md --only "$area" || failed+=("$area")
-            echo "▸ $area took $((SECONDS - start)) s"
-          done
-          echo "failed alone: ${failed[*]:-none}"
-          ((${#failed[@]} == 0))
-
       # Adding the label only takes the pictures: the push before it was verified in its own run.
       - name: Build the app
         if: github.event.action == 'labeled'
