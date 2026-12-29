@@ -8,12 +8,12 @@ extension SelfTest {
         let textView = previewView.textView
         textView.setSelectedRange(NSRange(location: 0, length: 0))
         controller.window?.makeFirstResponder(textView)
+        controller.findItem.searchField.stringValue = ""
         controller.setFindExpanded(false)
         await check("the search folds into its icon") {
             await self.until { !controller.findExpanded && controller.findItem.searchField.frame.width < 60 }
         }
         if let base { await snapshot("\(base)-find-collapsed.png") }
-        controller.findItem.searchField.stringValue = ""
         // A click on the folded field focuses it where it is: that unfolds it too, and it keeps the keyboard.
         controller.window?.makeFirstResponder(controller.findItem.searchField)
         await check("focusing the folded search field unfolds it and keeps the keyboard") {

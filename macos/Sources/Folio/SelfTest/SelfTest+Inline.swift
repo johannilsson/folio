@@ -275,11 +275,13 @@ extension SelfTest {
         another["kind"] = "replace"
         another["replacement"] = "as it is"
         replaceSidecar([another])
-        // The cards before it go first, and it glides up as they do: accepted once it is still.
+        // The cards before it go first, and it glides up as they do: accepted once they are gone and it is still.
+        // Still is not enough: an accepted card holds its place for a while before it closes up.
         var last: CGFloat?
         _ = await until(seconds: 8, every: 0.1) {
             guard self.pane.anchors["in5"] != nil, let new = card("in5"), new.superview === host.gutter,
-                self.pane.cards.count == 1
+                self.pane.cards.count == 1,
+                host.gutter.subviews.allSatisfy({ $0 === new || !($0 is AnnotationCardView) })
             else { return false }
             defer { last = new.frame.minY }
             return new.frame.minY == last
