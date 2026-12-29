@@ -15,6 +15,8 @@ final class SelfTest {
     /// The user's View ▸ Comments Inline, put back when the checks are done.
     private var userInline = false
     private var userZoom: CGFloat = 1
+    /// How many times `startOver` has run.
+    private var starts = 0
 
     // Set once the first document is open.
     var controller: FolioWindowController!
@@ -26,10 +28,10 @@ final class SelfTest {
     }
 
     /// A group of checks that can be run on its own. The first window's areas run in this order on one
-    /// document, so an area may rely on what the ones before it left behind; if a narrowed run fails where
-    /// the full one passes, run the area before it as well.
+    /// document, and none relies on what the ones before it left behind: `source` sets up what it needs, and
+    /// those after it start from `startOver`.
     enum Area: String, CaseIterable {
-        case preview, source, scrolling, annotations, inline, windows, sets, wiki, items, welcome
+        case preview, source, scrolling, annotations, inline, find, windows, sets, wiki, items, welcome
     }
 
     private func runs(_ area: Area) -> Bool { only?.contains(area) ?? true }
@@ -104,18 +106,31 @@ final class SelfTest {
             await sourcePictureChecks()
         }
         if runs(.scrolling) {
+            await startOver()
             await wideTableChecks()
             await anchoringChecks()
         }
         if runs(.annotations) {
+            await startOver()
             await storeChecks()
             await nativeAnnotationChecks()
             await sourceAnnotationChecks()
         }
-        if runs(.inline) { await inlineChecks() }
-        if runs(.annotations) { await undoAcrossModesChecks() }
+        if runs(.inline) {
+            await startOver()
+            await inlineChecks()
+        }
+        if runs(.annotations) {
+            await startOver()
+            await undoAcrossModesChecks()
+        }
+        if runs(.find) {
+            await startOver()
+            await findChecks()
+        }
 
-        // For a human to look at: FOLIO_SNAPSHOT=/path/to/base saves base-*.png pictures.
+        // For a human to look at: FOLIO_SNAPSHOT=/path/to/base saves base-*.png pictures. These come with any area;
+        // the areas save the pictures of what they check.
         if let base = ProcessInfo.processInfo.environment["FOLIO_SNAPSHOT"] { await tour(base) }
 
         // A second window shows its own file.
@@ -157,6 +172,26 @@ final class SelfTest {
 
     // MARK: helpers for the checks
 
+    /// The first window as `scrolling`, `annotations`, `inline` and `find` start from, whichever areas ran before: the
+    /// preview with the comments pane open, no annotations, and the document with two suggestions accepted.
+    private func startOver() async {
+        if controller.sourceOn { send("toggleSource:") }
+        if !controller.commentsOn { send("toggleComments:") }
+        replaceSidecar([])
+        let text = fixture.replacingOccurrences(of: "minimal intervention", with: "no additives")
+            .replacingOccurrences(of: "the cellar", with: "the cave")
+        // A line of its own each time, so the wait below is for this text and not for the same one from before.
+        starts += 1
+        replaceFile(text + "\nStart \(starts).\n")
+        let ready = await until {
+            !self.controller.sourceOn && self.controller.commentsOn && self.controller.scrollHost.paneWidth > 300
+                && self.controller.currentStore.annotations.isEmpty && self.pane.cards.isEmpty
+                && self.previewText.contains("no additives in both the vineyard and the cave.")
+                && self.previewText.contains("Start \(self.starts).")
+        }
+        if !ready { report("the first window starts over", false) }
+    }
+
     /// Replaces the document the way an agent does: write a temp file, rename it over.
     func replaceFile(_ text: String) {
         let tmp = dir.appendingPathComponent("incoming.tmp")
@@ -166,10 +201,17 @@ final class SelfTest {
 
     func replaceSidecar(_ annotations: [[String: Any]]) {
         let sidecar = controller.files.sidecar
-        let tmp = sidecar.deletingLastPathComponent().appendingPathComponent("incoming-sidecar.tmp")
+        let folder = sidecar.deletingLastPathComponent()
+        // The first area to run may find neither the sidecar nor its folder.
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let tmp = folder.appendingPathComponent("incoming-sidecar.tmp")
         let object: [String: Any] = ["version": 1, "annotations": annotations]
         try? JSONSerialization.data(withJSONObject: object).write(to: tmp)
-        _ = try? FileManager.default.replaceItemAt(sidecar, withItemAt: tmp)
+        if FileManager.default.fileExists(atPath: sidecar.path) {
+            _ = try? FileManager.default.replaceItemAt(sidecar, withItemAt: tmp)
+        } else {
+            try? FileManager.default.moveItem(at: tmp, to: sidecar)
+        }
     }
 
     func commentJSON(_ id: String, before: String, target: String) -> [String: Any] {
@@ -345,11 +387,13 @@ final class SelfTest {
         print("\(ok ? "PASS" : "FAIL")  \(name)")
     }
 
-    func until(seconds: Double = 10, _ condition: () async -> Bool) async -> Bool {
+    /// Waits for `condition`, looking every 20 ms: there are hundreds of waits, so the time between looks adds up.
+    /// A condition that compares with the look before it needs a longer `interval`.
+    func until(seconds: Double = 10, every interval: Double = 0.02, _ condition: () async -> Bool) async -> Bool {
         let deadline = Date().addingTimeInterval(seconds)
         while Date() < deadline {
             if await condition() { return true }
-            try? await Task.sleep(nanoseconds: 100_000_000)
+            try? await Task.sleep(nanoseconds: UInt64(interval * 1_000_000_000))
         }
         return await condition()
     }

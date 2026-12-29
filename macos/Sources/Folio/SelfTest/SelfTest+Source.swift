@@ -77,8 +77,8 @@ extension SelfTest {
         await check("the comments pane slides open") { await self.until { self.controller.scrollHost.paneWidth > 300 } }
         // Closing and opening again, sampling the width on the way: it passes through in-between values.
         await check("the comments pane animates when it closes and opens, rather than jumping") {
-            // Samples until the pane has settled (or 2 s), so a slow runner delays the samples instead of missing the
-            // animation.
+            // Samples until the pane has settled (or 2 s). The animation keeps real time, so a runner that stalls for
+            // its 0.25 s shows nothing in between: tried again then. A pane that jumps does so every time.
             @MainActor func sampleWidths(until settled: (Double) -> Bool) async -> [Double] {
                 var widths: [Double] = []
                 let deadline = Date().addingTimeInterval(2)
@@ -89,14 +89,20 @@ extension SelfTest {
                 }
                 return widths
             }
-            self.send("toggleComments:")
-            let closing = await sampleWidths { $0 < 5 }
-            self.send("toggleComments:")
-            let opening = await sampleWidths { $0 > 300 }
             let between = { (w: [Double]) in w.contains { $0 > 15 && $0 < 290 } }
-            let ok = between(closing) && between(opening) && (closing.last ?? 999) < 5 && (opening.last ?? 0) > 300
-            if !ok { print("pane widths closing \(closing), opening \(opening)") }
-            return ok
+            for _ in 1...3 {
+                self.send("toggleComments:")
+                let closing = await sampleWidths { $0 < 5 }
+                self.send("toggleComments:")
+                let opening = await sampleWidths { $0 > 300 }
+                guard (closing.last ?? 999) < 5, (opening.last ?? 0) > 300 else {
+                    print("    the pane did not settle: closing \(closing), opening \(opening)")
+                    return false
+                }
+                if between(closing) && between(opening) { return true }
+                print("    pane widths closing \(closing), opening \(opening)")
+            }
+            return false
         }
         await check("the toolbar follows the pane after the animation test") {
             await self.until { self.controller.commentsOn }

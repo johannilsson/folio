@@ -7,25 +7,37 @@ on:
   # Called by pictures.yml when the `pictures` label is added, to take the pictures without a new push.
   workflow_call:
 
+permissions:
+  contents: read
+
+# A new push to a pull request cancels the run before it. On main every push has its own group, so each one finishes.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+# macOS runners are few and slow to get, so everything that can run on Linux does, and macOS and Windows start
+# only when Linux has passed and the change can affect them. See docs/development.md.
 jobs:
-  verify:
-    # Write access is for the pictures branch and comment, see scripts/ci-pictures.sh.
-    permissions:
-      contents: write
-      pull-requests: write
-    strategy:
-      fail-fast: false
-      matrix:
-        # Windows has no app; it keeps the Rust crate building and passing there for a future client.
-        os: [ubuntu-24.04, macos-15, windows-2025]
-    runs-on: ${{ matrix.os }}
-    # A run takes under ten minutes; a self-test that hangs would hold a macOS runner for six hours.
-    timeout-minutes: 20
+  linux:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      macos: ${{ steps.plan.outputs.macos }}
+      windows: ${{ steps.plan.outputs.windows }}
+      pictures: ${{ steps.plan.outputs.pictures }}
+      dist: ${{ steps.dist.outputs.dist }}
     steps:
       - uses: actions/checkout@v7
         with:
-          # --changed in a pull request compares with the base branch.
+          # The plan compares with the commit before the push.
           fetch-depth: 0
+
+      # A pull request is checked out as its merge with the base branch, so HEAD^1 is that branch.
+      - name: Plan
+        id: plan
+        env:
+          BASE: ${{ github.event_name == 'pull_request' && 'HEAD^1' || github.event.before }}
+        run: ./scripts/verify.sh --plan --changed "$BASE" | tee -a "$GITHUB_OUTPUT"
 
       - uses: pnpm/action-setup@v6
         with:
@@ -36,6 +48,10 @@ jobs:
           node-version: 24
           cache: pnpm
           cache-dependency-path: frontend/pnpm-lock.yaml
+
+      # Before the cache, which has the toolchain in its key. The lints for macOS and Windows need no linker.
+      - name: Add the lint targets
+        run: rustup target add x86_64-pc-windows-gnu aarch64-apple-darwin
 
       - uses: Swatinem/rust-cache@v2
 
@@ -48,37 +64,88 @@ jobs:
         working-directory: frontend
         run: pnpm dedupe --check
 
-      # Frontend build, cargo fmt/build/test/clippy; swift format, SwiftLint and the app only on macOS. A pull
-      # request runs only what its files can affect (--changed); main, and a pull request with the `pictures`
-      # label (which needs the whole app built), run everything.
+      # A pull request runs only what its files can affect (--changed); main runs everything. So does a pull request
+      # with the `pictures` label, here only: the pictures need the frontend, whatever changed.
       - name: Verify
-        shell: bash
         env:
           NARROW: >-
             ${{ github.event_name == 'pull_request'
             && !contains(github.event.pull_request.labels.*.name, 'pictures')
-            && format('--changed origin/{0}', github.base_ref) || '' }}
-        run: ./scripts/verify.sh $NARROW
+            && '--changed HEAD^1' || '' }}
+        run: ./scripts/verify.sh --skip-macos $NARROW
+
+      # The page the app draws diagrams with, so the macOS job needs no Node.
+      - name: Is there a frontend build?
+        id: dist
+        run: if [[ -f frontend/dist/diagram.html ]]; then echo dist=1 >> "$GITHUB_OUTPUT"; fi
+
+      - name: Keep the frontend build for the macOS job
+        if: steps.dist.outputs.dist == '1'
+        uses: actions/upload-artifact@v7
+        with:
+          name: frontend-dist
+          path: frontend/dist
+          retention-days: 7
+          overwrite: true
+
+  macos:
+    needs: linux
+    if: needs.linux.outputs.macos == '1'
+    # Write access is for the pictures branch and comment, see scripts/ci-pictures.sh.
+    permissions:
+      contents: write
+      pull-requests: write
+    runs-on: macos-15
+    # A run takes under ten minutes; a self-test that hangs would hold a macOS runner for six hours.
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # The merge and its parents, for --changed HEAD^1.
+          fetch-depth: 2
+
+      - uses: Swatinem/rust-cache@v2
+
+      - name: Get the frontend build
+        if: needs.linux.outputs.dist == '1'
+        uses: actions/download-artifact@v8
+        with:
+          name: frontend-dist
+          path: frontend/dist
+
+      - name: Verify
+        if: github.event.action != 'labeled'
+        env:
+          NARROW: ${{ github.event_name == 'pull_request' && '--changed HEAD^1' || '' }}
+        run: ./scripts/verify.sh --system-only $NARROW
+
+      # Adding the label only takes the pictures: the push before it was verified in its own run.
+      - name: Build the app
+        if: github.event.action == 'labeled'
+        run: cargo build --release && swift build --package-path macos
 
       # The pictures are only taken for a pull request with the `pictures` label, for changes that
-      # touch what the app looks like. The tour only runs with FOLIO_SNAPSHOT set, as it does locally,
-      # so it is a separate run that does not gate the job; it is there to be looked at.
+      # touch what the app looks like, and only in the areas the change can affect. The tour only runs with
+      # FOLIO_SNAPSHOT set, as it does locally, so it is a separate run that does not gate the job; it is there to be
+      # looked at. A pull request opened with the label also gets a `labeled` event, whose run takes them.
       - name: Self-test pictures
+        id: pictures
         if: >-
-          always() && runner.os == 'macOS'
+          always() && github.event.action != 'opened'
           && contains(github.event.pull_request.labels.*.name, 'pictures')
         continue-on-error: true
         env:
           FOLIO_SNAPSHOT: ${{ runner.temp }}/snapshots/folio
+          FOLIO_CLI: ${{ github.workspace }}/target/release/folio
+          AREAS: ${{ needs.linux.outputs.pictures }}
         run: |
           mkdir -p "$RUNNER_TEMP/snapshots"
-          macos/.build/debug/Folio --self-test macos/selftest.md
+          macos/.build/debug/Folio --self-test macos/selftest.md ${AREAS:+--only "$AREAS"}
 
       # Only for a pull request from this repository: forks and Dependabot get a read-only token.
       - name: Show the pictures on the pull request
         if: >-
-          always() && runner.os == 'macOS' && github.event_name == 'pull_request'
-          && contains(github.event.pull_request.labels.*.name, 'pictures')
+          always() && steps.pictures.outcome != 'skipped'
           && github.event.pull_request.head.repo.full_name == github.repository
           && github.actor != 'dependabot[bot]'
         continue-on-error: true
@@ -89,21 +156,42 @@ jobs:
         run: scripts/ci-pictures.sh
 
       - name: Upload self-test pictures
-        if: >-
-          always() && runner.os == 'macOS'
-          && contains(github.event.pull_request.labels.*.name, 'pictures')
+        if: always() && steps.pictures.outcome != 'skipped'
         uses: actions/upload-artifact@v7
         with:
           name: selftest-pictures
           path: ${{ runner.temp }}/snapshots
           if-no-files-found: ignore
 
-  # A single check named `test`, which branch protection can require whatever the matrix holds.
+  # Windows has no app; this keeps the Rust crate building and passing there for a future client.
+  windows:
+    needs: linux
+    if: needs.linux.outputs.windows == '1' && github.event.action != 'labeled'
+    runs-on: windows-2025
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: Swatinem/rust-cache@v2
+
+      # The plan has decided that Rust changed, so there is nothing to narrow.
+      - name: Verify
+        shell: bash
+        run: ./scripts/verify.sh --system-only
+
+  # A single check named `test`, which branch protection can require whatever jobs there are.
   # `always()` matters: a skipped job counts as passing, so this must run and fail on its own.
+  # Once Linux has passed, macOS and Windows are skipped only when the plan has nothing for them.
   test:
-    needs: verify
+    needs: [linux, macos, windows]
     if: always()
     runs-on: ubuntu-24.04
     steps:
-      - name: Every verify job passed
-        run: test "${{ needs.verify.result }}" = success
+      - name: Every job passed or was not needed
+        env:
+          LINUX: ${{ needs.linux.result }}
+          MACOS: ${{ needs.macos.result }}
+          WINDOWS: ${{ needs.windows.result }}
+        run: |
+          echo "linux: $LINUX, macos: $MACOS, windows: $WINDOWS"
+          [[ $LINUX == success && $MACOS =~ ^(success|skipped)$ && $WINDOWS =~ ^(success|skipped)$ ]]
