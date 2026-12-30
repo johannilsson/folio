@@ -10,7 +10,7 @@
 
 use crate::file;
 use crate::location::{absolute, detect_root, folio_path, repo_identity};
-use crate::sidecar::{anchor_raw_chars, Sidecar};
+use crate::sidecar::{anchor_raw_chars, Fence, Sidecar};
 use serde::{Deserialize, Serialize};
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -114,26 +114,15 @@ pub fn open_items(markdown: &str, names: &[String]) -> Vec<OpenItem> {
     items
 }
 
-/// The fence that opened a block of code: which character, and how many of it.
-#[derive(Clone, Copy)]
-struct Fence {
-    mark: char,
-    len: usize,
-}
-
-/// Whether `line` is a fence or inside a fenced block of code, given the open fence so far, which it
-/// updates. A fence is three or more backticks or tildes; it closes on a line of only the same
-/// character, at least as many, as the engine reads it.
+/// Whether `line` is a fence or inside a fenced block of code, given the open fence so far, which it updates.
 fn in_code(open: &mut Option<Fence>, line: &str) -> bool {
-    let trimmed = line.trim_start();
-    let run = |mark: char| trimmed.len() - trimmed.trim_start_matches(mark).len();
-    if let Some(Fence { mark, len }) = *open {
-        if run(mark) >= len && trimmed.trim_start_matches(mark).trim().is_empty() {
+    if let Some(fence) = *open {
+        if fence.closes_on(line) {
             *open = None;
         }
         return true;
     }
-    *open = ['`', '~'].into_iter().map(|mark| Fence { mark, len: run(mark) }).find(|fence| fence.len >= 3);
+    *open = Fence::opening(line);
     open.is_some()
 }
 

@@ -570,22 +570,42 @@ fn closing_run(chars: &[(usize, char)], from: usize, marker: char, len: usize) -
     None
 }
 
-/// The end of the fenced block (```` ``` ```` or `~~~`) that opens at `from`, or None when no fence does.
-/// One that is never closed goes on to the end of the text.
-fn fenced_block_end(chars: &[(usize, char)], from: usize) -> Option<usize> {
-    let marker = char_at(chars, from).filter(|c| matches!(c, '`' | '~'))?;
-    let info = skip_while(chars, from, |c| c == marker);
-    let len = info - from;
-    if len < 3 {
-        return None;
+/// The fence that opened a block of code: which character, and how many of it.
+#[derive(Clone, Copy)]
+pub(crate) struct Fence {
+    mark: char,
+    len: usize,
+}
+
+impl Fence {
+    /// The fence that opens on `line`: three or more backticks or tildes, which may be indented (a block in a list
+    /// item).
+    pub(crate) fn opening(line: &str) -> Option<Self> {
+        ['`', '~'].into_iter().map(|mark| Self { mark, len: Self::run(line, mark) }).find(|fence| fence.len >= 3)
     }
-    let mut end = line_end(chars, info);
+
+    /// Whether `line` closes the block: only the same character, at least as many. With anything after them, it is code.
+    pub(crate) fn closes_on(self, line: &str) -> bool {
+        Self::run(line, self.mark) >= self.len && line.trim_start().trim_start_matches(self.mark).trim().is_empty()
+    }
+
+    /// How many `mark`s `line` starts with, after its indent.
+    fn run(line: &str, mark: char) -> usize {
+        let line = line.trim_start();
+        line.len() - line.trim_start_matches(mark).len()
+    }
+}
+
+/// The end of the fenced block that opens at `from`, or None when no fence does.
+/// One that is never closed goes on to the end of the text.
+fn fenced_block_end(doc: &str, chars: &[(usize, char)], from: usize) -> Option<usize> {
+    let byte = |index: usize| chars.get(index).map_or(doc.len(), |&(byte, _)| byte);
+    let mut end = line_end(chars, from);
+    let fence = Fence::opening(&doc[byte(from)..byte(end)])?;
     while end < chars.len() {
-        // The closing fence may be indented, as the opening one may (a block in a list item).
-        let fence = skip_while(chars, end + 1, |c| matches!(c, ' ' | '\t'));
-        let after = skip_while(chars, fence, |c| c == marker);
-        end = line_end(chars, after);
-        if after - fence >= len {
+        let start = end + 1;
+        end = line_end(chars, start);
+        if fence.closes_on(&doc[byte(start)..byte(end)]) {
             break;
         }
     }
@@ -692,7 +712,7 @@ fn strip_from(doc: &str, position: Position) -> Stripped {
             }
             // Fenced code block: skipped whole, so diagram source (mermaid, plantuml, etc.)
             // is not included in the stripped text and does not shift offsets.
-            if let Some(end) = fenced_block_end(&chars, i) {
+            if let Some(end) = fenced_block_end(doc, &chars, i) {
                 i = end;
                 continue;
             }
@@ -1524,6 +1544,16 @@ mod tests {
         let s = strip_markdown(doc).text;
         assert_eq!(s, "Step:After the step.");
         assert!(anchor_chars(doc, "Step:", Some("After the step.")).is_some());
+    }
+
+    #[test]
+    fn a_fence_with_text_after_it_does_not_close_a_fenced_block() {
+        let doc = "Before.\n\n```\none\n```js\ntwo\n```\n\nProse **after** it.\n";
+        assert_eq!(strip_markdown(doc).text, "Before.Prose after it.");
+        assert!(anchor_chars(doc, "Prose ", Some("after it")).is_some());
+        // Nor does a shorter fence, or one of the other character. Spaces and a Windows line ending may follow it.
+        let doc = "````md\n```\n~~~~\ncode\n````  \r\nAfter.";
+        assert_eq!(strip_markdown(doc).text, "After.");
     }
 
     #[test]

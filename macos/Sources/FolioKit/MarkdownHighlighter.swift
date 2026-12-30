@@ -2,7 +2,7 @@ import AppKit
 
 /// Colours the markdown source: headings, emphasis, code, links, quotes, list markers, fences, tables.
 /// The text is in the preview's font; code and tables are monospaced.
-/// Line by line, with one piece of state (inside a fenced block) and the tables found first (`tables(in:)`),
+/// Line by line, with one piece of state (`SourceFences`) and the tables found first (`tables(in:)`),
 /// which is all the editor needs.
 /// It sets attributes on the text storage and never touches the characters.
 public enum MarkdownHighlighter {
@@ -56,7 +56,6 @@ public enum MarkdownHighlighter {
     ]
 
     private static let heading = NSRegularExpression(constant: #"^(#{1,6})([ \t].*)?$"#)
-    private static let fence = NSRegularExpression(constant: #"^\s{0,3}(```|~~~)"#)
     private static let listMarker = NSRegularExpression(constant: #"^\s*([-*+]|\d{1,9}[.)])[ \t]"#)
     private static let delimiter = NSRegularExpression(constant: #"^\s{0,3}\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$"#)
     private static let rule = NSRegularExpression(constant: #"^\s{0,3}([-*_])(\s*\1){2,}\s*$"#)
@@ -85,12 +84,12 @@ public enum MarkdownHighlighter {
     public static func tables(in text: String) -> [NSRange] {
         let lines = lines(of: text as NSString)
         var tables: [NSRange] = []
-        var inFence = false
+        var fences = SourceFences()
         var index = 0
         while index < lines.count {
             let line = lines[index].text
-            if fence.matches(line) { inFence.toggle() }
-            guard !inFence, line.contains("|"), index + 1 < lines.count, isDelimiter(lines[index + 1].text) else {
+            let isText = fences.read(line) == .text
+            guard isText, line.contains("|"), index + 1 < lines.count, isDelimiter(lines[index + 1].text) else {
                 index += 1
                 continue
             }
@@ -137,7 +136,7 @@ public enum MarkdownHighlighter {
         )
 
         let tables = tables(in: storage.string)
-        var inFence = false
+        var fences = SourceFences()
         for line in lines(of: text) {
             let text = line.text
             let local = (text as NSString).fullRange
@@ -150,14 +149,15 @@ public enum MarkdownHighlighter {
                 }
             }
 
-            if fence.matches(text) {
-                inFence.toggle()
+            switch fences.read(text) {
+            case .opening, .closing:
                 storage.addAttributes([.foregroundColor: marker, .font: mono], range: line.range)
                 continue
-            }
-            if inFence {
+            case .code:
                 storage.addAttributes([.foregroundColor: code, .font: mono], range: line.range)
                 continue
+            case .text:
+                break
             }
             // A table stays monospaced so that its columns line up, and its lines run past the edge
             // rather than wrap: the editor scrolls it sideways.
