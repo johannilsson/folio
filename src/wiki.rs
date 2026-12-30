@@ -231,7 +231,7 @@ fn clean(text: &str, names: &[String]) -> String {
     let mut rest = text.as_str();
     while let Some(open) = rest.find('[') {
         let after = &rest[open..];
-        let linked = after.find("](").and_then(|mid| {
+        let linked = closing_bracket(after).filter(|&mid| after[mid..].starts_with("](")).and_then(|mid| {
             let close = after[mid..].find(')')? + mid;
             is_address(&after[mid + 2..close]).then_some(close + 1)
         });
@@ -247,6 +247,20 @@ fn clean(text: &str, names: &[String]) -> String {
     let words: Vec<&str> = out.split_whitespace().filter(|word| !is_address(word)).collect();
     // A comma that followed a tag is left with a space before it.
     words.join(" ").replace(" ,", ",").trim_end_matches([' ', ':', '-', '–', '—', ',']).to_string()
+}
+
+/// Where the `]` is that closes the `[` that `text` starts with, past any pairs between them.
+fn closing_bracket(text: &str) -> Option<usize> {
+    let mut depth = 0usize;
+    for (at, c) in text.char_indices() {
+        match c {
+            '[' => depth += 1,
+            ']' if depth <= 1 => return Some(at),
+            ']' => depth -= 1,
+            _ => {}
+        }
+    }
+    None
 }
 
 /// The first line under an item that is indented more than it: its answer, without a list marker.
@@ -657,6 +671,17 @@ mod tests {
         assert_eq!(items[0].text, "Asked in about rotation");
         // A link that is not to an address stays in the words.
         assert_eq!(items_in("- [ ] see [notes](notes.md) #waiting\n")[0].text, "see [notes](notes.md)");
+    }
+
+    #[test]
+    fn brackets_before_a_link_keep_the_words_between_them() {
+        let text = |item: &str| items_in(&format!("- [ ] {item} #waiting\n"))[0].text.clone();
+        assert_eq!(text(&format!("See [[tokens]] for rotation, asked in [the MR]({MR})")), "See [[tokens]] for rotation, asked in");
+        assert_eq!(text(&format!("Check [RFC 6749] refresh rules [the MR]({MR})")), "Check [RFC 6749] refresh rules");
+        // One that is never closed is a bracket, not the start of the link after it.
+        assert_eq!(text(&format!("Range [0, 1) or not [the MR]({MR})")), "Range [0, 1) or not");
+        // A link's own words may have brackets in them.
+        assert_eq!(text(&format!("Rotation [re: [draft] the MR]({MR})")), "Rotation");
     }
 
     #[test]
