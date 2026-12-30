@@ -321,6 +321,11 @@ extension SelfTest {
             win.toggleAllChanges(nil)
             return marked && preview.openChanges.count == 2 && preview.textView.string.contains("Before")
         }
+        await check("the mouse over an open change lights it up in the preview") {
+            self.hover("Now", in: preview.textView)
+            return preview.textView.hoveredChange != nil
+                && preview.textView.hoveredChange == preview.runs.runs.first?.id
+        }
         win.sidebar.choose(twoID)
         await check("the next file of the set starts with its changes closed in the preview") {
             let marked = await self.until {
@@ -329,11 +334,26 @@ extension SelfTest {
             return marked && preview.openChanges.isEmpty && !preview.textView.string.contains("Before")
                 && !preview.textView.string.contains("Earlier")
         }
+        await check("no change of the next file is lit up in the preview until the mouse is over one") {
+            let dark = preview.textView.hoveredChange == nil
+            win.toggleAllChanges(nil)
+            self.hover("Now", in: preview.textView)
+            let lit = preview.textView.hoveredChange
+            // Off the change and closed again, for the source.
+            self.hover("Kept", in: preview.textView)
+            win.toggleAllChanges(nil)
+            return dark && lit != nil && lit == preview.runs.runs.first?.id
+        }
         win.setMode(.source)
         await check("Show All Changes opens both changes in the source") {
             let marked = await self.until { win.sourceOn && source.runs.runs.count == 2 }
             win.toggleAllChanges(nil)
             return marked && source.openChanges.count == 2 && source.textView.removedBlocks.count == 2
+        }
+        await check("the mouse over an open change lights it up in the source") {
+            self.hover("Now", in: source.textView)
+            return source.textView.hoveredRange != nil
+                && source.textView.hoveredRange == source.runs.runs.first?.range
         }
         win.sidebar.choose(oneID)
         await check("the next file of the set starts with its changes closed in the source") {
@@ -343,6 +363,36 @@ extension SelfTest {
             return marked && source.openChanges.isEmpty && source.textView.removedBlocks.isEmpty
                 && source.textView.removedWords.isEmpty
         }
+        await check("no change of the next file is lit up in the source until the mouse is over one") {
+            let dark = source.textView.hoveredId == nil && source.textView.hoveredRange == nil
+            win.toggleAllChanges(nil)
+            self.hover("Now", in: source.textView)
+            return dark && source.textView.hoveredRange != nil
+                && source.textView.hoveredRange == source.runs.runs.first?.range
+        }
         win.window?.close()
+    }
+
+    /// The mouse moves onto the first `words` in `textView`, delivered to it.
+    private func hover(_ words: String, in textView: NSTextView) {
+        let range = (textView.string as NSString).range(of: words)
+        guard range.location != NSNotFound, let layoutManager = textView.layoutManager,
+            let container = textView.textContainer
+        else { return }
+        let glyphs = layoutManager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
+        let box = layoutManager.boundingRect(forGlyphRange: glyphs, in: container)
+        let origin = textView.textContainerOrigin
+        let moved = NSEvent.mouseEvent(
+            with: .mouseMoved,
+            location: textView.convert(NSPoint(x: box.midX + origin.x, y: box.midY + origin.y), to: nil),
+            modifierFlags: [],
+            timestamp: ProcessInfo.processInfo.systemUptime,
+            windowNumber: textView.window?.windowNumber ?? 0,
+            context: nil,
+            eventNumber: 0,
+            clickCount: 0,
+            pressure: 0
+        )
+        if let moved { textView.mouseMoved(with: moved) }
     }
 }

@@ -90,6 +90,9 @@ final class PreviewTextView: NSTextView {
     var onHoverChange: ((Int?) -> Void)?
     private var overChange: Int?
 
+    /// Another file is shown: the mouse is over none of its changes until it moves, and is then reported again.
+    func forgetHoveredChange() { overChange = nil }
+
     init() {
         let container = NSTextContainer(size: NSSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
         container.widthTracksTextView = true
