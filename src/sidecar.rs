@@ -198,6 +198,55 @@ pub struct NewAnnotation {
     pub comment: Option<String>,
 }
 
+/// Why a new annotation may not be added (`Sidecar::add_checked`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum AddProblem {
+    /// A field that its kind needs is not given.
+    Missing {
+        /// The field's name, as the sidecar has it.
+        field: &'static str,
+        /// The kind that needs it.
+        kind: AnnotationKind,
+    },
+    /// It is of a kind that only the app writes.
+    AppOnly,
+    /// `context_before` + `target` is not in the document.
+    NotFound,
+    /// It fits more than one place.
+    Ambiguous,
+}
+
+/// The problem, in the words of the sidecar's fields. A caller with names or advice of its own words it itself.
+impl std::fmt::Display for AddProblem {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Missing { field, kind } => write!(f, "{field} is required for kind '{kind}'"),
+            Self::AppOnly => f.write_str("kind 'reviewed' is written by the app, when a change is marked reviewed"),
+            Self::NotFound => f.write_str("context_before + target is not in the document"),
+            Self::Ambiguous => f.write_str("context_before + target is there more than once"),
+        }
+    }
+}
+
+impl NewAnnotation {
+    /// Refuses it without a field that its kind needs.
+    fn check_fields(&self) -> Result<(), AddProblem> {
+        // Empty is as good as missing: an empty target marks nothing, so a delete or highlight of it does
+        // nothing. A replace's replacement may be empty: replacing with nothing is a deletion.
+        let given = |value: &Option<String>| value.as_ref().is_some_and(|v| !v.is_empty());
+        let field = match self.kind {
+            AnnotationKind::Replace | AnnotationKind::Delete | AnnotationKind::Highlight if !given(&self.target) => "target",
+            AnnotationKind::Replace if self.replacement.is_none() => "replacement",
+            AnnotationKind::Insert if !given(&self.replacement) => "replacement",
+            // Spaces are no comment either (unlike a target or an insert, where they are text).
+            AnnotationKind::Comment if self.comment.as_ref().is_none_or(|c| c.trim().is_empty()) => "comment",
+            AnnotationKind::Reviewed => return Err(AddProblem::AppOnly),
+            _ => return Ok(()),
+        };
+        Err(AddProblem::Missing { field, kind: self.kind })
+    }
+}
+
 impl Annotation {
     /// Marks it resolved by `decision`, at the time `at`.
     pub fn resolve(&mut self, decision: Decision, at: String) {
@@ -1111,6 +1160,24 @@ impl Sidecar {
             resolved_at: None,
             replies: Vec::new(),
         })
+    }
+
+    /// Adds `new` as [`Sidecar::add`] does, if it has the fields of its kind and fits exactly one place in the
+    /// markdown `doc`. The check of an annotation from outside the app (the CLI and MCP).
+    ///
+    /// # Errors
+    ///
+    /// When it does not, and then nothing is added.
+    #[expect(clippy::missing_panics_doc, reason = "what it unwraps was added just before")]
+    pub fn add_checked(&mut self, new: NewAnnotation, doc: &str) -> Result<&Annotation, AddProblem> {
+        new.check_fields()?;
+        let problem = match self.add(new).anchor(doc) {
+            None => AddProblem::NotFound,
+            Some(place) if !place.unique => AddProblem::Ambiguous,
+            Some(_) => return Ok(self.annotations.last().expect("it was just added")),
+        };
+        self.annotations.pop();
+        Err(problem)
     }
 }
 
@@ -2043,6 +2110,67 @@ mod tests {
         let ids = |doc: &str| s.unanchored(doc).iter().map(|a| a.id.clone()).collect::<Vec<_>>();
         assert_eq!(ids("Bye.\n"), [kept, lost.clone()]);
         assert_eq!(ids("Hello world.\n"), [lost]);
+    }
+
+    /// Why a new annotation of `kind` with these fields is refused in a document that says `t`, if it is.
+    fn refusal(kind: AnnotationKind, target: Option<&str>, replacement: Option<&str>, comment: Option<&str>) -> Option<AddProblem> {
+        let new = crate::testing::new_annotation(kind, "", target);
+        let new = NewAnnotation { replacement: replacement.map(str::to_string), comment: comment.map(str::to_string), ..new };
+        Sidecar::empty().add_checked(new, "t").err()
+    }
+
+    /// The field a new annotation of `kind` with these fields is refused for lack of.
+    fn lacks(kind: AnnotationKind, target: Option<&str>, replacement: Option<&str>, comment: Option<&str>) -> Option<&'static str> {
+        refusal(kind, target, replacement, comment).map(|problem| match problem {
+            AddProblem::Missing { field, .. } => field,
+            other => panic!("{other}"),
+        })
+    }
+
+    #[test]
+    fn each_kind_requires_its_own_fields() {
+        use AnnotationKind::*;
+        assert_eq!(lacks(Replace, Some("t"), None, None), Some("replacement"));
+        assert_eq!(lacks(Replace, None, Some("r"), None), Some("target"));
+        assert_eq!(lacks(Replace, Some("t"), Some("r"), None), None);
+        assert_eq!(lacks(Delete, None, None, None), Some("target"));
+        assert_eq!(lacks(Delete, Some("t"), None, None), None);
+        assert_eq!(lacks(Insert, None, None, None), Some("replacement"));
+        assert_eq!(lacks(Insert, None, Some("r"), None), None);
+        assert_eq!(lacks(Comment, None, None, None), Some("comment"));
+        assert_eq!(lacks(Comment, None, None, Some("c")), None);
+        assert_eq!(lacks(Highlight, None, None, None), Some("target"));
+        assert_eq!(lacks(Highlight, Some("t"), None, None), None);
+    }
+
+    #[test]
+    fn an_empty_required_field_counts_as_missing() {
+        use AnnotationKind::*;
+        assert_eq!(lacks(Delete, Some(""), None, None), Some("target"));
+        assert_eq!(lacks(Highlight, Some(""), None, None), Some("target"));
+        assert_eq!(lacks(Replace, Some(""), Some("r"), None), Some("target"));
+        assert_eq!(lacks(Insert, None, Some(""), None), Some("replacement"));
+        assert_eq!(lacks(Comment, None, None, Some("")), Some("comment"));
+        assert_eq!(lacks(Comment, None, None, Some("  \n")), Some("comment"));
+        // Replacing with nothing is a deletion, and stays allowed.
+        assert_eq!(lacks(Replace, Some("t"), Some(""), None), None);
+    }
+
+    #[test]
+    fn only_the_app_writes_a_reviewed_change() {
+        assert_eq!(refusal(AnnotationKind::Reviewed, Some("t"), None, None), Some(AddProblem::AppOnly));
+    }
+
+    #[test]
+    fn a_checked_annotation_is_added_only_when_it_fits_one_place() {
+        let mut s = Sidecar::empty();
+        let delete = |context, target| crate::testing::new_annotation(AnnotationKind::Delete, context, Some(target));
+        let doc = "One: the end. Two: the end.\n";
+        assert_eq!(s.add_checked(delete("", "moon"), doc).unwrap_err(), AddProblem::NotFound);
+        assert_eq!(s.add_checked(delete("the ", "end"), doc).unwrap_err(), AddProblem::Ambiguous);
+        assert!(s.annotations.is_empty());
+        let id = s.add_checked(delete("Two: the ", "end"), doc).unwrap().id.clone();
+        assert_eq!(s.annotations.iter().map(|a| &a.id).collect::<Vec<_>>(), [&id]);
     }
 
     #[test]
