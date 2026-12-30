@@ -6,7 +6,7 @@
 //! turned on Allow MCP Clients in the app (`allowed`): a client that was set up before still starts the
 //! server, but every tool answers that access is off.
 
-use crate::commands::annotate::{parse_kind, validate, MORE_CONTEXT};
+use crate::commands::annotate::{parse_kind, MORE_CONTEXT};
 use crate::commands::link::Form;
 use crate::commands::open::Subject;
 use crate::commands::{self, Run};
@@ -14,7 +14,7 @@ use crate::edit::{self, Edit};
 use crate::file;
 use crate::live::{self, LiveError};
 use crate::set::{self, env_path};
-use crate::sidecar::{anchor_raw_chars, render_plain_text, Annotation, AnnotationSource, NewAnnotation, Sidecar};
+use crate::sidecar::{anchor_raw_chars, render_plain_text, AddProblem, Annotation, AnnotationSource, NewAnnotation, Sidecar};
 use serde_json::{json, Value};
 use std::io::{BufRead, Write};
 use std::path::{Path, PathBuf};
@@ -623,15 +623,13 @@ fn add_annotation<'a>(sidecar: &'a mut Sidecar, item: &Value, author: &str, cont
         replacement: text("replacement")?,
         comment: text("comment")?,
     };
-    validate(&new).map_err(|e| e.to_string().replace("--", ""))?;
-    let annotation = sidecar.add(new);
-    match annotation.anchor(content) {
-        None => Err("does not anchor: `context_before` + `target` is not in the document's text. \
-                     Copy both from `render`, without markdown syntax"
-            .to_string()),
-        Some(place) if !place.unique => Err(format!("ambiguous: {MORE_CONTEXT}")),
-        Some(_) => Ok(annotation),
-    }
+    sidecar.add_checked(new, content).map_err(|problem| match problem {
+        AddProblem::NotFound => "does not anchor: `context_before` + `target` is not in the document's text. \
+                                 Copy both from `render`, without markdown syntax"
+            .to_string(),
+        AddProblem::Ambiguous => format!("ambiguous: {MORE_CONTEXT}"),
+        AddProblem::Missing { .. } | AddProblem::AppOnly => problem.to_string(),
+    })
 }
 
 fn reply(args: &Value) -> Result<Value, String> {
