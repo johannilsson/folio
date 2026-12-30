@@ -215,9 +215,16 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
         }
     }
 
-    /// Opens a file of the set in the editor, in place. `completion` runs once the new file is shown.
+    /// Opens a file of the set in the editor, in place. `completion` runs once the new file is shown: not when the
+    /// typing in the file on screen cannot be saved, as the window then stays on it.
     /// `recording`: false when Back or Forward goes there, so the history is not changed.
     func openFile(_ id: String, recording: Bool = true, completion: (() -> Void)? = nil) {
+        // Before anything moves. A file that is no longer in the set cannot be stayed on.
+        if id != currentID, workspace.document(id: currentID) != nil, !scrollHost.source.flushSave() {
+            // The sidebar may have selected the new file already.
+            sidebar.select(currentID)
+            return
+        }
         if recording, workspace.document(id: id) != nil {
             history.visit(.file(id))
             syncHistoryButtons()
@@ -291,13 +298,14 @@ final class SetWindowController: EditorWindowController, NSWindowDelegate {
 
     /// Go ▸ Back (⌘[) and the toolbar's arrow: the file shown before.
     @objc func goBack(_ sender: Any?) {
-        guard let place = history.goBack() else { return }
+        // Saved first: the history stays where it is when the window has to stay on the file.
+        guard scrollHost.source.flushSave(), let place = history.goBack() else { return }
         show(place)
     }
 
     /// Go ▸ Forward (⌘]).
     @objc func goForward(_ sender: Any?) {
-        guard let place = history.goForward() else { return }
+        guard scrollHost.source.flushSave(), let place = history.goForward() else { return }
         show(place)
     }
 
