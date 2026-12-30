@@ -113,6 +113,13 @@ Replies are displayed in order below the annotation card body. The local user ca
 
 ## Annotation Kinds
 
+A `target` is rendered text, so it can take in part of some formatting: `Reject: no change` in `**Reject:** no change`. Accepting a `replace` or `delete` never leaves half a pair of markers (bold, italic, strikethrough, code, a link) in the source:
+
+- Only the words that differ from the `target` are replaced, so words that stay keep their formatting: `Reject: none` gives `**Reject:** none`.
+- When that still cuts a pair, the markers go round the words left inside it, or go away when none are.
+
+A `target` with whole formatting, or none, is replaced as it is.
+
 ### `replace`
 
 Proposes substituting one phrase for another. Both `target` and `replacement` are required.

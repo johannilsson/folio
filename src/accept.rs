@@ -1,7 +1,7 @@
 //! Accepting annotations: the edits they imply on the markdown, applied in reverse order,
 //! and resolving them. Shared by `folio accept` and the app (through `ffi`).
 
-use crate::sidecar::{now_iso8601, AnnotationKind, Decision, Sidecar};
+use crate::sidecar::{now_iso8601, strip_markdown, AnnotationKind, Decision, Markup, Sidecar, Stripped};
 use std::ops::Range;
 
 /// An edit of the markdown: `text` in place of the bytes `range`.
@@ -42,8 +42,11 @@ pub fn compute_ops(doc: &str, sidecar: &Sidecar, indices: &[usize]) -> Result<Ve
         if !place.unique {
             return Err(format!("{} ({}) is ambiguous: it fits more than one place in the text", ann.id, ann.kind));
         }
-        let text = if crlf { text.replace("\r\n", "\n").replace('\n', "\r\n") } else { text.to_string() };
-        ops.push(Splice { range, text });
+        let mut op = keep_markup_whole(doc, Splice { range, text: text.to_string() });
+        if crlf {
+            op.text = op.text.replace("\r\n", "\n").replace('\n', "\r\n");
+        }
+        ops.push(op);
         ids.push(&ann.id);
     }
 
@@ -58,6 +61,88 @@ pub fn compute_ops(doc: &str, sidecar: &Sidecar, indices: &[usize]) -> Result<Ve
         }
     }
     Ok(ops)
+}
+
+/// `op`, changed where it would take one of a pair of markers (`**`, a link's brackets) and leave the other. The target
+/// is rendered text, which does not show where they are.
+///
+/// Then only the words that differ are replaced, so that the ones that stay keep their formatting. When that still cuts
+/// a pair, the markers go round the words that are left in it, or away when there are none.
+fn keep_markup_whole(doc: &str, op: Splice) -> Splice {
+    let stripped = strip_markdown(doc);
+    if !stripped.markup.iter().any(|markup| is_cut(markup, &op.range)) {
+        return op;
+    }
+    let op = without_common_words(&stripped, op);
+    let Range { start, end } = op.range.clone();
+    let (first, last) = (stripped.index_at(start), stripped.index_at(end).max(stripped.index_at(start)));
+    let is_blank: Vec<bool> = stripped.text.chars().map(char::is_whitespace).collect();
+    let cut = || stripped.markup.iter().filter(|markup| is_cut(markup, &op.range));
+
+    // The pairs that open before the edit. A marker cannot follow a blank, so the blanks before the edit go after it.
+    let opened: Vec<&Markup> = cut().filter(|markup| markup.open.start < start).collect();
+    let outermost = opened.iter().map(|markup| markup.open.start).min().unwrap_or(start);
+    let mut before = first;
+    while before > 0 && is_blank[before - 1] && stripped.sources[before - 1].start >= outermost {
+        before -= 1;
+    }
+    let (mut closing, emptied): (Vec<&Markup>, Vec<&Markup>) =
+        opened.into_iter().partition(|markup| stripped.index_at(markup.open.end) < before);
+    let from = if before < first { stripped.source_start(before) } else { start };
+    let from = emptied.iter().map(|markup| markup.open.start).fold(from, usize::min);
+
+    // And those that close after it, the other way round.
+    let closed: Vec<&Markup> = cut().filter(|markup| markup.open.start >= start).collect();
+    let outermost = closed.iter().map(|markup| markup.close.end).max().unwrap_or(end);
+    let mut after = last;
+    while after < is_blank.len() && is_blank[after] && stripped.sources[after].start < outermost {
+        after += 1;
+    }
+    let (mut opening, emptied): (Vec<&Markup>, Vec<&Markup>) =
+        closed.into_iter().partition(|markup| stripped.index_at(markup.close.start) > after);
+    let to = if after > last { stripped.source_end(after) } else { end };
+    let to = emptied.iter().map(|markup| markup.close.end).fold(to, usize::max);
+
+    closing.sort_by_key(|markup| markup.close.start);
+    opening.sort_by_key(|markup| markup.open.start);
+    let blanks = |range: Range<usize>| stripped.sources[range].iter().map(|source| &doc[source.start..source.start + source.len]);
+    let mut text = String::new();
+    text.extend(closing.iter().map(|markup| &doc[markup.close.clone()]));
+    text.extend(blanks(before..first));
+    text.push_str(&op.text);
+    text.extend(blanks(last..after));
+    text.extend(opening.iter().map(|markup| &doc[markup.open.clone()]));
+    Splice { range: from..to, text }
+}
+
+/// Whether taking out `range` takes one of the markers and leaves the other.
+fn is_cut(markup: &Markup, range: &Range<usize>) -> bool {
+    let takes = |marker: &Range<usize>| marker.start < range.end && range.start < marker.end;
+    takes(&markup.open) != takes(&markup.close)
+}
+
+/// `op` without the words that its text starts and ends with as the text it replaces does.
+fn without_common_words(stripped: &Stripped, op: Splice) -> Splice {
+    let first = stripped.index_at(op.range.start);
+    let last = stripped.index_at(op.range.end);
+    let old: Vec<char> = stripped.text.chars().take(last).skip(first).collect();
+    let new: Vec<char> = op.text.chars().collect();
+    // Not inside a word, which would leave it half formatted.
+    let between_words = |text: &[char], at: usize| {
+        let is_word = |at: Option<usize>| at.and_then(|at| text.get(at)).is_some_and(|c| c.is_alphanumeric());
+        !(is_word(at.checked_sub(1)) && is_word(Some(at)))
+    };
+    let shorter = old.len().min(new.len());
+    let same = (0..shorter).take_while(|&i| old[i] == new[i]).count();
+    let start = (0..=same).rev().find(|&at| between_words(&old, at) && between_words(&new, at)).unwrap_or(0);
+    let same = (1..=shorter - start).take_while(|&i| old[old.len() - i] == new[new.len() - i]).count();
+    let end = (0..=same).rev().find(|&count| between_words(&old, old.len() - count) && between_words(&new, new.len() - count)).unwrap_or(0);
+    if start == 0 && end == 0 {
+        return op;
+    }
+    let from = if start == 0 { op.range.start } else { stripped.source_start(first + start) };
+    let to = if end == 0 { op.range.end } else { stripped.source_end(last - end) };
+    Splice { range: from..to.max(from), text: new[start..new.len() - end].iter().collect() }
 }
 
 /// What the edits are ordered by: an insert goes before the replace that starts where it is.
@@ -151,6 +236,75 @@ mod tests {
         // A comment changes nothing, wherever it is.
         let comment = sidecar(vec![ann("c", AnnotationKind::Comment, "without one.", None, None)]);
         assert_eq!(compute_ops(doc, &comment, &[0]).unwrap(), []);
+    }
+
+    /// `doc` with `target` after `context` replaced by accepting it.
+    fn replaced(doc: &str, context: &str, target: &str, replacement: &str) -> String {
+        let s = sidecar(vec![ann("r", AnnotationKind::Replace, context, Some(target), Some(replacement))]);
+        apply_ops(doc, compute_ops(doc, &s, &[0]).unwrap())
+    }
+
+    #[test]
+    fn a_target_that_is_partly_formatted_keeps_the_formatting_of_the_words_that_stay() {
+        let doc = "**Reject:** no source change.";
+        assert_eq!(replaced(doc, "", "Reject: no source change.", "Reject: it is dropped."), "**Reject:** it is dropped.");
+        // The replacement may bring its own.
+        assert_eq!(replaced(doc, "", "Reject: no source change.", "**Reject:** it is dropped."), "**Reject:** it is dropped.");
+        // Nothing is left of the bold.
+        assert_eq!(replaced(doc, "", "Reject: no source change.", "Dropped."), "Dropped.");
+
+        let doc = "It is **very big** indeed.";
+        assert_eq!(replaced(doc, "very ", "big indeed", "small"), "It is **very** small.");
+        assert_eq!(replaced(doc, "It ", "is very", "was"), "It was **big** indeed.");
+        assert_eq!(replaced(doc, "It ", "is very", "is not"), "It is **not big** indeed.");
+        assert_eq!(replaced(doc, "It ", "is very ", ""), "It **big** indeed.");
+        // Whole words only: "very" and "wary" end alike.
+        assert_eq!(replaced(doc, "It ", "is very", "be wary"), "It be wary **big** indeed.");
+    }
+
+    #[test]
+    fn links_and_code_are_kept_whole_too() {
+        assert_eq!(replaced("See [the docs](u.md) now.", "the ", "docs now", "page"), "See [the](u.md) page.");
+        assert_eq!(replaced("See ![the docs](u.png) now.", "", "See the", "Read"), "Read ![docs](u.png) now.");
+        assert_eq!(replaced("Run `cargo test` first.", "cargo ", "test first", "build"), "Run `cargo` build.");
+        assert_eq!(replaced("A **b *c* d** e.", "A b ", "c d e", "x"), "A **b** x.");
+        // With Windows line endings too.
+        assert_eq!(replaced("One.\r\n\r\nTwo **a b** c.\r\n", "a ", "b c", "x"), "One.\r\n\r\nTwo **a** x.\r\n");
+    }
+
+    #[test]
+    fn a_target_with_whole_formatting_is_replaced_as_it_is() {
+        let doc = "It is **very big** indeed.";
+        assert_eq!(replaced(doc, "It is ", "very big", "small"), "It is **small** indeed.");
+        assert_eq!(replaced(doc, "It ", "is very big indeed", "is small"), "It is small.");
+    }
+
+    #[test]
+    fn replacing_any_words_changes_only_them_in_the_rendered_text() {
+        for doc in [
+            "One **two three** four *five* ~~six seven~~ eight.",
+            "One **two _three four_ five** six.",
+            "# One **two** three\n\n- [four five](u.md) six `seven eight` nine\n- __ten__ eleven ![twelve thirteen](p.png)\n",
+            "One ***two three*** four &amp; **five &amp; six** seven.\r\n\r\nEight **nine ten** eleven.\r\n",
+        ] {
+            let text = strip_markdown(doc).text;
+            let edge = |at: usize| {
+                let is_word = |c: Option<char>| c.is_some_and(char::is_alphanumeric);
+                is_word(text[..at].chars().next_back()) != is_word(text[at..].chars().next())
+            };
+            let edges: Vec<usize> = (0..=text.len()).filter(|&at| text.is_char_boundary(at) && edge(at)).collect();
+            for (index, &from) in edges.iter().enumerate() {
+                // Anchoring in the rendered text passes over a space that the target starts with.
+                if text[from..].starts_with(' ') {
+                    continue;
+                }
+                for &to in &edges[index + 1..] {
+                    let new = replaced(doc, &text[..from], &text[from..to], "new");
+                    let expected = format!("{}new{}", &text[..from], &text[to..]);
+                    assert_eq!(strip_markdown(&new).text, expected, "{:?} in {doc:?} gave {new:?}", &text[from..to]);
+                }
+            }
+        }
     }
 
     #[test]
