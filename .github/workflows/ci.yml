@@ -6,6 +6,8 @@ on:
     branches: [main]
   # Called by pictures.yml when the `pictures` label is added, to take the pictures without a new push.
   workflow_call:
+  # By hand, on any branch: everything, macOS and Windows included.
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -15,8 +17,8 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
   cancel-in-progress: true
 
-# macOS runners are few and slow to get, so everything that can run on Linux does, and macOS and Windows start
-# only when Linux has passed and the change can affect them. See docs/development.md.
+# macOS runners are few and slow to get, so a push runs on Linux only. macOS and Windows start when CI is run by
+# hand, and macOS also when the `pictures` label is added; both wait for Linux to pass. See docs/development.md.
 jobs:
   linux:
     runs-on: ubuntu-24.04
@@ -90,7 +92,9 @@ jobs:
 
   macos:
     needs: linux
-    if: needs.linux.outputs.macos == '1'
+    if: >-
+      needs.linux.outputs.macos == '1'
+      && (github.event_name == 'workflow_dispatch' || github.event.action == 'labeled')
     # Write access is for the pictures branch and comment, see scripts/ci-pictures.sh.
     permissions:
       contents: write
@@ -100,9 +104,6 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
-        with:
-          # The merge and its parents, for --changed HEAD^1.
-          fetch-depth: 2
 
       - uses: Swatinem/rust-cache@v2
 
@@ -114,25 +115,21 @@ jobs:
           path: frontend/dist
 
       - name: Verify
-        if: github.event.action != 'labeled'
-        env:
-          NARROW: ${{ github.event_name == 'pull_request' && '--changed HEAD^1' || '' }}
-        run: ./scripts/verify.sh --system-only $NARROW
+        if: github.event_name == 'workflow_dispatch'
+        run: ./scripts/verify.sh --system-only
 
-      # Adding the label only takes the pictures: the push before it was verified in its own run.
+      # Adding the label only takes the pictures: it does not run the checks.
       - name: Build the app
         if: github.event.action == 'labeled'
         run: cargo build --release && swift build --package-path macos
 
-      # The pictures are only taken for a pull request with the `pictures` label, for changes that
+      # The pictures are only taken when the `pictures` label is added to a pull request, for changes that
       # touch what the app looks like, and only in the areas the change can affect. The tour only runs with
       # FOLIO_SNAPSHOT set, as it does locally, so it is a separate run that does not gate the job; it is there to be
       # looked at. A pull request opened with the label also gets a `labeled` event, whose run takes them.
       - name: Self-test pictures
         id: pictures
-        if: >-
-          always() && github.event.action != 'opened'
-          && contains(github.event.pull_request.labels.*.name, 'pictures')
+        if: github.event.action == 'labeled'
         continue-on-error: true
         env:
           FOLIO_SNAPSHOT: ${{ runner.temp }}/snapshots/folio
@@ -166,7 +163,7 @@ jobs:
   # Windows has no app; this keeps the Rust crate building and passing there for a future client.
   windows:
     needs: linux
-    if: needs.linux.outputs.windows == '1' && github.event.action != 'labeled'
+    if: needs.linux.outputs.windows == '1' && github.event_name == 'workflow_dispatch'
     runs-on: windows-2025
     timeout-minutes: 10
     steps:
@@ -174,14 +171,13 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
 
-      # The plan has decided that Rust changed, so there is nothing to narrow.
       - name: Verify
         shell: bash
         run: ./scripts/verify.sh --system-only
 
   # A single check named `test`, which branch protection can require whatever jobs there are.
   # `always()` matters: a skipped job counts as passing, so this must run and fail on its own.
-  # Once Linux has passed, macOS and Windows are skipped only when the plan has nothing for them.
+  # macOS and Windows are skipped unless CI was run by hand or, for macOS, the `pictures` label was added.
   test:
     needs: [linux, macos, windows]
     if: always()

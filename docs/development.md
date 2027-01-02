@@ -54,15 +54,17 @@ macos/.build/debug/Folio --self-test macos/selftest.md --only wiki,sets   # only
   | the rest of the engine, `verify.sh`, CI, and any file the map does not name | everything |
 
   A run with the self-test also builds the frontend: the app reads the diagram page from `frontend/dist`. A base it cannot find runs everything. When you add a file to the app, or make an area check something new, update the map.
-- **CI** does on Linux all it can, and starts macOS and Windows only once Linux has passed, and only when the change can affect them (`verify.sh --plan`):
+- **CI** runs on Linux only for a push. macOS and Windows runners are limited, so they start when you ask for them, once Linux has passed:
 
   | Job | Runs when | Does |
   |---|---|---|
   | `linux` | always | tokens, the frontend, Rust format, build and tests, and the Rust lints for all three systems |
-  | `macos` | the app, the frontend or Rust changed | Rust tests (when Rust changed), Swift format and lints, the app and its tests, with the `frontend/dist` that `linux` built |
-  | `windows` | Rust changed | Rust tests and the DLL |
+  | `macos` | CI is run by hand, or the `pictures` label is added (pictures only) | Rust tests, Swift format and lints, the app and its tests, with the `frontend/dist` that `linux` built |
+  | `windows` | CI is run by hand | Rust tests and the DLL |
 
-  A pull request uses `--changed`. On `main` a job that runs does all of its checks. What a narrowed run misses (a change in one area breaking a check of another) is caught on `main`. A new push to a pull request cancels the run before it. Adding the `pictures` label only builds the app and takes the pictures.
+  To run CI by hand: Actions ▸ CI ▸ Run workflow, and pick the branch, or `gh workflow run ci.yml --ref <branch>`. It runs every check on all three systems. Nothing else checks the Swift code or the app in CI, so for a change to the app run `./scripts/verify.sh` on a Mac, or CI by hand, before merging.
+
+  A pull request uses `--changed`; on `main` Linux does all of its checks. A new push to a pull request cancels the run before it. Adding the `pictures` label only builds the app and takes the pictures.
 - **`verify.sh --system-only`** is what `macos` and `windows` run: it leaves out what gives the same answer on Linux.
 - **An area does not rely on the ones before it.** The first window's areas run in order on one document, so `scrolling`, `annotations`, `inline` and `find` begin with `startOver()`, which puts the document, the pane and the mode in a known state. A new area on the first window does the same. An area that fails alone and passes in the full run is a bug in the self-test.
 - **Wait with `until`,** which looks every 20 ms, not with a fixed sleep. A sleep is only for checking that something does *not* happen.
@@ -97,7 +99,7 @@ Passing tests have not been enough here:
 For UI changes, assert what is visible, and look at a picture of the result. The preview and the source are both text views, so there is no DOM to assert on: check the text view's state and look at the pictures.
 
 - **Pictures.** `FOLIO_SNAPSHOT=<base>` makes the self-test save pictures of the whole window: `<base>-cards.png`, `-menu.png`, `-floater.png`, `-form.png`, and more for newer features (`-inline-preview.png`, …).
-- **The `pictures` label.** CI takes the pictures only for a pull request with the `pictures` label, and shows them on the PR: those of the self-test areas the change can affect (all of them for FolioKit), and always the cards, the Comment button, the form and the open card. The label does not change which checks run. Add the label when a change touches what the app looks like.
+- **The `pictures` label.** CI takes the pictures when the `pictures` label is added to a pull request, and shows them on the PR: those of the self-test areas the change can affect (all of them for FolioKit), and always the cards, the Comment button, the form and the open card. The label does not change which checks run. Add the label when a change touches what the app looks like. A later push does not take them again: remove the label and add it back.
 - **Run `./scripts/verify.sh`** after UI changes, to confirm them in the real app.
 
 ## README screenshot
